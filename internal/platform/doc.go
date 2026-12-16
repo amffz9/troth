@@ -1,0 +1,21 @@
+// Package platform holds everything that differs between operating systems:
+// the credential store, the private config and log folders, the single-instance
+// check and the shortcut modifier. No other package may test which system it
+// runs on (design §8.1).
+//
+// Reading order:
+//
+//   - platform.go: system information, the folders of §8.1 and how they are
+//     made readable only by the current user.
+//   - credentials.go: passwords in the system credential store, keyed by
+//     connection profile, with a clear answer when no store is available.
+//   - instance.go: one running copy per user; a second copy brings the first
+//     window forward and exits.
+//   - folders_windows.go, folders_darwin.go, folders_linux.go: where the
+//     folders are, and the shortcut modifier, per system.
+//   - private_windows.go, private_unix.go, owner_unix.go: restricting a folder
+//     to the current user.
+//   - instance_windows.go, instance_unix.go: the single-instance channel, a
+//     named pipe on Windows and a lock file with a Unix socket elsewhere.
+//   - platform_test.go: rows D2 to D4 of §9.
+package platform
