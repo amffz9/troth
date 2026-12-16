@@ -1,4 +1,4 @@
-// A changed server certificate (design §3.1). A loopback connection remembers
+// A changed server certificate (design §3.1). By default a connection remembers
 // the certificate, and SQL Server without one of its own makes a new one at
 // every start, so a restarted container is refused until the user accepts the
 // new certificate. The tab keeps the two certificates as it showed them, and

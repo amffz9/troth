@@ -55,7 +55,10 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	routeChanged := false
 	if existed {
 		settings.Principal = profile.settings.Principal
-		settings.PinnedCert = profile.settings.PinnedCert
+		settings.PinnedCert = ""
+		if settings.TLSPolicy == m.TLSPinFirstUse {
+			settings.PinnedCert = profile.settings.PinnedCert
+		}
 		routeChanged = !sameRoute(profile.settings, settings)
 	} else {
 		settings.Principal = ""
@@ -117,7 +120,7 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 	if settings.User == "" {
 		return settings, errors.New("a login is required")
 	}
-	settings.TLSPolicy, err = tlsPolicyFor(host, settings.TLSPolicy)
+	settings.TLSPolicy, err = tlsPolicyFor(settings.TLSPolicy)
 	if err != nil {
 		return settings, err
 	}
@@ -148,31 +151,19 @@ func validateHost(host string) (string, error) {
 	return host, nil
 }
 
-// tlsPolicyFor fills in the default policy: a loopback address remembers the
-// certificate on first use, any other address verifies it. Remembering is
-// refused for remote servers (section 3.1).
-func tlsPolicyFor(host string, policy m.TLSPolicy) (m.TLSPolicy, error) {
+// tlsPolicyFor fills in the default policy: the certificate is remembered on
+// first use, wherever the server is. Servers with a self-signed or expired
+// certificate are common, and a remembered one still shows when another server
+// answers (section 3.1).
+func tlsPolicyFor(policy m.TLSPolicy) (m.TLSPolicy, error) {
 	switch policy {
 	case "":
-		if isLoopback(host) {
-			return m.TLSPinFirstUse, nil
-		}
-		return m.TLSVerify, nil
-	case m.TLSVerify, m.TLSTrustAnyway:
-		return policy, nil
-	case m.TLSPinFirstUse:
-		if !isLoopback(host) {
-			return policy, errors.New("remembering the certificate on first use is only for loopback addresses; remote servers are verified")
-		}
+		return m.TLSPinFirstUse, nil
+	case m.TLSVerify, m.TLSPinFirstUse, m.TLSTrustAnyway:
 		return policy, nil
 	default:
 		return policy, fmt.Errorf("unknown TLS policy %q", policy)
 	}
-}
-
-func isLoopback(host string) bool {
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // markerOwnerLocked returns the label of another profile that already uses

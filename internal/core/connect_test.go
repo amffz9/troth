@@ -26,8 +26,8 @@ func TestLocalhostRefused(t *testing.T) {
 		t.Fatalf("loopback defaults to pin on first use: %v %+v", err, view.Profile)
 	}
 	view, err = e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: m.Profile{Label: "y", Colour: "d", Glyph: "g", Host: "db.example.com", Port: 1433, User: "app"}})
-	if err != nil || view.Profile.TLSPolicy != m.TLSVerify || view.Profile.TLSName != "db.example.com" {
-		t.Fatalf("remote defaults to verified TLS by name: %v %+v", err, view.Profile)
+	if err != nil || view.Profile.TLSPolicy != m.TLSPinFirstUse || view.Profile.TLSName != "db.example.com" {
+		t.Fatalf("a remote server defaults to pin on first use too: %v %+v", err, view.Profile)
 	}
 	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: m.Profile{Label: "z", Colour: "c", Glyph: "g", Host: "127.0.0.2", Port: 1, User: "sa"}}); err == nil {
 		t.Fatal("a colour and glyph pair may not repeat")

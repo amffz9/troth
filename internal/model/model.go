@@ -26,8 +26,8 @@ func (e Environment) AutoRefreshAllowed() bool { return e == EnvDev || e == EnvS
 type TLSPolicy string
 
 const (
-	TLSVerify      TLSPolicy = "verify"           // chain and name verified; default for remote hosts
-	TLSPinFirstUse TLSPolicy = "pin-first-use"    // loopback only
+	TLSVerify      TLSPolicy = "verify"           // chain and name verified
+	TLSPinFirstUse TLSPolicy = "pin-first-use"    // the default: any certificate at first, then only that one
 	TLSTrustAnyway TLSPolicy = "trust-unverified" // explicit choice, permanent badge
 )
 

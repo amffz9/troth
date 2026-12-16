@@ -23,3 +23,7 @@ require (
 	golang.org/x/term v0.46.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
 )
+
+// Some SQL Server installations present a certificate with a negative serial
+// number, which Go refuses to read by default, whatever the TLS policy says.
+godebug x509negativeserial=1

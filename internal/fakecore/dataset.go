@@ -24,7 +24,7 @@ func build(fake *Fake) {
 	bill := fake.addConn(m.Profile{ID: "p-billing", Label: "billing-dev", Colour: "teal", Glyph: "bB", Host: "127.0.0.1", Port: 1433,
 		TLSPolicy: m.TLSPinFirstUse, PinnedCert: "9f2c41d0a7b3e5f6c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5", User: "sa", Principal: "sa"},
 		api.Connected, now.Add(-40*time.Minute), "", &m.ServerInfo{ServerName: "a7f3c2d1e0b9", Version: "16.00.4165", Edition: "Developer Edition (64-bit)",
-			Principal: "sa", IsSysadmin: true, PeerAddress: "127.0.0.1:1433", TLSState: "Encrypted. Certificate remembered on first use (loopback); it matches.",
+			Principal: "sa", IsSysadmin: true, PeerAddress: "127.0.0.1:1433", TLSState: "Encrypted. Certificate remembered on first use; it matches.",
 			CertSHA256: "9f2c41d0a7b3e5f6c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5", CanListAll: true})
 	billing(fake, bill, readTime, approvedOn)
 
@@ -93,8 +93,8 @@ func build(fake *Fake) {
 		restarted.addDB(strings.ToLower(name), name, m.EnvDev, m.CoverageFull, approvedOn).generate = smallTenant
 	}
 
-	// 9. eu-main: a remote server whose certificate does not verify. There is
-	// nothing to accept: verifying is the rule for remote servers.
+	// 9. eu-main: a server whose certificate does not verify. There is nothing
+	// to accept: this connection is set to "Encrypt and verify".
 	euConn := fake.addConn(m.Profile{ID: "p-eu", Label: "eu-main", Colour: "pink", Glyph: "eU", Host: "eu.example.com", Port: 1433, TLSName: "eu.example.com", TLSPolicy: m.TLSVerify, User: "app_reader"},
 		api.CertificateRefused, now.Add(-4*time.Minute), "The certificate is for old.example.com, not for eu.example.com. No login was sent.", nil)
 	euConn.onConnect = func(f *Fake, c *fakeConnection, _ string) {
@@ -104,7 +104,7 @@ func build(fake *Fake) {
 	// 10. fleet: 300 databases, for long lists.
 	fleet := fake.addConn(m.Profile{ID: "p-fleet", Label: "fleet-dev", Colour: "olive", Glyph: "fD", Host: "127.0.0.1", Port: 1460, TLSPolicy: m.TLSPinFirstUse, User: "sa", Principal: "sa"},
 		api.Connected, now.Add(-15*time.Minute), "", &m.ServerInfo{ServerName: "fleet01", Version: "15.00.4415", Edition: "Developer Edition (64-bit)", Principal: "sa", IsSysadmin: true,
-			PeerAddress: "127.0.0.1:1460", TLSState: "Encrypted. Certificate remembered on first use (loopback); it matches.", CanListAll: true})
+			PeerAddress: "127.0.0.1:1460", TLSState: "Encrypted. Certificate remembered on first use; it matches.", CanListAll: true})
 	for i := 1; i <= 300; i++ {
 		tenant := fleet.addDB(fmt.Sprintf("tenant%03d", i), fmt.Sprintf("Tenant_%03d", i), m.EnvDev, m.CoverageFull, approvedOn)
 		tenant.generate = smallTenant

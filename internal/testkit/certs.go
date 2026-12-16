@@ -1,6 +1,7 @@
 package testkit
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"time"
@@ -99,4 +101,54 @@ func mustPKCS8(key *rsa.PrivateKey) []byte {
 		panic(err)
 	}
 	return der
+}
+
+// ExpiredSelfSigned makes a certificate as a neglected server has one: signed
+// by itself and expired a month ago.
+func ExpiredSelfSigned(commonName string) (*Leaf, error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, err
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(smallSerial),
+		Subject:      pkix.Name{CommonName: commonName},
+		NotBefore:    time.Now().AddDate(-1, 0, 0),
+		NotAfter:     time.Now().AddDate(0, -1, 0),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return nil, err
+	}
+	return leafOf(der, key), nil
+}
+
+// smallSerial fits one byte, so that WithNegativeSerial can find and change it.
+const smallSerial = 0x41
+
+// WithNegativeSerial returns a copy of an ExpiredSelfSigned certificate whose
+// serial number is negative. The standard forbids that, some SQL Server
+// installations present such a certificate all the same, and Go refuses to
+// read it unless told otherwise.
+func WithNegativeSerial(leaf *Leaf) (*Leaf, error) {
+	version := []byte{0xa0, 0x03, 0x02, 0x01, 0x02}
+	positive := append(bytes.Clone(version), 0x02, 0x01, smallSerial)
+	negative := append(bytes.Clone(version), 0x02, 0x01, smallSerial|0x80)
+	der := leaf.TLS.Certificate[0]
+	if bytes.Count(der, positive) != 1 {
+		return nil, errors.New("the serial number was not found in the certificate")
+	}
+	return leafOf(bytes.Replace(der, positive, negative, 1), leaf.TLS.PrivateKey.(*rsa.PrivateKey)), nil
+}
+
+func leafOf(der []byte, key *rsa.PrivateKey) *Leaf {
+	sum := sha256.Sum256(der)
+	return &Leaf{
+		CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		KeyPEM:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mustPKCS8(key)}),
+		TLS:     tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key},
+		SHA256:  hex.EncodeToString(sum[:]),
+	}
 }

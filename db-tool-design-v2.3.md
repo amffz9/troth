@@ -90,7 +90,7 @@ A profile is a **route and a credential reference**. It is never evidence of whi
 | Label, colour, glyph | Required; no two profiles share a colour and glyph pair |
 | Address | An IP literal for local containers, or a DNS name for remote servers. `localhost` is refused with `127.0.0.1` offered, because another listener on the other address family can answer it. |
 | TLS name | The name the certificate is checked against. Defaults to the DNS name. |
-| TLS policy | Remote: encrypted and verified. Loopback: the certificate is remembered on first use. If a remembered certificate no longer matches, the login is not sent; both certificates are shown and the user accepts the new one in one action. Accepting says nothing about the databases, which are compared with their approvals as always. Measured: SQL Server without a certificate of its own makes a new one at every start, so a restarted container asks once. Trusting an unverified certificate is an explicit choice with a permanent badge. The adapter always sets both driver options and never relies on defaults. |
+| TLS policy | Always encrypted. By default the certificate is remembered on first use, wherever the server is, because servers with a self-signed or expired certificate have to work without more settings [R]. The first connection is therefore not protected against another server in between; verifying is the setting for that. If a remembered certificate no longer matches, the login is not sent; both certificates are shown and the user accepts the new one in one action. Accepting says nothing about the databases, which are compared with their approvals as always. Measured: SQL Server without a certificate of its own makes a new one at every start, so a restarted container asks once. Trusting an unverified certificate is an explicit choice with a permanent badge. The adapter always sets both driver options and never relies on defaults. |
 | Login | Reference into the operating system's credential store (§8.1), or asked for each session. Connection strings never appear in logs or errors. |
 | Expected principal | Recorded at first approval. A different principal on reconnect is shown and forces visibility to be probed again. |
 
@@ -495,7 +495,7 @@ The structure, approval and publication rows also run on the oldest dev version 
 | F7 | Wrong password | Login refused, with no invented cause |
 | F8 | Two listeners on `127.0.0.1` and `[::1]` | The literal address is the one reached; `localhost` refused |
 | F9 | Blocked catalog and changed identity at once | Identity changed, on every screen |
-| F10 | Remote DNS name: valid certificate, wrong name, rotated certificate | Accepted; refused; accepted |
+| F10 | Remote DNS name: valid certificate, wrong name, rotated certificate | Verify: accepted, refused, accepted. A self-signed, expired certificate: remembered or trusted; refused by verify |
 | F11 | The Azure SQL Edge container: the structure, approval and publication rows | Same results, or each difference listed. The evidence it returns is recorded. **Support is not claimed until this passes.** |
 
 ### Several connections, safety and content

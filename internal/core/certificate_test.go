@@ -100,3 +100,23 @@ func pinEntries(t *testing.T, e *harness) []config.LogEntry {
 	}
 	return entries
 }
+
+// Choosing another TLS policy forgets the remembered certificate: it has no
+// meaning there. Choosing to remember again starts with the next one seen.
+func TestChangingTheTLSPolicyForgetsTheCertificate(t *testing.T) {
+	for _, policy := range []m.TLSPolicy{m.TLSTrustAnyway, m.TLSVerify} {
+		f := newFixture(t, m.EnvDev)
+		settings := f.connectionView(f.profileID).Profile
+		if settings.PinnedCert == "" {
+			t.Fatal("the fixture's certificate must be remembered")
+		}
+		settings.TLSPolicy = policy
+
+		saved, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: settings})
+
+		if err != nil || saved.Profile.PinnedCert != "" {
+			t.Fatalf("%s: the certificate is still remembered: %q, %v", policy, saved.Profile.PinnedCert, err)
+		}
+		f.connect(f.profileID) // fails the test unless it connects
+	}
+}

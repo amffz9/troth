@@ -9,7 +9,7 @@ import (
 	m "troth/internal/model"
 )
 
-// A loopback connection remembers the server's certificate (section 3.1). A
+// By default a connection remembers the server's certificate (section 3.1). A
 // SQL Server without a certificate of its own makes a new one every time it
 // starts, so a restarted container presents a certificate that does not match.
 // The adapter then refuses before the login is sent. This file holds what

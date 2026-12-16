@@ -52,7 +52,7 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 		profile.Engine = "sqlserver"
 	}
 	if profile.TLSPolicy == "" {
-		profile.TLSPolicy = m.TLSVerify
+		profile.TLSPolicy = m.TLSPinFirstUse
 	}
 	if profile.ID != "" {
 		conn, err := f.conn(profile.ID)
@@ -254,7 +254,7 @@ func connectRestarted(fake *Fake, conn *fakeConnection, _ string) {
 	}
 	conn.transport, conn.since, conn.message = api.Connected, fake.now(), ""
 	conn.server = &m.ServerInfo{ServerName: "c41d9e7702ab", Version: "16.00.4165", Edition: "Developer Edition (64-bit)", Principal: "sa", IsSysadmin: true,
-		PeerAddress: "127.0.0.1:1470", TLSState: "Encrypted. Certificate remembered on first use (loopback); it matches.", CertSHA256: restartedCert, CanListAll: true}
+		PeerAddress: "127.0.0.1:1470", TLSState: "Encrypted. Certificate remembered on first use; it matches.", CertSHA256: restartedCert, CanListAll: true}
 	if metrics, err := conn.db("p-restarted/metrics"); err == nil && metrics.identity == api.Matching {
 		metrics.identity, metrics.group = api.Changed, api.GroupChanged
 		metrics.observed = evidenceOf("Metrics", "c0de0000-0000-4f00-9a1b-00000000f002", "2026-12-16T13:20:11.000", "ONLINE", "c41d9e7702ab")
@@ -273,7 +273,7 @@ func connectStaging(fake *Fake, conn *fakeConnection, password string) {
 	}
 	conn.transport, conn.since, conn.message = api.Connected, fake.now(), ""
 	conn.server = &m.ServerInfo{ServerName: "stg-sql-7", Version: "16.00.4165", Edition: "Developer Edition (64-bit)", Principal: "sa", IsSysadmin: true,
-		PeerAddress: "127.0.0.1:1450", TLSState: "Encrypted. Certificate remembered on first use (loopback); it matches.", CanListAll: true}
+		PeerAddress: "127.0.0.1:1450", TLSState: "Encrypted. Certificate remembered on first use; it matches.", CanListAll: true}
 	if len(conn.dbs) > 0 {
 		return
 	}

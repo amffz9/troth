@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"database/sql"
-	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,12 +111,7 @@ func checkProfile(profile model.Profile) *model.Error {
 		return refused("the port must be between 1 and 65535")
 	}
 	switch profile.TLSPolicy {
-	case model.TLSVerify, model.TLSTrustAnyway:
-	case model.TLSPinFirstUse:
-		ip := net.ParseIP(host)
-		if ip == nil || !ip.IsLoopback() {
-			return &model.Error{Kind: model.ErrTLS, Message: "remembering the certificate on first use is allowed only for a loopback IP address; use verify for " + host}
-		}
+	case model.TLSVerify, model.TLSPinFirstUse, model.TLSTrustAnyway:
 	default:
 		return &model.Error{Kind: model.ErrTLS, Message: "no TLS policy set in the profile"}
 	}

@@ -805,7 +805,7 @@ describe("Object extras, warnings, a narrow object header and the connection for
       hints.join(" | "),
     );
     assert.ok(
-      hints.some((h) => h.includes("remembered")),
+      hints.some((h) => h.includes("self-signed or expired")),
       "TLS explanation missing: " + hints.join(" | "),
     );
     const cut = await page.eval(

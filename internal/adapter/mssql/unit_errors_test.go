@@ -26,13 +26,15 @@ func TestCheckProfile(t *testing.T) {
 		edit(&p)
 		return p
 	}
+	if err := checkProfile(change(func(p *model.Profile) { p.Host = "db.example.com" })); err != nil {
+		t.Errorf("a remote server's certificate may be remembered too: %v", err)
+	}
 	cases := []struct {
 		scenario string
 		profile  model.Profile
 		wantKind model.ErrorKind
 	}{
 		{"localhost", change(func(p *model.Profile) { p.Host = "localhost" }), model.ErrOther},
-		{"pin-first-use on a remote name", change(func(p *model.Profile) { p.Host = "db.example.com" }), model.ErrTLS},
 		{"no TLS policy", change(func(p *model.Profile) { p.TLSPolicy = "" }), model.ErrTLS},
 		{"instance in the host", change(func(p *model.Profile) { p.Host = `127.0.0.1\SQL` }), model.ErrOther},
 		{"no login", change(func(p *model.Profile) { p.User = "" }), model.ErrOther},
@@ -174,4 +176,39 @@ func TestF10TLSPolicies(t *testing.T) {
 			t.Errorf("description: %s", description)
 		}
 	})
+}
+
+// A self-signed and expired certificate serves to recognise the server again,
+// though no authority vouches for it. "Encrypt and verify" still refuses it.
+func TestNeglectedCertificates(t *testing.T) {
+	expired, err := testkit.ExpiredSelfSigned("db.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	negative, err := testkit.WithNegativeSerial(expired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, leaf := range map[string]*testkit.Leaf{"expired": expired, "negative serial number": negative} {
+		t.Run(what, func(t *testing.T) {
+			clientFor := func(mode model.TLSPolicy, pinned string) *transport {
+				return newTransport("db.test", 1433, "db.test", tlsPolicy{mode: mode, pinned: pinned}, nil, 0, testHooks{})
+			}
+			if err := handshake(t, clientFor(model.TLSPinFirstUse, ""), leaf); err != nil {
+				t.Errorf("first use refused: %v", err)
+			}
+			if err := handshake(t, clientFor(model.TLSPinFirstUse, leaf.SHA256), leaf); err != nil {
+				t.Errorf("remembered certificate refused: %v", err)
+			}
+			if err := handshake(t, clientFor(model.TLSPinFirstUse, strings.Repeat("0", 64)), leaf); err == nil {
+				t.Error("accepted in place of another remembered certificate")
+			}
+			if err := handshake(t, clientFor(model.TLSTrustAnyway, ""), leaf); err != nil {
+				t.Errorf("trust-unverified refused: %v", err)
+			}
+			if err := handshake(t, clientFor(model.TLSVerify, ""), leaf); err == nil {
+				t.Error("verified although no authority vouches for it")
+			}
+		})
+	}
 }

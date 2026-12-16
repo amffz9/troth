@@ -75,6 +75,9 @@ readable only by you.
 
 ## When the window warns you
 
+- **CERTIFICATE REFUSED** on a connection: it is set to "Encrypt and verify" and the
+  certificate is self-signed, expired or for another name. "Remember on first use",
+  the default, accepts such a certificate.
 - **CERTIFICATE CHANGED** on a connection: the server presents another
   certificate than the remembered one, and no login was sent. SQL Server makes a
   new certificate at every start unless it has been given one, so a restarted

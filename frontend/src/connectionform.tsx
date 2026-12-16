@@ -125,7 +125,7 @@ function ConnectionForm(props: { tab: ConnectionTab }) {
             aria-describedby="hint-tls-name"
           />
           <span class="field-hint" id="hint-tls-name">
-            The name the certificate is checked against. Empty means the address.
+            The name the certificate is checked against with “Encrypt and verify”. Empty means the address.
           </span>
         </label>
         <label>
@@ -237,20 +237,22 @@ function ConnectionForm(props: { tab: ConnectionTab }) {
 // is shown in full under it, so nothing is cut.
 const tlsOptions: Array<{ value: TLSPolicy; label: string; explanation: string }> = [
   {
-    value: "verify",
-    label: "Encrypt and verify",
-    explanation: "The certificate must be valid for the TLS name. Use this for remote servers.",
-  },
-  {
     value: "pin-first-use",
     label: "Remember on first use",
     explanation:
-      "The certificate seen on the first connection is remembered and checked on later ones. For loopback addresses.",
+      "Accepts any certificate on the first connection, also a self-signed or expired one, and asks you if it ever changes.",
+  },
+  {
+    value: "verify",
+    label: "Encrypt and verify",
+    explanation:
+      "The certificate must be valid for the TLS name and come from an authority this computer trusts. A self-signed or expired one is refused.",
   },
   {
     value: "trust-unverified",
     label: "Trust unverified",
-    explanation: "Any certificate is accepted. The connection carries a permanent badge.",
+    explanation:
+      "Accepts any certificate every time and does not notice a change. The connection carries a permanent badge.",
   },
 ];
 

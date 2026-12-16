@@ -73,8 +73,11 @@ func (s *Server) open(profile m.Profile, password string) (m.Conn, error) {
 		}
 		return nil, s.openErr
 	}
-	// Like the real adapter: a certificate other than the remembered one is
-	// refused before the login is looked at.
+	// Like the real adapter: a remembered certificate belongs to one policy only,
+	// and another certificate is refused before the login is looked at.
+	if profile.TLSPolicy != m.TLSPinFirstUse && profile.PinnedCert != "" {
+		return nil, &m.Error{Kind: m.ErrTLS, Message: "a pinned certificate is set but the policy is not pin-first-use"}
+	}
 	if profile.TLSPolicy == m.TLSPinFirstUse && profile.PinnedCert != "" && profile.PinnedCert != s.cert {
 		return nil, &m.Error{Kind: m.ErrTLS, Message: "the server presented another certificate than the remembered one", PresentedCert: s.cert}
 	}
