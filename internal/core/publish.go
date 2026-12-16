@@ -1,0 +1,312 @@
+package core
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"time"
+
+	"troth/internal/api"
+	m "troth/internal/model"
+)
+
+// applyLocked carries out the gate's verdict on a finished read (section
+// 5.3). It returns a connection to close after the lock is released, if the
+// connection was lost.
+func (c *Core) applyLocked(profile *profileState, database *databaseState, inFlight *flight, decision verdict, reason string, result outcome, read payload, start, end time.Time) m.Conn {
+	unit := inFlight.unit
+	if decision == vDiscard || profile == nil || database == nil {
+		return nil
+	}
+	if inFlight.ticket.seq > unit.lastFinished {
+		unit.lastFinished = inFlight.ticket.seq
+	}
+	switch decision {
+	case vIdentity:
+		c.identityFailedLocked(profile, database, unit, api.IdentityState(result.evidence.identity), reason)
+	case vPrincipal:
+		c.principalChangedLocked(profile, database, unit, reason)
+	case vFail:
+		return c.readFailedLocked(profile, database, unit, result.err, reason)
+	case vExhausted:
+		c.failUnitLocked(unit, reason, true)
+	case vMoved:
+		text := "Moved or renamed since the names were read: " + reason
+		if !automaticReadAllowedLocked(profile, database) {
+			text += movedNotReread
+		}
+		c.failUnitLocked(unit, text, false)
+	case vPublish:
+		c.publishLocked(profile, database, unit, read, start, end)
+	}
+	return nil
+}
+
+// identityFailedLocked records that a read's evidence showed a different or
+// unverifiable database. Reads in flight are invalidated and everything held
+// is stale until the evidence is reviewed (rule R1).
+func (c *Core) identityFailedLocked(profile *profileState, database *databaseState, unit *unitState, identity api.IdentityState, reason string) {
+	group := api.GroupChanged
+	if identity == api.CannotVerify {
+		group = api.GroupCannotVerify
+	}
+	database.comparison = evidenceComparison{identity: identity, group: group, diffs: []string{reason}, canApprove: false,
+		reason: reason + "; refresh the server list to review the evidence"}
+	database.invalidateLocked()
+	c.staleDBLocked(profile, database, "Identity check failed during a read: "+reason)
+	c.failUnitLocked(unit, reason, false)
+}
+
+// principalChangedLocked records that the login's principal changed during
+// a read. Every held unit was read under a principal that may no longer
+// apply; the reason stays until each is read again (review 25).
+func (c *Core) principalChangedLocked(profile *profileState, database *databaseState, unit *unitState, reason string) {
+	database.availability = api.AvailUnknown
+	database.availabilityMessage = "the login's principal changed; visibility will be probed again"
+	database.coverage = m.CoverageUnproven
+	database.invalidateLocked()
+	c.staleDBLocked(profile, database, "Principal changed during a read: "+reason)
+	c.failUnitLocked(unit, reason, false)
+}
+
+// readFailedLocked records a failed read. A detail or source the server says
+// is not found or not visible has its held content withheld (review 3).
+func (c *Core) readFailedLocked(profile *profileState, database *databaseState, unit *unitState, err error, reason string) m.Conn {
+	var modelErr *m.Error
+	kind := m.ErrOther
+	if errors.As(err, &modelErr) {
+		kind = modelErr.Kind
+	}
+	if endsOneSession(err) {
+		c.sessionEndedLocked(profile, database, modelErr.Message)
+		c.failUnitLocked(unit, reason, false)
+		return nil
+	}
+	if connectionLost(kind) {
+		c.failUnitLocked(unit, reason, false)
+		return c.loseConnectionLocked(profile, err)
+	}
+	switch kind {
+	case m.ErrNotFound:
+		if unit.ref.kind != kindNames {
+			withholdLocked(unit, api.UnitNoLongerListed, "Not found or not visible to this login: "+modelErr.Message+
+				" The held content is not shown; refresh the names to see whether it moved.")
+			return nil
+		}
+	case m.ErrNotReady:
+		database.availability = api.AvailNotReady
+		database.availabilityMessage = modelErr.Message
+		c.staleDBLocked(profile, database, "Not ready: "+modelErr.Message)
+	case m.ErrLockTimeout:
+		database.availability = api.AvailBlocked
+		database.availabilityMessage = "timed out waiting for a lock"
+		if modelErr.Blocker != "" {
+			database.availabilityMessage += "; blocked by session " + modelErr.Blocker
+		}
+		c.staleDBLocked(profile, database, "Catalog blocked: "+database.availabilityMessage)
+		reason = database.availabilityMessage
+	case m.ErrDeadline:
+		reason = "no answer within the limit: " + modelErr.Message
+	}
+	c.failUnitLocked(unit, reason, false)
+	return nil
+}
+
+// sessionEndedLocked records that a session in one database ended. Whether the
+// connection is lost too is settled by afterSessionEnded.
+func (c *Core) sessionEndedLocked(profile *profileState, database *databaseState, message string) {
+	database.availability = api.AvailUnknown
+	database.availabilityMessage = "the session in this database ended: " + message
+	c.staleDBLocked(profile, database, "The session in this database ended: "+message)
+}
+
+// noteCoverageLocked acts on the coverage just seen for a database. If it is no
+// longer full, the login may see less than it did: reads in flight are
+// invalidated, and everything held is stale until it is read again.
+func (c *Core) noteCoverageLocked(profile *profileState, database *databaseState, seen m.Coverage) {
+	if database.coverage != m.CoverageFull || seen == m.CoverageFull {
+		return
+	}
+	database.coverage = m.CoverageUnproven
+	database.invalidateLocked()
+	c.staleDBLocked(profile, database, "This login may see less now than when this was read.")
+}
+
+// publishLocked makes an accepted read the unit's content.
+func (c *Core) publishLocked(profile *profileState, database *databaseState, unit *unitState, read payload, start, end time.Time) {
+	coverage := read.evidence.Header.Coverage
+	if coverage == "" {
+		coverage = m.CoverageUnproven
+	}
+	c.noteCoverageLocked(profile, database, coverage) // before publishing, which clears this unit's own reasons
+	switch unit.ref.kind {
+	case kindNames:
+		c.publishNamesLocked(profile, database, unit, read.names, read.evidence, coverage, start, end)
+	case kindDetail:
+		c.publishCommon(unit, read.evidence, coverage, start, end)
+		unit.detail = read.detail
+	case kindSource:
+		c.publishCommon(unit, read.evidence, coverage, start, end)
+		unit.source = read.source
+	}
+}
+
+// publishCommon records what every accepted read replaces: the state, the
+// reasons the old content was stale, Verify's findings and the evidence.
+func (c *Core) publishCommon(unit *unitState, readEvidence m.ReadEvidence, coverage m.Coverage, start, end time.Time) {
+	unit.hasData = true
+	unit.generation++
+	unit.state = api.UnitRead
+	unit.stale = nil
+	unit.errorText = ""
+	unit.inconsistent = false
+	unit.verify = nil
+	unit.readStart, unit.readEnd = start, end
+	unit.evidence = readEvidence
+	unit.coverage = coverage
+	unit.lastUsed = end
+}
+
+// failUnitLocked records a failed read. Content already held stays, marked
+// stale with the reason; a unit with nothing held is failed.
+func (c *Core) failUnitLocked(unit *unitState, reason string, inconsistent bool) {
+	unit.errorText = reason
+	unit.inconsistent = inconsistent
+	if unit.hasData {
+		unit.state = api.UnitStale
+		unit.addStale(reason)
+	} else {
+		unit.state = api.UnitFailed
+	}
+}
+
+// loseConnectionLocked records a lost connection. Units stay, marked stale;
+// reconnecting does not clear that.
+func (c *Core) loseConnectionLocked(profile *profileState, err error) m.Conn {
+	conn := profile.conn
+	profile.conn = nil
+	profile.session++
+	transport, message := transportFor(err)
+	profile.transport = transport
+	profile.message = message
+	profile.noteRefusedCertificateLocked(err)
+	profile.since = c.clock.Now()
+	for _, database := range profile.databases {
+		database.availability = api.AvailUnknown
+	}
+	c.staleProfileLocked(profile, fmt.Sprintf("Connection lost at %s: %s.", timeText(profile.since), errorMessage(err)))
+	c.emitLocked(profile.settings.ID, "", nil)
+	return conn
+}
+
+// publishNamesLocked replaces the names-and-edges unit and applies rule 5.
+func (c *Core) publishNamesLocked(profile *profileState, database *databaseState, unit *unitState, names *m.NamesAndEdges, readEvidence m.ReadEvidence, coverage m.Coverage, start, end time.Time) {
+	previous := unit.names
+	position := make(map[m.ObjectKey]int, len(names.Objects))
+	for i, object := range names.Objects {
+		position[object.Key] = i
+	}
+	gone := removalsAfter(unit, names, position, coverage)
+	// The revision advances only when the list changed. A request joins a
+	// read already in flight only if both were made under the same revision
+	// (sameCapture).
+	listChanged := previous == nil || !reflect.DeepEqual(previous.Schemas, names.Schemas) ||
+		!reflect.DeepEqual(previous.Objects, names.Objects) || !reflect.DeepEqual(previous.Edges, names.Edges)
+	if listChanged {
+		database.namesRevision++
+	}
+	c.publishCommon(unit, readEvidence, coverage, start, end)
+	unit.names = names
+	unit.index = position
+	unit.gone = gone
+	database.coverage = coverage
+
+	goneState := map[m.ObjectKey]api.UnitState{}
+	for _, goneEntry := range gone {
+		goneState[goneEntry.object.Key] = goneEntry.state
+	}
+	// Rule 5, for detail and source units alike (review 4).
+	for _, units := range []map[m.ObjectKey]*unitState{database.details, database.sources} {
+		for _, held := range units {
+			if heldObject, ok := heldObjectOf(held); ok {
+				c.reconcileHeldLocked(profile, database, units, held, heldObject, goneState)
+			}
+		}
+	}
+}
+
+// removalsAfter lists the objects the new list no longer has. A removal stays
+// recorded, with the evidence it was first seen with, until the object is
+// listed again (review 36): a later refresh never weakens "dropped".
+func removalsAfter(unit *unitState, names *m.NamesAndEdges, position map[m.ObjectKey]int, coverage m.Coverage) []goneObject {
+	var gone []goneObject
+	recorded := map[m.ObjectKey]bool{}
+	for _, goneEntry := range unit.gone {
+		if _, listedAgain := position[goneEntry.object.Key]; !listedAgain {
+			gone = append(gone, goneEntry)
+			recorded[goneEntry.object.Key] = true
+		}
+	}
+	if unit.names == nil {
+		return gone
+	}
+	// "Dropped" needs full coverage in this read and the one before it (section 4.2).
+	bothReadsFull := unit.coverage == m.CoverageFull && coverage == m.CoverageFull
+	for _, object := range unit.names.Objects {
+		if _, ok := position[object.Key]; ok || recorded[object.Key] {
+			continue
+		}
+		state := api.UnitNoLongerListed
+		if bothReadsFull {
+			state = api.UnitDropped
+		}
+		gone = append(gone, goneObject{object: object, state: state})
+	}
+	return gone
+}
+
+// heldObjectOf returns the object a held detail or source was read for.
+func heldObjectOf(unit *unitState) (m.Object, bool) {
+	switch {
+	case !unit.hasData:
+		return m.Object{}, false
+	case unit.detail != nil:
+		return unit.detail.Object, true
+	case unit.source != nil:
+		return unit.source.Object, true
+	}
+	return m.Object{}, false
+}
+
+// reconcileHeldLocked applies rule 5 to one held detail or source unit. A unit
+// whose object keeps its key, schema and name stays. One that is not shown is
+// released. For a shown one: moved or renamed is marked stale; dropped under
+// full coverage keeps its content, marked dropped; no longer listed has its
+// content withheld (section 4.2, review 3).
+func (c *Core) reconcileHeldLocked(profile *profileState, database *databaseState, units map[m.ObjectKey]*unitState, unit *unitState, held m.Object, goneState map[m.ObjectKey]api.UnitState) {
+	key := unit.ref.key
+	current, listed := database.lookup(key)
+	unchanged := listed && current.Schema == held.Schema && current.Name == held.Name
+	if unchanged {
+		return
+	}
+	if !database.displayed[key] {
+		c.cancelUnitLocked(unit)
+		delete(units, key)
+		return
+	}
+	switch {
+	case listed:
+		why := fmt.Sprintf("Moved or renamed since it was read: now %s.%s.", current.Schema, current.Name)
+		unit.errorText = why
+		unit.addStale(why)
+		unit.state = api.UnitStale
+	case goneState[key] == api.UnitDropped:
+		unit.errorText = droppedReason
+		unit.addStale(droppedReason)
+		unit.state = api.UnitDropped
+	default:
+		withholdLocked(unit, api.UnitNoLongerListed, noLongerListedReason+" The held content is not shown.")
+	}
+	c.emitLocked(profile.settings.ID, database.id, &key)
+}
