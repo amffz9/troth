@@ -1,12 +1,12 @@
 # Troth: design v2.3
 
-Date: 2026-12-16. Status: stage 1 design, ready for a final read. Nothing is built, and this document does not authorise implementation.
+Date: 2026-12-16. Status: stage 1 is built. The later stages are not.
 
 ## How to read this document
 
 - **Sections 1 to 9 specify stage 1**, the structure explorer for SQL Server. They replace everything v2.2 says about stage 1.
 - **Section 10 lists the conditions each later stage must meet.** v2.2's text for stages 2 to 5 is draft input for those stages. Where v2.2 conflicts with this document, this document wins.
-- Companions: `troth-v2.3-review-and-solutions.md` (detailed reasoning for all 39 findings), `codex-review.md` (the findings X1 to X39), and v2.2 with its ledger and reviews inside `troth-codex-review.zip`.
+- Companions: `troth-v2.3-review-and-solutions.md` (detailed reasoning for all 39 findings), `codex-review.md` (the findings X1 to X39), and v2.2 with its ledger and reviews. These earlier documents are not part of this repository.
 - Labels: **[V]** read on the page named in §12. **[E]** engineering judgement. **[U]** unverified; the test that settles it is named. **[R]** stated by the user.
 
 ### What changed from v2.2

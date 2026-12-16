@@ -3,6 +3,15 @@
 A desktop browser for database structure. It shows what is known, what is
 stale and what is missing.
 
+This is an early version. It reads the structure of SQL Server databases and
+changes nothing in them: it has no editor and runs no SQL of yours.
+
+## Download
+
+Windows builds are on the releases page of this repository. `troth.exe` needs no
+installation. It is not signed, so Windows may warn you the first time; compare
+it with the published SHA-256 checksum. For macOS and Linux, build it yourself.
+
 ## Build
 
 You need Go 1.27.5 or later. You do not need a C compiler or Node: the window's
@@ -20,7 +29,7 @@ go build -o troth.exe ./cmd/troth
 For a release build without a console window:
 
 ```
-go build -tags production -ldflags "-H=windowsgui" -o troth.exe ./cmd/troth
+go build -trimpath -tags production -ldflags "-H=windowsgui" -o troth.exe ./cmd/troth
 ```
 
 macOS and Linux, with cgo off:
@@ -215,3 +224,7 @@ powershell -File build/window-screenshot.ps1 -ProcessId <pid> -Out window.png
 
 Packages with a `doc.go` (for example `internal/shell`, `internal/platform` and
 `internal/fakecore`) give an overview and list their files in reading order.
+
+## Licence
+
+MIT, see `LICENSE`. The software Troth contains is listed in `THIRD-PARTY-NOTICES.txt`.
