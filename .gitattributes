@@ -1,0 +1,2 @@
+# The built window is embedded and compared byte for byte (npm run check:dist).
+frontend/dist/** -text
