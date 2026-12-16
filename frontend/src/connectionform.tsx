@@ -1,0 +1,274 @@
+// The connection form (design §3.1), a tab rather than a dialog. The core
+// validates; the form shows its refusals as given. When the server's
+// certificate changed, the tab shows certificatepanel.tsx instead.
+import { useEffect, useRef } from "preact/hooks";
+import { changed, conn, type ConnectionTab, state } from "./store";
+import type { TLSPolicy } from "./types";
+import { Banner, Btn, Chip, StateWord, T } from "./ui";
+import { connectionWord } from "./words";
+import { connectionsUnconfirmed } from "./heldViews";
+import { CertificatePanel } from "./certificatepanel";
+import { reviewCertificate } from "./certificateActions";
+import { focusSoon } from "./focus";
+import { colourNames, freeSwatch } from "./connectionSwatch";
+import { connectFromTab, deleteConnection, disconnect, saveConnection } from "./connectionActions";
+
+export function ConnectionPanel(props: { tab: ConnectionTab }) {
+  return props.tab.certificate ? (
+    <CertificatePanel tab={props.tab} shown={props.tab.certificate} />
+  ) : (
+    <ConnectionForm tab={props.tab} />
+  );
+}
+
+function ConnectionForm(props: { tab: ConnectionTab }) {
+  const tab = props.tab;
+  const draftProfile = tab.draft;
+  const savedConnection = tab.profile ? conn(tab.profile) : undefined;
+  const pwRef = useRef<HTMLInputElement>(null);
+  const labelRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const want = tab.focus;
+    if (!want) return;
+    tab.focus = undefined;
+    // Two frames: after the focus moves already queued (palette closing, tab activation).
+    focusSoon(() => (want === "password" ? pwRef : labelRef).current, 2);
+  }, [tab.focus, tab.id]);
+  const set = (k: keyof typeof draftProfile) => (e: Event) => {
+    (draftProfile as unknown as Record<string, unknown>)[k] = (e.currentTarget as HTMLInputElement).value;
+    changed();
+  };
+  const setLabel = (e: Event) => {
+    draftProfile.label = (e.currentTarget as HTMLInputElement).value;
+    if (!tab.swatchChosen) Object.assign(draftProfile, freeSwatch(draftProfile.label, state.conns));
+    changed();
+  };
+  const setSwatch = (k: "colour" | "glyph") => (e: Event) => {
+    tab.swatchChosen = true;
+    set(k)(e);
+  };
+  const submit = (e: Event) => {
+    e.preventDefault();
+    void (tab.profile && !dirty(tab) ? connectFromTab(tab) : saveConnection(tab, true));
+  };
+  return (
+    <form class="connform" onSubmit={submit} autocomplete="off">
+      <div class="ohead">
+        <span class="title">{tab.profile ? "Connection" : "New connection"}</span>
+        {savedConnection && <Chip profile={savedConnection.profile} />}
+        {savedConnection && <StateWord word={connectionWord(savedConnection, connectionsUnconfirmed())} />}
+        {savedConnection?.message && <T text={savedConnection.message} />}
+        {savedConnection?.certificateChange && (
+          <Btn
+            cls="small warn"
+            about="changed certificate"
+            onClick={() => reviewCertificate(savedConnection.profile.id)}
+          >
+            Review
+          </Btn>
+        )}
+      </div>
+      <Banner error={tab.error} />
+      <div class="fields">
+        <label>
+          Label
+          <input ref={labelRef} value={draftProfile.label} onInput={setLabel} required />
+        </label>
+        <label>
+          Colour
+          <select value={draftProfile.colour} onChange={setSwatch("colour")} aria-describedby="hint-swatch">
+            {colourNames.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Glyph
+          <input
+            id="conn-glyph"
+            value={draftProfile.glyph}
+            onInput={setSwatch("glyph")}
+            maxLength={2}
+            class="short"
+            required
+            aria-describedby="hint-swatch"
+          />
+          <span class="field-hint" id="hint-swatch">
+            One or two characters. Colour and glyph together mark this connection everywhere; no two
+            connections share both.
+          </span>
+        </label>
+        <label>
+          Address
+          <input
+            value={draftProfile.host}
+            onInput={set("host")}
+            spellcheck={false}
+            aria-describedby="hint-host"
+          />
+          <span class="field-hint" id="hint-host">
+            An IP address such as 127.0.0.1, or a name such as db.example.com.
+          </span>
+        </label>
+        <label>
+          Port
+          <input value={String(draftProfile.port)} onInput={set("port")} inputMode="numeric" class="short" />
+        </label>
+        <label>
+          TLS name
+          <input
+            value={draftProfile.tlsName ?? ""}
+            onInput={set("tlsName")}
+            spellcheck={false}
+            aria-describedby="hint-tls-name"
+          />
+          <span class="field-hint" id="hint-tls-name">
+            The name the certificate is checked against. Empty means the address.
+          </span>
+        </label>
+        <label>
+          TLS
+          <select value={draftProfile.tlsPolicy} onChange={set("tlsPolicy")} aria-describedby="hint-tls">
+            {tlsOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <span class="field-hint" id="hint-tls">
+            {tlsOptions.find((option) => option.value === draftProfile.tlsPolicy)?.explanation}
+          </span>
+        </label>
+        <label>
+          Login
+          <input value={draftProfile.user} onInput={set("user")} spellcheck={false} />
+        </label>
+        <label>
+          Password
+          <input
+            id="conn-password"
+            ref={pwRef}
+            type="password"
+            value={tab.password}
+            onInput={(e) => {
+              tab.password = (e.currentTarget as HTMLInputElement).value;
+              changed();
+            }}
+            aria-describedby="hint-password"
+          />
+          <span class="field-hint" id="hint-password">
+            {savedConnection?.needsPassword
+              ? "Needed for this session."
+              : "Leave empty to keep the stored password."}
+          </span>
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={tab.savePassword}
+            onChange={(e) => {
+              tab.savePassword = (e.currentTarget as HTMLInputElement).checked;
+              changed();
+            }}
+          />
+          Save the password in the system's credential store
+        </label>
+        <label>
+          Databases named by hand
+          <input
+            value={tab.named}
+            onInput={(e) => {
+              tab.named = (e.currentTarget as HTMLInputElement).value;
+              changed();
+            }}
+            aria-describedby="hint-named"
+          />
+          <span class="field-hint" id="hint-named">
+            Only needed when the login cannot list databases. Separate names with commas.
+          </span>
+        </label>
+      </div>
+      {draftProfile.tlsPolicy === "trust-unverified" && (
+        <div class="banner t-warn">
+          <strong>⚠</strong>
+          <span class="reason">
+            An unverified certificate is trusted by explicit choice. The connection carries a permanent badge.
+          </span>
+        </div>
+      )}
+      <div class="afoot">
+        <button type="submit" class="btn primary" disabled={tab.busy}>
+          {tab.profile ? (dirty(tab) ? "Save and connect" : "Connect") : "Save and connect"}
+        </button>
+        <Btn disabled={tab.busy} onClick={() => void saveConnection(tab, false)}>
+          Save
+        </Btn>
+        {savedConnection && savedConnection.transport === "connected" && (
+          <Btn onClick={() => void disconnect(savedConnection.profile.id)}>Disconnect</Btn>
+        )}
+        {tab.profile && (
+          <Btn cls={tab.confirmDelete ? "danger" : ""} onClick={() => void deleteConnection(tab)}>
+            {tab.confirmDelete ? "Confirm: delete this connection" : "Delete"}
+          </Btn>
+        )}
+        {tab.confirmDelete && (
+          <Btn
+            onClick={() => {
+              tab.confirmDelete = false;
+              changed();
+            }}
+          >
+            Keep it
+          </Btn>
+        )}
+        {tab.busy && (
+          <span class="st t-info">
+            <span class="g">◌</span>working
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+// Short labels fit the select at any width; the explanation of the chosen one
+// is shown in full under it, so nothing is cut.
+const tlsOptions: Array<{ value: TLSPolicy; label: string; explanation: string }> = [
+  {
+    value: "verify",
+    label: "Encrypt and verify",
+    explanation: "The certificate must be valid for the TLS name. Use this for remote servers.",
+  },
+  {
+    value: "pin-first-use",
+    label: "Remember on first use",
+    explanation:
+      "The certificate seen on the first connection is remembered and checked on later ones. For loopback addresses.",
+  },
+  {
+    value: "trust-unverified",
+    label: "Trust unverified",
+    explanation: "Any certificate is accepted. The connection carries a permanent badge.",
+  },
+];
+
+function dirty(tab: ConnectionTab): boolean {
+  const connection = tab.profile ? conn(tab.profile) : undefined;
+  if (!connection) return true;
+  const saved = connection.profile,
+    draftProfile = tab.draft;
+  return (
+    saved.label !== draftProfile.label ||
+    saved.colour !== draftProfile.colour ||
+    saved.glyph !== draftProfile.glyph ||
+    saved.host !== draftProfile.host ||
+    String(saved.port) !== String(draftProfile.port) ||
+    (saved.tlsName ?? "") !== (draftProfile.tlsName ?? "") ||
+    saved.tlsPolicy !== draftProfile.tlsPolicy ||
+    saved.user !== draftProfile.user ||
+    (saved.namedDatabases ?? []).join(", ") !== tab.named ||
+    tab.savePassword
+  );
+}

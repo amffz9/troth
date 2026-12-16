@@ -1,0 +1,90 @@
+// Scenes and user actions the window's browser tests share.
+import assert from "node:assert/strict";
+import { findBrowser, launchBrowser, startDemo } from "./cdp.mjs";
+import { wireInto } from "./wire.mjs";
+
+/** A reason to skip browser tests, or false. */
+export const skip = findBrowser() ? false : "no Edge or Chrome found: what the window shows stays unproven";
+
+/** A fresh demo server and a page showing its explorer, with the wire in between. */
+export async function session() {
+  const demo = await startDemo();
+  let page;
+  const stop = async () => {
+    await page?.close();
+    demo.stop();
+  };
+  try {
+    page = await launchBrowser({ width: 1440, height: 900 });
+    await page.goto(demo.url);
+    await page.waitFor(`document.querySelectorAll('.trow').length >= 8`, 10000, "explorer rows");
+    return { demo, page, wire: await wireInto(page), stop };
+  } catch (error) {
+    await stop(); // or the browser and the server would keep the test run alive
+    throw error;
+  }
+}
+
+export const rowText = (page, name) => page.findRow(name, { exact: true });
+
+/** Opens the search palette and waits for the results of this query, not of an earlier one. */
+export async function openSearch(page, query) {
+  await page.press("k", ["Ctrl"]);
+  await page.waitFor(`document.activeElement?.id === 'palette-input'`, 3000, "search input focused");
+  await page.type(query);
+  await page.waitFor(
+    `document.querySelector('.palette .coverage')?.dataset.query === ${JSON.stringify(query)}`,
+    5000,
+    "results for " + query,
+  );
+}
+
+export async function closePalette(page) {
+  await page.press("Escape");
+  await page.waitFor(`!document.querySelector('.palette')`);
+}
+
+/** Runs a command by typing its name into the command palette. */
+export async function command(page, text) {
+  await page.press("p", ["Ctrl", "Shift"]);
+  await page.waitFor(`document.activeElement?.id === 'palette-input'`, 3000, "command input focused");
+  await page.type(text);
+  // Other commands can match the same words; move down to the one asked for.
+  const place = await page.waitFor(
+    `1 + [...document.querySelectorAll('#palette-list [role=option]')].findIndex(li => li.textContent.toLowerCase().includes(${JSON.stringify(text.toLowerCase())}))`,
+    3000,
+    "command " + text,
+  );
+  for (let i = 1; i < place; i++) await page.press("ArrowDown");
+  await page.press("Enter");
+}
+
+/** Expands billing-dev and Billing, whose names are loaded, unless they already are. */
+export async function expandBilling(page) {
+  if ((await page.text("#tree")).includes("Customers")) return;
+  await page.rowKey("billing-dev", "Enter");
+  await page.rowKey("Billing", "Enter", { exact: true });
+  await page.waitFor(`document.getElementById('tree').textContent.includes('Customers')`);
+}
+
+/** Opens an object from the explorer and waits until its structure is shown. */
+export async function openRow(page, name) {
+  await page.rowKey(name, "Enter", { exact: true });
+  await page.waitFor(
+    `document.querySelector('.objpanel .ohead')?.textContent.includes(${JSON.stringify(name)}) && !document.querySelector('.objpanel .ohead').textContent.includes('◌') && document.querySelector('.objpanel .structure')`,
+    6000,
+    "open " + name,
+  );
+}
+
+/** Presses a button by keyboard. selector may match several; text picks one. */
+export async function pressButton(page, selector, text = "") {
+  const found = await page.eval(
+    `(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find(b => b.textContent.includes(${JSON.stringify(text)})); b?.focus(); return !!b && document.activeElement === b; })()`,
+  );
+  assert.ok(found, `no button ${selector} "${text}" to focus`);
+  await page.press("Enter");
+}
+
+export const header = (page) => page.text(".objpanel .ohead");
+export const panel = (page) => page.text("#panel");

@@ -1,0 +1,163 @@
+/* Explorer */
+
+.explorer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--colour-line);
+  background: var(--colour-pane);
+}
+.explorer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--colour-line-light);
+}
+.filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1;
+  color: var(--colour-muted);
+  font-size: var(--size-small);
+}
+.filter input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px var(--space-3);
+  background: var(--colour-background);
+  font-family: var(--font-mono);
+  font-size: var(--size-small);
+}
+.filter-note {
+  font-size: var(--size-word);
+  color: var(--colour-muted);
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--colour-line-light);
+}
+.explorer-foot {
+  font-size: var(--size-word);
+  padding: var(--space-1) var(--space-4);
+  border-top: 1px solid var(--colour-line-light);
+}
+.vlist {
+  position: relative;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  contain: strict;
+}
+.vspace {
+  position: relative;
+  width: 100%;
+}
+.vrow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+}
+.trow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--row-height);
+  padding-right: var(--space-3);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+  border-bottom: 1px solid transparent;
+}
+.trow:hover {
+  background: var(--colour-pane-alt);
+}
+.trow.sel {
+  background: var(--colour-selected);
+}
+.tree:focus .trow.sel {
+  box-shadow: inset 2px 0 0 var(--colour-focus);
+  outline: 1px solid var(--colour-selected-line);
+  outline-offset: -1px;
+}
+.trow .twisty {
+  width: 12px;
+  flex: none;
+  color: var(--colour-muted);
+  text-align: center;
+  font-size: 10px;
+}
+.trow.d0 {
+  padding-left: var(--space-2);
+}
+.trow.d1 {
+  padding-left: 20px;
+}
+.trow.d2 {
+  padding-left: 36px;
+}
+.trow.d3 {
+  padding-left: 52px;
+}
+.trow .name {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: var(--size-code) var(--font-mono);
+}
+.trow.k-conn {
+  gap: var(--space-2);
+}
+.trow.k-conn .name {
+  width: calc(var(--name-conn) * 1ch);
+}
+.trow.k-conn .name .label {
+  font: 600 var(--size-body) var(--font-ui);
+}
+.trow.k-db .name {
+  width: calc(var(--name-db) * 1ch);
+}
+.trow.k-obj .name {
+  width: calc(var(--name-obj) * 1ch);
+}
+.trow .kind {
+  flex: none;
+  min-width: 66px;
+  font-size: var(--size-small);
+}
+.trow .state {
+  flex: none;
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.trow .engine {
+  font: 600 var(--size-label) var(--font-mono);
+  color: var(--colour-bad);
+}
+.trow .note,
+.trow .info {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--size-small);
+}
+.trow .note {
+  color: var(--colour-muted);
+}
+.trow .conn-note .addr {
+  color: var(--colour-text);
+}
+.trow .note .id {
+  font-size: var(--size-small);
+}
+.trow .info.t-warn,
+.trow .info.t-bad {
+  font-weight: 600;
+}
+.trow .acts {
+  flex: none;
+  display: inline-flex;
+  gap: var(--space-2);
+}

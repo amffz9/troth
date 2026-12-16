@@ -1,0 +1,16 @@
+/* Changed certificate */
+
+.certificate-panel > p,
+.certificate-panel .fingerprints {
+  margin: var(--space-4) var(--space-5);
+}
+.certificate-panel > p {
+  max-width: 70ch;
+}
+/* The two fingerprints stand one above the other in equal-width characters,
+   so a difference shows. */
+.certificate-panel dd {
+  margin: 0 0 var(--space-4);
+  font-size: var(--size-code);
+  overflow-wrap: anywhere;
+}

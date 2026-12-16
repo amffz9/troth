@@ -1,0 +1,22 @@
+{
+  "name": "troth-window",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "check:dist": "node scripts/check-dist.mjs",
+    "format": "prettier --write src tests scripts vite.config.ts",
+    "check:format": "prettier --check src tests scripts vite.config.ts"
+  },
+  "dependencies": {
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3",
+    "typescript": "7.0.2",
+    "vite": "8.4.4"
+  }
+}

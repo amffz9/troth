@@ -1,0 +1,12 @@
+/* Verify */
+
+.verify table.grid {
+  margin: var(--space-2) var(--space-5);
+}
+.verify table.grid td:last-child {
+  white-space: normal;
+}
+.verify table.grid td:nth-child(2) {
+  white-space: normal;
+  max-width: 380px;
+}

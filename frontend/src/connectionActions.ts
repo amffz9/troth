@@ -1,0 +1,197 @@
+// Connection actions: connect, disconnect, and the connection form tab.
+import { invoke, type Reply } from "./bridge";
+import type { ConnectionView, Profile } from "./types";
+import {
+  activate,
+  changed,
+  closeTab,
+  conn,
+  type ConnectionTab,
+  connNode,
+  isOpen,
+  notify,
+  state,
+} from "./store";
+import { openApproval } from "./approvalActions";
+import { reviewCertificate } from "./certificateActions";
+import { freeSwatch } from "./connectionSwatch";
+import { forgetConnection, refetchConnections, refetchWarnings } from "./heldViews";
+
+/** Connects, or opens the form at the password when one is needed first. */
+export async function connect(profileId: string, password = ""): Promise<Reply<ConnectionView> | undefined> {
+  if (conn(profileId)?.needsPassword && !password) {
+    editConnection(profileId, "password");
+    return undefined;
+  }
+  state.notice = null;
+  const reply = await invoke<ConnectionView>("connect", { profile: profileId, password });
+  await refetchConnections();
+  if (!conn(profileId)) return reply; // deleted meanwhile
+  if (reply.error) notify(reply.error);
+  if (reply.value) state.expanded.add(connNode(profileId));
+  changed();
+  if (conn(profileId)?.certificateChange) reviewCertificate(profileId);
+  else if (reply.value?.needsReview) await openApproval(profileId);
+  return reply;
+}
+
+export async function disconnect(profileId: string) {
+  clearPassword(profileId);
+  const reply = await invoke("disconnect", { profile: profileId });
+  if (reply.error) notify(reply.error);
+  await refetchConnections();
+}
+
+/** Forgets a password typed in the connection's form, if the form is open. */
+function clearPassword(profileId: string) {
+  for (const tab of state.tabs) if (tab.kind === "connection" && tab.profile === profileId) tab.password = "";
+  changed();
+}
+
+/** Reads the server's properties and its database list again. */
+export async function refreshServer(profileId: string) {
+  const reply = await invoke<ConnectionView>("refreshServer", { profile: profileId });
+  if (reply.error) notify(reply.error);
+  await refetchConnections();
+}
+
+export function newConnection() {
+  const id = "conn:new";
+  if (!state.tabs.find((t) => t.id === id)) {
+    const draft: Profile = {
+      id: "",
+      label: "",
+      ...freeSwatch("", state.conns),
+      engine: "sqlserver",
+      host: "127.0.0.1",
+      port: 1433,
+      tlsName: "",
+      tlsPolicy: "pin-first-use",
+      user: "",
+    };
+    state.tabs.push({
+      id,
+      kind: "connection",
+      draft,
+      password: "",
+      savePassword: false,
+      named: "",
+      busy: false,
+      confirmDelete: false,
+      focus: "label",
+      swatchChosen: false,
+    });
+  }
+  activate(id);
+}
+
+/** Opens the form of a saved connection, optionally at its password. */
+export function editConnection(profileId: string, focus?: "password") {
+  const connection = conn(profileId);
+  if (!connection) return;
+  const tab = connectionTab(connection);
+  tab.certificate = undefined;
+  tab.focus = focus;
+  activate(tab.id);
+}
+
+/** The tab of a saved connection, opened if there is none. */
+function connectionTab(connection: ConnectionView): ConnectionTab {
+  const { profile } = connection;
+  const id = "conn:" + profile.id;
+  const existing = state.tabs.find((tab) => tab.id === id);
+  if (existing) return existing as ConnectionTab;
+  const tab: ConnectionTab = {
+    id,
+    kind: "connection",
+    profile: profile.id,
+    draft: { ...profile },
+    password: "",
+    savePassword: false,
+    named: (profile.namedDatabases ?? []).join(", "),
+    busy: false,
+    confirmDelete: false,
+    swatchChosen: true,
+  };
+  state.tabs.push(tab);
+  return tab;
+}
+
+/** Saves the form, and then connects if asked. The typed password does not outlive a success. */
+export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
+  tab.busy = true;
+  tab.error = undefined;
+  changed();
+  const named = tab.named
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const reply = await invoke<ConnectionView>("saveConnection", {
+    input: {
+      profile: { ...tab.draft, port: Number(tab.draft.port) || 0, namedDatabases: named },
+      password: tab.password,
+      savePassword: tab.savePassword,
+    },
+  });
+  if (reply.error || !reply.value) {
+    tab.busy = false;
+    tab.error = reply.error ?? "Not saved.";
+    changed();
+    return;
+  }
+  const typedPassword = tab.password;
+  tab.password = "";
+  const saved = reply.value.profile;
+  await refetchConnections(); // first, so the tab never names a connection the list lacks
+  tab.busy = false;
+  changed();
+  if (!isOpen(tab)) return; // closed meanwhile
+  if (!tab.profile) {
+    if (state.active === tab.id) state.active = "conn:" + saved.id;
+    tab.id = "conn:" + saved.id;
+    tab.profile = saved.id;
+  }
+  tab.draft = { ...saved };
+  state.selected = connNode(saved.id);
+  changed();
+  if (andConnect) await connectFromTab(tab, typedPassword);
+}
+
+/** Connects with the typed password, which comes back into the form only if that failed. */
+export async function connectFromTab(tab: ConnectionTab, typedPassword = tab.password) {
+  if (!tab.profile) {
+    await saveConnection(tab, true);
+    return;
+  }
+  tab.busy = true;
+  tab.error = undefined;
+  tab.password = "";
+  changed();
+  const reply = await connect(tab.profile, typedPassword);
+  tab.busy = false;
+  tab.error = reply?.error;
+  const connected = reply?.value?.transport === "connected" && !reply.error;
+  if (!connected && isOpen(tab)) tab.password = typedPassword;
+  changed();
+}
+
+export async function deleteConnection(tab: ConnectionTab) {
+  if (!tab.profile) {
+    closeTab(tab.id);
+    return;
+  }
+  if (!tab.confirmDelete) {
+    tab.confirmDelete = true;
+    changed();
+    return;
+  }
+  const reply = await invoke("deleteConnection", { profile: tab.profile });
+  if (reply.error) {
+    tab.error = reply.error;
+    tab.confirmDelete = false;
+    changed();
+  } else forgetConnection(tab.profile);
+  await Promise.all([refetchConnections(), refetchWarnings()]);
+  // Deleted, but with a problem: the form that would show it is gone.
+  if (reply.error && !isOpen(tab)) notify(reply.error);
+}

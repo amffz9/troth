@@ -1,0 +1,205 @@
+// Every action by name, for the command palette (design §7: every action is
+// reachable by keyboard), and the actions the window-wide keys share.
+import { activate, changed, closeTab, currentTarget, cycleTab, dbNode, state, type State } from "./store";
+import type { Environment } from "./types";
+import { connect, disconnect, editConnection, newConnection, refreshServer } from "./connectionActions";
+import { openDetails, openDetailsOf, openDetailsOfTab, openVerify } from "./lookupActions";
+import { loadNames } from "./nameActions";
+import { openObject, readObject, showSource, showStructure } from "./objectActions";
+import { openApproval, setEnvironment } from "./approvalActions";
+import { reviewCertificate } from "./certificateActions";
+import { refetchConnections } from "./heldViews";
+import { qualifiedName } from "./text";
+import { formerName } from "./tabs";
+import { openPalette } from "./palettes";
+import { focusSoon } from "./focus";
+
+export interface Command {
+  id: string;
+  title: string;
+  hint?: string;
+  run: () => void;
+}
+
+export function commands(appState: State): Command[] {
+  const modifierKey = appState.info?.platform.modifier ?? "Ctrl";
+  const out: Command[] = [
+    { id: "search", title: "Search names", hint: `${modifierKey}+K`, run: () => openPalette("search") },
+    { id: "new", title: "New connection", hint: `${modifierKey}+N`, run: newConnection },
+    { id: "details", title: "Show or hide the details panel", hint: `${modifierKey}+I`, run: toggleDetails },
+    { id: "tree", title: "Focus the explorer", hint: `${modifierKey}+1`, run: focusTree },
+    { id: "panel", title: "Focus the open tab", hint: `${modifierKey}+2`, run: focusPanel },
+    { id: "filter", title: "Filter the explorer", hint: `${modifierKey}+F`, run: focusFilter },
+    { id: "refresh", title: "Refresh what is selected", hint: `${modifierKey}+R`, run: refreshCurrent },
+    { id: "close", title: "Close the tab", hint: `${modifierKey}+W`, run: () => closeTab(state.active) },
+    { id: "next", title: "Next tab", hint: "Ctrl+Tab", run: () => cycleTab(1) },
+    { id: "prev", title: "Previous tab", hint: "Ctrl+Shift+Tab", run: () => cycleTab(-1) },
+    { id: "list", title: "Reload the connection list (no reads)", run: () => void refetchConnections() },
+  ];
+  const tab = state.tabs.find((x) => x.id === state.active);
+  if (tab?.kind === "object") {
+    out.push(
+      { id: "o-refresh", title: `Refresh ${tab.title}`, run: () => void readObject(tab) },
+      { id: "o-source", title: `Show source / DDL of ${tab.title}`, run: () => void showSource(tab) },
+      { id: "o-structure", title: `Show structure of ${tab.title}`, run: () => showStructure(tab) },
+      { id: "o-details", title: `Details of ${tab.title}`, run: () => openDetailsOfTab() },
+    );
+    for (const fk of tab.view?.foreignKeys ?? []) {
+      if (fk.to.state === "resolved") {
+        out.push({
+          id: "fk-" + fk.key.id,
+          title: `Follow ${fk.name} to ${qualifiedName(fk.to.schema, fk.to.name)}`,
+          run: () => void openObject(tab.profile, fk.to.key, fk.to.schema, fk.to.name),
+        });
+      }
+    }
+    for (const fk of tab.view?.referencedBy ?? []) {
+      if (fk.from.state === "resolved") {
+        out.push({
+          id: "rb-" + fk.key.id,
+          title: `Open referencing ${qualifiedName(fk.from.schema, fk.from.name)} (${fk.name})`,
+          run: () => void openObject(tab.profile, fk.from.key, fk.from.schema, fk.from.name),
+        });
+      }
+    }
+  }
+  for (const t of appState.tabs) {
+    const name =
+      t.kind === "object"
+        ? t.title + (formerName(t) ? ` (was ${formerName(t)})` : "")
+        : t.kind === "approval"
+          ? `Databases on ${appState.conns.find((connection) => connection.profile.id === t.profile)?.profile.label ?? ""}`
+          : t.kind === "verify"
+            ? "Verify"
+            : "Connection";
+    out.push({ id: "tab-" + t.id, title: `Go to tab: ${name}`, run: () => activate(t.id) });
+  }
+  for (const connection of appState.conns) {
+    const profileId = connection.profile.id,
+      connectionLabel = connection.profile.label;
+    if (connection.certificateChange)
+      out.push({
+        id: "cert-" + profileId,
+        title: `Review the changed certificate of ${connectionLabel}`,
+        run: () => reviewCertificate(profileId),
+      });
+    if (connection.transport !== "connected")
+      out.push({
+        id: "c-" + profileId,
+        title: `${connection.transport === "disconnected" ? "Connect" : "Retry connecting"} ${connectionLabel}`,
+        run: () => void connect(profileId),
+      });
+    else
+      out.push({
+        id: "d-" + profileId,
+        title: `Disconnect ${connectionLabel}`,
+        run: () => void disconnect(profileId),
+      });
+    out.push(
+      {
+        id: "r-" + profileId,
+        title: `Read the server list again: ${connectionLabel}`,
+        run: () => void refreshServer(profileId),
+      },
+      {
+        id: "a-" + profileId,
+        title: `Review databases on ${connectionLabel}`,
+        run: () => void openApproval(profileId),
+      },
+      {
+        id: "e-" + profileId,
+        title: `Edit connection ${connectionLabel}`,
+        run: () => editConnection(profileId),
+      },
+      { id: "i-" + profileId, title: `Details of ${connectionLabel}`, run: () => openDetailsOf(profileId) },
+    );
+    for (const database of connection.databases ?? []) {
+      const databaseTitle = `${database.name} on ${connectionLabel}`;
+      out.push(
+        {
+          id: `ln-${profileId}-${database.id}`,
+          title: `Load names: ${databaseTitle}`,
+          run: () => void loadNames(profileId, database.id),
+        },
+        {
+          id: `ex-${profileId}-${database.id}`,
+          title: `Show in explorer: ${databaseTitle}`,
+          run: () => {
+            state.expanded.add(JSON.stringify(["c", profileId]));
+            state.selected = dbNode(profileId, database.id);
+            state.area = "tree";
+            changed();
+            focusSoon(() => document.getElementById("tree"));
+          },
+        },
+        {
+          id: `vf-${profileId}-${database.id}`,
+          title: `Verify: ${databaseTitle}`,
+          run: () => void openVerify(profileId, database.id),
+        },
+        {
+          id: `dt-${profileId}-${database.id}`,
+          title: `Details of ${databaseTitle}`,
+          run: () => openDetailsOf(profileId, database.id),
+        },
+      );
+      for (const e of ["dev", "staging", "live", ""] as Environment[]) {
+        if (e !== database.environment)
+          out.push({
+            id: `env-${profileId}-${database.id}-${e}`,
+            title: `Set environment of ${databaseTitle} to ${e || "unset (treated as live)"}`,
+            run: () => void setEnvironment(profileId, database.id, e),
+          });
+      }
+    }
+  }
+  return out;
+}
+
+export function matchScore(title: string, query: string): number {
+  const lowerTitle = title.toLowerCase();
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  let score = 0;
+  for (const w of words) {
+    const i = lowerTitle.indexOf(w);
+    if (i < 0) return -1;
+    score += i;
+  }
+  return score;
+}
+
+export function focusTree() {
+  document.getElementById("tree")?.focus();
+}
+
+export function focusPanel() {
+  document.getElementById("panel")?.focus();
+}
+
+export function focusFilter() {
+  document.getElementById("filter")?.focus();
+}
+
+export function toggleDetails() {
+  if (state.detailsOpen) {
+    state.detailsOpen = false;
+    changed();
+    return;
+  }
+  openDetails();
+}
+
+export function refreshCurrent() {
+  const tab = state.tabs.find((x) => x.id === state.active);
+  if (state.area === "content" && tab?.kind === "object") {
+    void readObject(tab);
+    return;
+  }
+  const target = currentTarget();
+  if (!target) {
+    void refetchConnections();
+    return;
+  }
+  if (target.db) void loadNames(target.profile, target.db);
+  else void refreshServer(target.profile);
+}

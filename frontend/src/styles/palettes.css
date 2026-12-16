@@ -1,0 +1,71 @@
+/* Palettes */
+
+/* They float over the top and never block the window: no modal dialogs. */
+.palette {
+  position: fixed;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(820px, 92vw);
+  background: var(--colour-pane);
+  border: 1px solid var(--colour-line);
+  border-radius: 4px;
+  box-shadow: 0 8px 28px var(--colour-shadow);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+}
+.palette input {
+  border: 0;
+  border-bottom: 1px solid var(--colour-line);
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--size-input);
+  background: transparent;
+}
+.palette ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  flex: 1;
+}
+.palette li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 3px var(--space-5);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.palette .hits li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 70px minmax(0, 1.6fr) 64px 120px;
+}
+.palette .hits li > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette .hits li .env {
+  justify-self: start;
+}
+.palette li.sel {
+  background: var(--colour-selected);
+  box-shadow: inset 2px 0 0 var(--colour-focus);
+}
+.palette li kbd {
+  margin-left: auto;
+}
+.palette .hits .kind {
+  width: 66px;
+}
+.palette .hits .where {
+  color: var(--colour-muted);
+}
+.palette .coverage {
+  border-top: 1px solid var(--colour-line);
+  padding: 5px var(--space-5);
+  font-size: var(--size-small);
+  color: var(--colour-muted);
+  background: var(--colour-pane-alt);
+}
