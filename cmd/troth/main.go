@@ -1,0 +1,118 @@
+// Command troth is the structure browser. `troth --demo` shows made-up data
+// and connects to nothing.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"troth/frontend"
+	"troth/internal/platform"
+	"troth/internal/shell"
+)
+
+const version = "0.1.0-stage1"
+
+func main() { os.Exit(run(os.Args[1:])) }
+
+// These are variables so the tests can use temporary folders, an instance
+// name no real copy uses, and a message that does not open a window.
+var (
+	defaultFolders = platform.DefaultFolders
+	instanceName   = "troth"
+	showStartError = showStartErrorWindow
+)
+
+func run(args []string) int {
+	fs := flag.NewFlagSet("troth", flag.ContinueOnError)
+	demo := fs.Bool("demo", false, "show made-up data; connects to nothing")
+	dev := devFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	folders, err := defaultFolders("Troth")
+	if err == nil {
+		err = folders.Prepare()
+	}
+	if err != nil {
+		showStartError("Troth could not prepare its settings and log folders.\n\n" + err.Error())
+		return 1
+	}
+	logger, closeLog := openLog(folders.Logs)
+	defer closeLog()
+
+	// One owner per user. A second copy brings the first window forward and exits.
+	// It may ask while this one is still starting; activation remembers that.
+	var activation shell.Activation
+	name := instanceName
+	if *demo {
+		name += "-demo"
+	}
+	inst, first, err := platform.AcquireInstance(name, folders.Config, activation.Request)
+	if err != nil {
+		showStartError("Troth could not check whether it is already running.\n\n" + err.Error())
+		return 1
+	}
+	if !first {
+		fmt.Println("Troth is already running; its window was brought forward.")
+		return 0
+	}
+	defer inst.Close()
+
+	// A core that fails to start stops the program with a message. It never
+	// falls back to the demo data, which could be taken for the real thing.
+	core, isFake, err := newCore(*demo, folders.Config)
+	if err != nil {
+		showStartError(startErrorMessage(err, folders.Config))
+		return 1
+	}
+	defer core.Close()
+	bridge := shell.NewBridge(core, shell.Info{Platform: platform.Current(), Demo: isFake, Version: version})
+	defer bridge.Close()
+
+	if dev.enabled() {
+		if err := dev.run(context.Background(), bridge, frontend.Dist()); err != nil {
+			fmt.Fprintln(os.Stderr, "troth:", err)
+			return 1
+		}
+		return 0
+	}
+
+	title := "Troth"
+	if isFake {
+		title = "Troth (demo data)"
+	}
+	window := shell.NewWindow(bridge, shell.WindowOptions{Title: title, Dist: frontend.Dist(), Logger: logger, Activation: &activation})
+	if err := window.Run(); err != nil {
+		logger.Error("window stopped with an error")
+		return 1
+	}
+	return 0
+}
+
+// openLog writes warnings and errors to troth.log in the private log folder.
+// Only the message is kept: attributes could carry names or server text.
+func openLog(dir string) (*slog.Logger, func()) {
+	f, err := os.OpenFile(filepath.Join(dir, "troth.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	var w io.Writer = io.Discard
+	if err == nil {
+		w = f
+	}
+	h := slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelWarn, ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && (a.Key == slog.TimeKey || a.Key == slog.LevelKey || a.Key == slog.MessageKey) {
+			return a
+		}
+		return slog.Attr{}
+	}})
+	return slog.New(h), func() {
+		if f != nil {
+			f.Close()
+		}
+	}
+}

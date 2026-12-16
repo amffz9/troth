@@ -1,0 +1,217 @@
+# Troth
+
+A desktop browser for database structure. It shows what is known, what is
+stale and what is missing.
+
+## Build
+
+You need Go 1.27.5 or later. You do not need a C compiler or Node: the window's
+built files are committed under `frontend/dist` and embedded.
+
+A copy of Go may sit in `.tools` in this folder. Once Go is installed on the
+system and on the PATH, `.tools` is no longer needed and it is safe to delete it.
+
+Windows:
+
+```
+go build -o troth.exe ./cmd/troth
+```
+
+For a release build without a console window:
+
+```
+go build -tags production -ldflags "-H=windowsgui" -o troth.exe ./cmd/troth
+```
+
+macOS and Linux, with cgo off:
+
+```
+CGO_ENABLED=0 go build -tags purego -o troth ./cmd/troth
+```
+
+Without `-tags purego` and without cgo, the build stops with
+`requires_CGO_ENABLED_1_or_build_tag_purego`. These builds compile but have
+not yet been run on a Mac or on Linux.
+
+The window uses the system web view. On Windows that is WebView2, which comes
+with Windows 11 and current Windows 10. Pages are served inside the process
+through the web view, so Troth opens no network port.
+
+## Run
+
+```
+troth
+```
+
+Troth uses the real core: it reads your saved connections and connects to
+SQL Server when you ask it to.
+
+```
+troth --demo
+```
+
+`--demo` shows made-up data covering every state the window can show, and
+connects to nothing. The title and the top bar then say "demo data". Troth
+never falls back to the demo data: if the real core cannot start, Troth stops
+and says why. On Windows the message appears in a window of its own; if a
+settings file is damaged, the message gives the file's full path.
+
+Only one copy runs per user. Starting a second copy brings the first window
+forward. The demo and the real program count separately.
+
+Settings live in `%AppData%\Troth` (Windows), `~/Library/Application Support/Troth`
+(macOS) or `$XDG_CONFIG_HOME/troth` (Linux). Logs live in `%LocalAppData%\Troth\Logs`,
+`~/Library/Logs/Troth` or `$XDG_STATE_HOME/troth/logs`. Both folders are
+readable only by you.
+
+## When the window warns you
+
+- **CERTIFICATE CHANGED** on a connection: the server presents another
+  certificate than the remembered one, and no login was sent. SQL Server makes a
+  new certificate at every start unless it has been given one, so a restarted
+  container causes this. Review shows both certificates and lets you accept the
+  new one. Your approvals stay, and the databases are compared with them again.
+- **NO CONTACT** across the top: the program behind the window does not answer.
+  What is shown may be out of date until the banner goes.
+- **UNCONFIRMED** in place of a read time or of CONNECTED, or **MAY BE OUT OF DATE**: the window
+  has not got the current state, and keeps trying.
+
+## Keys
+
+`Ctrl` is `Cmd` on a Mac.
+
+| Key | Action |
+|---|---|
+| Ctrl+K | Search names. The last line says what was searched and what was not. |
+| Ctrl+Shift+P or F1 | Every action, by name |
+| Ctrl+1 / Ctrl+2 | Explorer / open tab |
+| Ctrl+I | Details: evidence, coverage, what a read does not prove |
+| Ctrl+R or F5 | Read the selected item again |
+| Ctrl+W, Ctrl+Tab | Close tab, next tab |
+| Ctrl+N | New connection |
+| Ctrl+F | Filter loaded names |
+| Arrows, Home, End, Page Up, Page Down, Enter | Move in the explorer and open |
+| Left / Right on the explorer border | Make the explorer narrower or wider (Shift for bigger steps, Home and End for the limits). You can also drag the border. The width is kept. |
+
+## Change the window
+
+```
+cd frontend
+npm ci
+npm run build
+```
+
+Run `npm run format` before you commit. `npm run build` checks the TypeScript
+and writes `frontend/dist`. Commit the result:
+`go build` embeds whatever is there.
+
+To work on the window in a normal browser, use a development server. It listens
+on loopback only and is not in release builds. With the demo core only, which
+does not build the real core:
+
+```
+go run -tags devserver ./internal/shell/demoserver 127.0.0.1:0
+```
+
+With the program itself, which takes the same flags as `troth`:
+
+```
+go run -tags devserver ./cmd/troth --demo --serve 127.0.0.1:0
+```
+
+Both print `TROTH-DEV-URL http://127.0.0.1:<port>/`.
+
+## Reviewing the window
+
+`frontend/dist` is generated and minified, so do not review it. Read
+`frontend/src` instead; `frontend/src/README.md` lists its files in reading
+order. Then check that the committed `dist` is exactly what those sources build:
+
+```
+cd frontend
+npm ci
+npm run check:dist
+```
+
+It checks the TypeScript, builds into a temporary folder and compares the
+result with `frontend/dist`, byte for byte. It fails, naming each file, if
+they differ.
+
+## Tests
+
+```
+go test ./...
+cd frontend && npm test
+```
+
+`npm test` builds the demo development server, runs it and drives headless Edge
+or Chrome through a pipe (no debugging port). It skips, naming what stays
+unproven, when no such browser is installed.
+
+`go test ./cmd/troth` opens the real window with the demo data, checks that no
+process in its tree listens on TCP or UDP, and checks that a second copy hands
+over. Set `TROTH_SKIP_WINDOW=1` or pass `-short` to skip it.
+
+### Against a real SQL Server
+
+These need Docker and take some minutes. They start their own containers from
+Microsoft's SQL Server images, named `troth-test-*` and bound to 127.0.0.1, and
+remove them afterwards. They use no other container, no saved connection and no
+stored password. Without `TROTH_LIVE=1` they are skipped and say so.
+
+```
+TROTH_LIVE=1 go test -timeout 30m ./internal/adapter/mssql ./internal/endtoend
+```
+
+`internal/endtoend` joins the real core to a real server and checks what would
+mislead you: a different server behind the same address, a restored database, a
+restart, a connection that dies during a read.
+
+To test the window itself against a real server, with Node and Edge or Chrome:
+
+```
+TROTH_LIVE=1 go test -tags devserver ./internal/endtoend -run Window -v
+```
+
+It fills in the connection form, approves a database, compares a table on screen
+with the server's own catalog, then restarts the server and replaces it with a
+different one. Set `TROTH_SHOTS=<folder>` to keep a screenshot of each step.
+
+In PowerShell, set the variable first: `$env:TROTH_LIVE = "1"`.
+
+### Other
+
+The credential store test writes and deletes one entry under a service name
+starting with `troth-test-`.
+
+To take screenshots of the main screens in both themes:
+
+```
+cd frontend && node tests/screens.mjs <folder>
+```
+
+To capture the real window on Windows:
+
+```
+powershell -File build/window-screenshot.ps1 -ProcessId <pid> -Out window.png
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `cmd/troth` | Program entry. `core.go` chooses the core: the real one, or the demo one with `--demo`. |
+| `internal/model` | What a database structure is: the types every other part uses |
+| `internal/adapter/mssql` | Reads SQL Server's catalog. The only code that talks to a server. |
+| `internal/core` | Decides what may be shown and what it is called: approvals, identity checks, staleness |
+| `internal/config` | Saved connections and the approval log |
+| `internal/dialect/tsql` | Writes CREATE TABLE statements from the structure that was read |
+| `internal/api` | What the core offers the window |
+| `internal/shell` | Connects the core to the window; serves the embedded files |
+| `internal/platform` | Credential store, private folders, single instance, shortcut key. All system-specific code. |
+| `internal/fakecore` | Made-up core for `--demo` and tests |
+| `internal/testkit`, `internal/endtoend` | Throwaway SQL Server containers, and the tests that use the parts together |
+| `frontend` | The window: TypeScript, Preact, Vite. Read `frontend/src/README.md` first. |
+
+Packages with a `doc.go` (for example `internal/shell`, `internal/platform` and
+`internal/fakecore`) give an overview and list their files in reading order.
