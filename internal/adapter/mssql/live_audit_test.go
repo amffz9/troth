@@ -114,6 +114,12 @@ WITH (MAX_DISPATCH_LATENCY = 1 SECONDS, EVENT_RETENTION_MODE = NO_EVENT_LOSS)`,
 	if _, _, err := conn.Source(ctx, dbRef(dbName), view.Key); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := conn.Details(ctx, dbRef(dbName), []model.ObjectKey{object.Key, view.Key}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.Sources(ctx, dbRef(dbName), []model.ObjectKey{view.Key, object.Key}); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := conn.Resolve(ctx, dbRef(dbName), model.QualifiedName{Schema: "dbo", Name: "Orders"}); err != nil {
 		t.Fatal(err)
 	}

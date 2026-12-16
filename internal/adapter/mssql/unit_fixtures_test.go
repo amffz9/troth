@@ -89,18 +89,18 @@ func TestSelectColumnsReadsAliases(t *testing.T) {
 		namesSchemasSQL:                    "schema_id name",
 		stampSQL:                           "database_name database_guid create_date state server_name principal session_id full_coverage",
 		namesNotReadSQL(map[string]bool{}): "kind n",
-		sourceCheckSQL:                     "definition",
-		detailSynonymSQL:                   "base_object_name",
+		sourceCheckSQL:                     "owner_id definition",
+		detailSynonymSQL:                   "owner_id base_object_name",
 	}
 	for statement, want := range cases {
 		if got := strings.Join(selectColumns(statement), " "); got != want {
 			t.Errorf("columns %q, want %q", got, want)
 		}
 	}
-	if got := len(selectColumns(detailColumnsSQL(nil))); got != 41 {
-		t.Errorf("detailColumnsSQL has %d columns, want 41", got)
+	if got := len(selectColumns(detailColumnsSQL(nil))); got != 42 {
+		t.Errorf("detailColumnsSQL has %d columns, want 42", got)
 	}
-	if got := strings.Join(selectColumns(detailStorageSQL), " "); got != "index_id index_name data_space data_space_type data_space_is_default partition_columns compression" {
+	if got := strings.Join(selectColumns(detailStorageSQL), " "); got != "owner_id index_id index_name data_space data_space_type data_space_is_default partition_columns compression" {
 		t.Errorf("detailStorageSQL columns %q", got)
 	}
 }

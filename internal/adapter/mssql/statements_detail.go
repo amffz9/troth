@@ -2,7 +2,9 @@ package mssql
 
 import "strings"
 
-// The detail read of one object (§4.4), conventions as in statements.go.
+// The detail read of one or more objects (§4.4), conventions as in statements.go.
+// Every row says which object it belongs to (owner_id), and rows are ordered by
+// that first, so that the read can be taken apart object by object (objects.go).
 //
 // Besides what model.ObjectDetail can show, these statements read every
 // catalog setting that changes what the object is, so that the decoder can
@@ -35,10 +37,11 @@ func optionalColumnSQL(features map[string]bool, feature, expression, nullType s
 	return "CAST(NULL AS " + nullType + ")"
 }
 
-// objectSQL returns the object with id @id from sys.objects or, for a
+// objectSQL returns the objects from sys.objects or, for a
 // database-level trigger, from sys.triggers (schema_name is then NULL).
 // Detail and source report this row, never the requested key (§5.1).
 const objectSQL = `SELECT
+  CAST(o.object_id AS int) AS owner_id,
   CAST(o.object_id AS int) AS object_id,
   CAST(SCHEMA_NAME(o.schema_id) AS nvarchar(128)) AS schema_name,
   CAST(o.name AS nvarchar(128)) AS name,
@@ -47,9 +50,10 @@ const objectSQL = `SELECT
   REPLACE(CONVERT(varchar(23), o.create_date, 121), ' ', 'T') AS create_date,
   REPLACE(CONVERT(varchar(23), o.modify_date, 121), ' ', 'T') AS modify_date
 FROM sys.objects AS o
-WHERE o.object_id = @id
+WHERE o.object_id IN (@ids)
 UNION ALL
 SELECT
+  CAST(t.object_id AS int),
   CAST(t.object_id AS int),
   CAST(NULL AS nvarchar(128)),
   CAST(t.name AS nvarchar(128)),
@@ -58,12 +62,14 @@ SELECT
   REPLACE(CONVERT(varchar(23), t.create_date, 121), ' ', 'T'),
   REPLACE(CONVERT(varchar(23), t.modify_date, 121), ' ', 'T')
 FROM sys.triggers AS t
-WHERE t.parent_class = 0 AND t.object_id = @id`
+WHERE t.parent_class = 0 AND t.object_id IN (@ids)
+ORDER BY owner_id`
 
-// detailTableSQL returns the table-level settings of @id; no row when @id is
-// not a table. The history table's name is NULL when it is not visible.
+// detailTableSQL returns the table-level settings; no row for an object
+// that is not a table. The history table's name is NULL when it is not visible.
 func detailTableSQL(features map[string]bool) string {
 	return `SELECT
+  CAST(t.object_id AS int) AS owner_id,
   CAST(t.temporal_type_desc AS nvarchar(60)) AS temporal_type,
   CAST(OBJECT_SCHEMA_NAME(t.history_table_id) + N'.' + OBJECT_NAME(t.history_table_id) AS nvarchar(300)) AS history_table,
   CAST(t.history_retention_period AS int) AS history_retention_period,
@@ -92,10 +98,11 @@ func detailTableSQL(features map[string]bool) string {
 FROM sys.tables AS t
 LEFT JOIN sys.data_spaces AS lob ON lob.data_space_id = t.lob_data_space_id
 LEFT JOIN sys.data_spaces AS fs ON fs.data_space_id = t.filestream_data_space_id
-WHERE t.object_id = @id`
+WHERE t.object_id IN (@ids)
+ORDER BY t.object_id`
 }
 
-// detailColumnsSQL returns the columns of @id. A default exists when
+// detailColumnsSQL returns the columns. A default exists when
 // default_object_id is not 0; its definition is NULL when this login cannot
 // read it, which keeps "no default" apart from "hidden default" (§4.2).
 // OBJECT_DEFINITION covers a default bound with sp_bindefault, which is not
@@ -109,6 +116,7 @@ func detailColumnsSQL(features map[string]bool) string {
 		xmlJoin = "\nLEFT JOIN sys.xml_schema_collections AS x ON x.xml_collection_id = c.xml_collection_id"
 	}
 	return `SELECT
+  CAST(c.object_id AS int) AS owner_id,
   CAST(c.column_id AS int) AS column_id,
   CAST(c.name AS nvarchar(128)) AS name,
   CAST(t.name AS nvarchar(128)) AS type_name,
@@ -157,15 +165,16 @@ LEFT JOIN sys.identity_columns AS ic ON ic.object_id = c.object_id AND ic.column
 LEFT JOIN sys.computed_columns AS cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id
 LEFT JOIN sys.default_constraints AS dc ON dc.object_id = c.default_object_id
 LEFT JOIN sys.masked_columns AS mc ON mc.object_id = c.object_id AND mc.column_id = c.column_id` + xmlJoin + `
-WHERE c.object_id = @id
-ORDER BY c.column_id`
+WHERE c.object_id IN (@ids)
+ORDER BY c.object_id, c.column_id`
 }
 
-// detailIndexesSQL returns the indexes of @id with their options. The heap
+// detailIndexesSQL returns the indexes with their options. The heap
 // (index 0) is not an index; its storage is in detailStorageSQL.
 // Hypothetical indexes are tuning artefacts, not indexes a user created.
 // The bounding box is float: style 3 converts it without losing a digit.
 const detailIndexesSQL = `SELECT
+  CAST(i.object_id AS int) AS owner_id,
   CAST(i.index_id AS int) AS index_id,
   CAST(i.name AS nvarchar(128)) AS name,
   CAST(i.type AS int) AS type,
@@ -202,8 +211,8 @@ LEFT JOIN sys.xml_indexes AS xi ON xi.object_id = i.object_id AND xi.index_id = 
 LEFT JOIN sys.indexes AS px ON px.object_id = xi.object_id AND px.index_id = xi.using_xml_index_id
 LEFT JOIN sys.hash_indexes AS hi ON hi.object_id = i.object_id AND hi.index_id = i.index_id
 LEFT JOIN sys.spatial_index_tessellations AS sp ON sp.object_id = i.object_id AND sp.index_id = i.index_id
-WHERE i.object_id = @id AND i.index_id > 0 AND i.is_hypothetical = 0
-ORDER BY i.index_id`
+WHERE i.object_id IN (@ids) AND i.index_id > 0 AND i.is_hypothetical = 0
+ORDER BY i.object_id, i.index_id`
 
 // detailIndexColumnsSQL returns the parts of those indexes in storage order;
 // buildIndexParts puts key parts in key order. The heap's row (index 0),
@@ -211,6 +220,7 @@ ORDER BY i.index_id`
 // the heap itself; partitioning is read by detailStorageSQL.
 func detailIndexColumnsSQL(features map[string]bool) string {
 	return `SELECT
+  CAST(ic.object_id AS int) AS owner_id,
   CAST(ic.index_id AS int) AS index_id,
   CAST(ic.index_column_id AS int) AS index_column_id,
   CAST(ic.key_ordinal AS int) AS key_ordinal,
@@ -222,8 +232,8 @@ func detailIndexColumnsSQL(features map[string]bool) string {
   ` + optionalColumnSQL(features, featureColumnstoreOrder, "CAST(ic.column_store_order_ordinal AS int)", "int") + ` AS columnstore_order
 FROM sys.index_columns AS ic
 JOIN sys.indexes AS i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
-WHERE ic.object_id = @id AND ic.index_id > 0 AND i.is_hypothetical = 0
-ORDER BY ic.index_id, ic.index_column_id`
+WHERE ic.object_id IN (@ids) AND ic.index_id > 0 AND i.is_hypothetical = 0
+ORDER BY ic.object_id, ic.index_id, ic.index_column_id`
 }
 
 // detailStorageSQL returns where the table (index 0 or 1) and each index are
@@ -232,6 +242,7 @@ ORDER BY ic.index_id, ic.index_column_id`
 // by the index type and is left out; COLUMNSTORE_ARCHIVE is not. STRING_AGG
 // orders its input, so both passes produce the same text.
 const detailStorageSQL = `SELECT
+  CAST(i.object_id AS int) AS owner_id,
   CAST(i.index_id AS int) AS index_id,
   CAST(i.name AS nvarchar(128)) AS index_name,
   CAST(ds.name AS nvarchar(128)) AS data_space,
@@ -246,12 +257,13 @@ const detailStorageSQL = `SELECT
               WHERE p.object_id = i.object_id AND p.index_id = i.index_id AND p.data_compression_desc NOT IN (N'NONE', N'COLUMNSTORE')) AS pz) AS nvarchar(400)) AS compression
 FROM sys.indexes AS i
 LEFT JOIN sys.data_spaces AS ds ON ds.data_space_id = i.data_space_id
-WHERE i.object_id = @id AND i.is_hypothetical = 0
-ORDER BY i.index_id`
+WHERE i.object_id IN (@ids) AND i.is_hypothetical = 0
+ORDER BY i.object_id, i.index_id`
 
-// detailChecksSQL returns the check constraints of @id; definition is NULL
+// detailChecksSQL returns the check constraints; definition is NULL
 // when hidden from this login.
 const detailChecksSQL = `SELECT
+  CAST(k.parent_object_id AS int) AS owner_id,
   CAST(k.object_id AS int) AS object_id,
   CAST(k.name AS nvarchar(128)) AS name,
   k.definition AS definition,
@@ -260,21 +272,23 @@ const detailChecksSQL = `SELECT
   CAST(k.is_not_for_replication AS bit) AS is_not_for_replication,
   REPLACE(CONVERT(varchar(23), k.create_date, 121), ' ', 'T') AS create_date
 FROM sys.check_constraints AS k
-WHERE k.parent_object_id = @id
-ORDER BY k.object_id`
+WHERE k.parent_object_id IN (@ids)
+ORDER BY k.parent_object_id, k.object_id`
 
-// detailForeignKeysSQL returns the settings of @id's foreign keys that the
+// detailForeignKeysSQL returns the settings of foreign keys that the
 // names read's edges do not carry. The edges themselves come from Names.
 const detailForeignKeysSQL = `SELECT
+  CAST(f.parent_object_id AS int) AS owner_id,
   CAST(f.object_id AS int) AS object_id,
   CAST(f.name AS nvarchar(128)) AS name,
   CAST(f.is_not_for_replication AS bit) AS is_not_for_replication
 FROM sys.foreign_keys AS f
-WHERE f.parent_object_id = @id
-ORDER BY f.object_id`
+WHERE f.parent_object_id IN (@ids)
+ORDER BY f.parent_object_id, f.object_id`
 
-// detailTriggersSQL returns the triggers on @id.
+// detailTriggersSQL returns the triggers on the objects.
 const detailTriggersSQL = `SELECT
+  CAST(t.parent_id AS int) AS owner_id,
   CAST(t.object_id AS int) AS object_id,
   CAST(t.name AS nvarchar(128)) AS name,
   CAST(t.is_instead_of_trigger AS bit) AS is_instead_of,
@@ -282,12 +296,13 @@ const detailTriggersSQL = `SELECT
   CAST(t.is_not_for_replication AS bit) AS is_not_for_replication,
   REPLACE(CONVERT(varchar(23), t.create_date, 121), ' ', 'T') AS create_date
 FROM sys.triggers AS t
-WHERE t.parent_class = 1 AND t.parent_id = @id
-ORDER BY t.object_id`
+WHERE t.parent_class = 1 AND t.parent_id IN (@ids)
+ORDER BY t.parent_id, t.object_id`
 
 // detailTriggerEventsSQL returns the events (INSERT, UPDATE, DELETE) of
 // those triggers, and whether the trigger is set to fire first or last.
 const detailTriggerEventsSQL = `SELECT
+  CAST(t.parent_id AS int) AS owner_id,
   CAST(e.object_id AS int) AS trigger_id,
   CAST(e.type AS int) AS type,
   CAST(e.type_desc AS nvarchar(60)) AS event,
@@ -295,12 +310,13 @@ const detailTriggerEventsSQL = `SELECT
   CAST(e.is_last AS bit) AS is_last
 FROM sys.trigger_events AS e
 JOIN sys.triggers AS t ON t.object_id = e.object_id
-WHERE t.parent_class = 1 AND t.parent_id = @id
-ORDER BY e.object_id, e.type`
+WHERE t.parent_class = 1 AND t.parent_id IN (@ids)
+ORDER BY t.parent_id, e.object_id, e.type`
 
 // detailParametersSQL returns the parameters of a routine; parameter 0 is a
 // function's return value. The type columns match detailColumnsSQL.
 const detailParametersSQL = `SELECT
+  CAST(p.object_id AS int) AS owner_id,
   CAST(p.parameter_id AS int) AS parameter_id,
   CAST(p.name AS nvarchar(128)) AS name,
   CAST(t.name AS nvarchar(128)) AS type_name,
@@ -316,18 +332,22 @@ const detailParametersSQL = `SELECT
   CAST(p.is_output AS bit) AS is_output
 FROM sys.parameters AS p
 LEFT JOIN sys.types AS t ON t.user_type_id = p.user_type_id
-WHERE p.object_id = @id
-ORDER BY p.parameter_id`
+WHERE p.object_id IN (@ids)
+ORDER BY p.object_id, p.parameter_id`
 
 // detailSynonymSQL returns what a synonym points at.
-const detailSynonymSQL = `SELECT CAST(s.base_object_name AS nvarchar(1035)) AS base_object_name
+const detailSynonymSQL = `SELECT
+  CAST(s.object_id AS int) AS owner_id,
+  CAST(s.base_object_name AS nvarchar(1035)) AS base_object_name
 FROM sys.synonyms AS s
-WHERE s.object_id = @id`
+WHERE s.object_id IN (@ids)
+ORDER BY s.object_id`
 
 // detailSequenceSQL returns a sequence's settings. current_value is left
 // out on purpose: it moves with every use and would make the passes differ.
 // The type columns match detailColumnsSQL; a sequence's type has no length.
 const detailSequenceSQL = `SELECT
+  CAST(s.object_id AS int) AS owner_id,
   CAST(t.name AS nvarchar(128)) AS type_name,
   CAST(SCHEMA_NAME(t.schema_id) AS nvarchar(128)) AS type_schema,
   CAST(t.is_user_defined AS bit) AS type_user_defined,
@@ -346,7 +366,8 @@ const detailSequenceSQL = `SELECT
   CAST(s.cache_size AS int) AS cache_size
 FROM sys.sequences AS s
 LEFT JOIN sys.types AS t ON t.user_type_id = s.user_type_id
-WHERE s.object_id = @id`
+WHERE s.object_id IN (@ids)
+ORDER BY s.object_id`
 
 // detailSections lists the detail read's sections in batch order.
 func detailSections(features map[string]bool) []section {

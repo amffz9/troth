@@ -360,6 +360,23 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Kind, e.Message) }
 func (e *Error) Unwrap() error { return e.Err }
 
+// MaxObjectsPerRead is how many objects Details and Sources take at once.
+const MaxObjectsPerRead = 200
+
+// DetailResult is what one read of several objects returned for one of them.
+type DetailResult struct {
+	Detail   ObjectDetail
+	Evidence ReadEvidence // PassesMatched is about this object alone
+	Err      error
+}
+
+// SourceResult is the same for an object's definition.
+type SourceResult struct {
+	Source   SourceText
+	Evidence ReadEvidence
+	Err      error
+}
+
 // Adapter and Conn: catalog side only. Every method honours ctx deadlines,
 // performs no retry and returns *Error on failure.
 type Adapter interface {
@@ -373,6 +390,11 @@ type Conn interface {
 	Names(ctx context.Context, db DatabaseRef) (NamesAndEdges, ReadEvidence, error)
 	Detail(ctx context.Context, db DatabaseRef, key ObjectKey) (ObjectDetail, ReadEvidence, error)
 	Source(ctx context.Context, db DatabaseRef, key ObjectKey) (SourceText, ReadEvidence, error)
+	// Details and Sources read up to MaxObjectsPerRead objects at once. Results
+	// come in the order of keys, each with its own evidence and its own error.
+	// The error returned concerns the whole read, and so does the evidence.
+	Details(ctx context.Context, db DatabaseRef, keys []ObjectKey) ([]DetailResult, ReadEvidence, error)
+	Sources(ctx context.Context, db DatabaseRef, keys []ObjectKey) ([]SourceResult, ReadEvidence, error)
 	Resolve(ctx context.Context, db DatabaseRef, name QualifiedName) (ObjectKey, Resolution, error)
 	SecondSource(ctx context.Context, db DatabaseRef) ([]NamedColumn, ReadEvidence, error)
 	Close() error

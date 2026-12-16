@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strconv"
 
 	"troth/internal/model"
 )
@@ -114,41 +113,6 @@ func (c *conn) Names(ctx context.Context, db model.DatabaseRef) (model.NamesAndE
 	return names, evidence, nil
 }
 
-// Detail reads one object by its id (§4.4). The returned object carries the
-// key, schema and name the server reported in this read.
-func (c *conn) Detail(ctx context.Context, db model.DatabaseRef, key model.ObjectKey) (model.ObjectDetail, model.ReadEvidence, error) {
-	id, err := objectID(key)
-	if err != nil {
-		return model.ObjectDetail{}, model.ReadEvidence{}, err
-	}
-	result, evidence, err := c.runRead(ctx, db.Name, "detail", detailSections, sql.Named("id", id))
-	if err != nil || !evidence.PassesMatched {
-		return model.ObjectDetail{}, evidence, err
-	}
-	detail, err := decodeDetail(db.ID, bySection(result.sections, result.firstPass))
-	if err != nil {
-		return model.ObjectDetail{}, evidence, err
-	}
-	return detail, evidence, nil
-}
-
-// Source reads one object's definition (§4.2).
-func (c *conn) Source(ctx context.Context, db model.DatabaseRef, key model.ObjectKey) (model.SourceText, model.ReadEvidence, error) {
-	id, err := objectID(key)
-	if err != nil {
-		return model.SourceText{}, model.ReadEvidence{}, err
-	}
-	result, evidence, err := c.runRead(ctx, db.Name, "source", sourceSections, sql.Named("id", id))
-	if err != nil || !evidence.PassesMatched {
-		return model.SourceText{}, evidence, err
-	}
-	source, err := decodeSource(db.ID, bySection(result.sections, result.firstPass))
-	if err != nil {
-		return model.SourceText{}, evidence, err
-	}
-	return source, evidence, nil
-}
-
 // SecondSource reads every visible column from INFORMATION_SCHEMA (§7).
 func (c *conn) SecondSource(ctx context.Context, db model.DatabaseRef) ([]model.NamedColumn, model.ReadEvidence, error) {
 	result, evidence, err := c.runRead(ctx, db.Name, "second-source", secondSourceSections)
@@ -205,20 +169,6 @@ func decodeResolve(db model.DatabaseID, set resultSet) (model.ObjectKey, model.R
 		return model.ObjectKey{}, model.ResolvedCannotTell, &model.Error{Kind: model.ErrOther, Message: fmt.Sprintf("the name belongs to an object of type %s, which this adapter does not read", objectType)}
 	}
 	return key, model.ResolvedFound, nil
-}
-
-// objectID returns the SQL Server object_id in a key. Schemas, columns and
-// indexes are not objects that Detail or Source read on their own.
-func objectID(key model.ObjectKey) (int32, error) {
-	switch key.Class {
-	case model.ClassSchema, model.ClassColumn, model.ClassIndex, "":
-		return 0, &model.Error{Kind: model.ErrOther, Message: fmt.Sprintf("a %q key does not name an object this call reads", key.Class)}
-	}
-	id, err := strconv.ParseInt(key.ID, 10, 32)
-	if err != nil {
-		return 0, &model.Error{Kind: model.ErrOther, Message: "the key has no SQL Server object id"}
-	}
-	return int32(id), nil
 }
 
 func (c *conn) lockTimeoutMS() int { return int(c.opts.LockTimeout.Milliseconds()) }

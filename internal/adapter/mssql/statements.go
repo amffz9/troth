@@ -6,11 +6,12 @@ import (
 	"strings"
 )
 
-// Every statement this adapter sends is in this file or, for one object's
-// detail, in statements_detail.go, as fixed text (design §1: stage 1 sends
+// Every statement this adapter sends is in this file or, for the detail of
+// objects, in statements_detail.go, as fixed text (design §1: stage 1 sends
 // only its own fixed catalog statements; row X4). The only variable parts
-// are the lock timeout from Options and which optional catalog views and
-// columns exist on the server (§1: Azure SQL Edge lacks some).
+// are the lock timeout from Options, the size of an object read (one of
+// objectReadSizes) and which optional catalog views and columns exist on the
+// server (§1: Azure SQL Edge lacks some).
 //
 // Conventions in every SELECT:
 //   - Every column has an alias. The decoders look columns up by that alias,
@@ -23,8 +24,9 @@ import (
 //     drops the milliseconds, unlike style 126.
 //   - Rows are ordered by ids, so the two passes are compared row by row.
 //
-// Statements that take an object use the parameter @id (int). To run one in a
-// query window, put "DECLARE @id int = OBJECT_ID(N'dbo.Orders');" before it.
+// Statements about objects are written with "IN (@ids)". Before a batch is sent,
+// forObjects puts the parameters @id1, @id2... there, one per object. To run one
+// in a query window, replace @ids with OBJECT_ID(N'dbo.Orders').
 
 // sessionSettingsSQL starts every batch. A session from the pool may have
 // been reset by the driver, so each batch sets what it relies on itself.
@@ -242,14 +244,20 @@ func namesNotReadSQL(presentViews map[string]bool) string {
 // sourceModuleSQL returns the T-SQL definition of a module. definition is
 // NULL when hidden from this login or encrypted, and the row itself can be
 // withheld; both are shown as HIDDEN (§4.2).
-const sourceModuleSQL = `SELECT m.definition AS definition, CAST(OBJECTPROPERTY(m.object_id, 'IsEncrypted') AS int) AS is_encrypted
+const sourceModuleSQL = `SELECT
+  CAST(m.object_id AS int) AS owner_id,
+  m.definition AS definition,
+  CAST(OBJECTPROPERTY(m.object_id, 'IsEncrypted') AS int) AS is_encrypted
 FROM sys.sql_modules AS m
-WHERE m.object_id = @id`
+WHERE m.object_id IN (@ids)
+ORDER BY m.object_id`
 
 // sourceCheckSQL and sourceDefaultSQL return a constraint's definition.
 const (
-	sourceCheckSQL   = `SELECT k.definition AS definition FROM sys.check_constraints AS k WHERE k.object_id = @id`
-	sourceDefaultSQL = `SELECT d.definition AS definition FROM sys.default_constraints AS d WHERE d.object_id = @id`
+	sourceCheckSQL = `SELECT CAST(k.object_id AS int) AS owner_id, k.definition AS definition
+FROM sys.check_constraints AS k WHERE k.object_id IN (@ids) ORDER BY k.object_id`
+	sourceDefaultSQL = `SELECT CAST(d.object_id AS int) AS owner_id, d.definition AS definition
+FROM sys.default_constraints AS d WHERE d.object_id IN (@ids) ORDER BY d.object_id`
 )
 
 // ---------------------------------------------------------------- second source and resolve
@@ -288,6 +296,24 @@ WHERE o.schema_id = SCHEMA_ID(@schema) AND o.name = @name
 ORDER BY o.object_id`
 
 // ---------------------------------------------------------------- sections and batches
+
+// forObjects returns sections that read count objects: one parameter each.
+func forObjects(count int, sections sectionsFor) sectionsFor {
+	names := make([]string, count)
+	for i := range names {
+		names[i] = "@" + parameterName(i)
+	}
+	parameters := strings.Join(names, ", ")
+	return func(features map[string]bool) []section {
+		filled := sections(features)
+		for i := range filled {
+			filled[i].sql = strings.ReplaceAll(filled[i].sql, "@ids", parameters)
+		}
+		return filled
+	}
+}
+
+func parameterName(i int) string { return fmt.Sprintf("id%d", i+1) }
 
 // section is one SELECT inside a double-pass read.
 type section struct {
@@ -387,11 +413,15 @@ func allStatements(lockTimeoutMS int) []string {
 		out = append(out, buildReadBatch(lockTimeoutMS, namesSections(present), 2, nil))
 	}
 	for _, features := range detailFeatureCombinations() {
-		out = append(out, buildReadBatch(lockTimeoutMS, detailSections(features), 2, nil))
+		for _, count := range objectReadSizes {
+			out = append(out, buildReadBatch(lockTimeoutMS, forObjects(count, detailSections)(features), 2, nil))
+		}
+	}
+	for _, count := range objectReadSizes {
+		out = append(out, buildReadBatch(lockTimeoutMS, forObjects(count, sourceSections)(nil), 2, nil))
 	}
 	out = append(out,
 		buildReadBatch(lockTimeoutMS, nil, 2, nil), // probe: stamps only
-		buildReadBatch(lockTimeoutMS, sourceSections(nil), 2, nil),
 		buildReadBatch(lockTimeoutMS, secondSourceSections(nil), 2, nil),
 	)
 	sort.Strings(out)

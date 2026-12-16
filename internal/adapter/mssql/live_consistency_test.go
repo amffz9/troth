@@ -210,7 +210,7 @@ func TestC7dContentChangeFound(t *testing.T) {
 			edit := change.edit
 			fixture.pause.install(fixture.conn, "pass2:object")
 			result, _, err := during(fixture.pause, func() (readResult, model.ReadEvidence, error) {
-				return adapterConn.runRead(withTimeout(t, 60*time.Second), fixture.dbName, "detail", detailSections, sql.Named("id", id))
+				return adapterConn.runRead(withTimeout(t, 60*time.Second), fixture.dbName, "detail", forObjects(1, detailSections), sql.Named("id1", id))
 			}, func() { fixture.adminExec(edit) })
 			if err != nil {
 				t.Fatalf("%s: %v", edit, err)

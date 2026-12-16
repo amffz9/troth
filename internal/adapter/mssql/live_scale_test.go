@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -161,6 +162,27 @@ END`, from, from+24))
 					t.Errorf("detail of T2500: %d columns", len(objectDetail.Columns))
 				}
 			}
+			// The whole database, as the core reads it: a few hundred at a time.
+			var tableKeys []model.ObjectKey
+			for _, object := range listing.Objects {
+				if object.Key.Class == model.ClassTable {
+					tableKeys = append(tableKeys, object.Key)
+				}
+			}
+			wholeStart, readCount := time.Now(), 0
+			for chunk := range slices.Chunk(tableKeys, model.MaxObjectsPerRead) {
+				results, _, err := conn.Details(withTimeout(t, time.Minute), dbRef("big"), chunk)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i, result := range results {
+					if result.Err != nil || !result.Evidence.PassesMatched || result.Detail.Object.Key != chunk[i] || len(result.Detail.Columns) != 20 {
+						t.Fatalf("object %v: %v, %d columns", chunk[i], result.Err, len(result.Detail.Columns))
+					}
+					readCount++
+				}
+			}
+			whole := time.Since(wholeStart)
 			small := newDB(t, container, "")
 			adminExec(t, admin(t, container, small), "CREATE TABLE dbo.S (C1 int NOT NULL PRIMARY KEY, C2 int NULL)")
 			smallListing, _ := readNames(t, conn, small)
@@ -185,6 +207,7 @@ END`, from, from+24))
 			t.Logf("  names batch, two passes:               %v %v (%d rows)", median(pass[2]), pass[2], rows[2])
 			t.Logf("  second pass cost:                      %v (%.0f%% of one pass)", median(pass[2])-median(pass[1]), 100*float64(median(pass[2])-median(pass[1]))/float64(median(pass[1])))
 			t.Logf("  detail, one table in the big database: %v %v", median(detailT), detailT)
+			t.Logf("  detail of all %d tables, %d at a time: %v", readCount, model.MaxObjectsPerRead, whole)
 			t.Logf("  detail, one table in a small database: %v %v", median(smallDetailT), smallDetailT)
 			t.Logf("  names, an empty database among 300:    %v %v", median(smallNames), smallNames)
 			t.Logf("  heap after three big names reads:      %+d KiB (rough; includes garbage)", (int64(memStats.HeapAlloc)-int64(heapBefore))/1024)

@@ -312,43 +312,61 @@ func (s *Server) namesOf(database *DB, ref m.DatabaseRef) m.NamesAndEdges {
 
 func (c *conn) Detail(ctx context.Context, ref m.DatabaseRef, key m.ObjectKey) (m.ObjectDetail, m.ReadEvidence, error) {
 	content, evidence, err := c.read(ctx, "detail", ref, func(database *DB) (any, error) {
-		c.s.lock()
-		defer c.s.unlock()
-		object, err := c.s.objFor(database, key)
-		if err != nil {
-			return nil, err
-		}
-		detail := m.ObjectDetail{Object: m.Object{Key: c.s.objKey(ref, object), Schema: database.schemas[object.schemaID], Name: object.name, ModifiedHint: object.modified}}
-		if !object.zeroCols {
-			for i, column := range object.cols {
-				definition := column.Default
-				if definition.State == "" {
-					definition = m.Definition{State: m.DefAbsent}
-				}
-				detail.Columns = append(detail.Columns, m.Column{Key: m.ObjectKey{DB: ref.ID, Class: m.ClassColumn, ID: strconv.Itoa(i + 1), Parent: strconv.Itoa(object.id)},
-					Ordinal: i + 1, Name: column.Name, Type: column.Type, Nullable: column.Nullable, Default: definition, Computed: m.Definition{State: m.DefAbsent}})
-			}
-		}
-		for _, check := range object.checks {
-			check.Key.DB = ref.ID
-			detail.Checks = append(detail.Checks, check)
-		}
-		for _, index := range object.indexes {
-			detail.Indexes = append(detail.Indexes, indexDetail(ref, object, index))
-		}
-		for _, trigger := range object.triggers {
-			trigger.Key.DB = ref.ID
-			trigger.Events = append([]string{}, trigger.Events...)
-			detail.Triggers = append(detail.Triggers, trigger)
-		}
-		detail.Properties = append([]m.Property(nil), object.properties...)
-		detail.NotShown = append([]string(nil), object.notShown...)
-		return detail, nil
+		return c.s.detailOf(database, ref, key)
 	})
 	if err != nil {
 		return m.ObjectDetail{}, evidence, err
 	}
 	return content.(m.ObjectDetail), evidence, nil
+}
+
+// Details is the operation "details"; its pause points are separate from
+// those of a single detail.
+func (c *conn) Details(ctx context.Context, ref m.DatabaseRef, keys []m.ObjectKey) ([]m.DetailResult, m.ReadEvidence, error) {
+	objects, evidence, err := readMany(ctx, c, "details", ref, keys, c.s.detailOf)
+	if err != nil {
+		return nil, evidence, err
+	}
+	results := make([]m.DetailResult, len(objects))
+	for i, object := range objects {
+		results[i] = m.DetailResult{Detail: object.content, Evidence: object.evidence, Err: object.err}
+	}
+	return results, evidence, nil
+}
+
+func (s *Server) detailOf(database *DB, ref m.DatabaseRef, key m.ObjectKey) (m.ObjectDetail, error) {
+	s.lock()
+	defer s.unlock()
+	object, err := s.objFor(database, key)
+	if err != nil {
+		return m.ObjectDetail{}, err
+	}
+	detail := m.ObjectDetail{Object: m.Object{Key: s.objKey(ref, object), Schema: database.schemas[object.schemaID], Name: object.name, ModifiedHint: object.modified}}
+	if !object.zeroCols {
+		for i, column := range object.cols {
+			definition := column.Default
+			if definition.State == "" {
+				definition = m.Definition{State: m.DefAbsent}
+			}
+			detail.Columns = append(detail.Columns, m.Column{Key: m.ObjectKey{DB: ref.ID, Class: m.ClassColumn, ID: strconv.Itoa(i + 1), Parent: strconv.Itoa(object.id)},
+				Ordinal: i + 1, Name: column.Name, Type: column.Type, Nullable: column.Nullable, Default: definition, Computed: m.Definition{State: m.DefAbsent}})
+		}
+	}
+	for _, check := range object.checks {
+		check.Key.DB = ref.ID
+		detail.Checks = append(detail.Checks, check)
+	}
+	for _, index := range object.indexes {
+		detail.Indexes = append(detail.Indexes, indexDetail(ref, object, index))
+	}
+	for _, trigger := range object.triggers {
+		trigger.Key.DB = ref.ID
+		trigger.Events = append([]string{}, trigger.Events...)
+		detail.Triggers = append(detail.Triggers, trigger)
+	}
+	detail.Properties = append([]m.Property(nil), object.properties...)
+	detail.NotShown = append([]string(nil), object.notShown...)
+	return detail, nil
 }
 
 func (s *Server) objFor(database *DB, key m.ObjectKey) (*fakeObject, error) {
@@ -375,18 +393,74 @@ func indexDetail(ref m.DatabaseRef, object *fakeObject, index tableIndex) m.Inde
 
 func (c *conn) Source(ctx context.Context, ref m.DatabaseRef, key m.ObjectKey) (m.SourceText, m.ReadEvidence, error) {
 	content, evidence, err := c.read(ctx, "source", ref, func(database *DB) (any, error) {
-		c.s.lock()
-		defer c.s.unlock()
-		object, err := c.s.objFor(database, key)
-		if err != nil {
-			return nil, err
-		}
-		return m.SourceText{Object: m.Object{Key: c.s.objKey(ref, object), Schema: database.schemas[object.schemaID], Name: object.name}, Definition: object.def}, nil
+		return c.s.sourceOf(database, ref, key)
 	})
 	if err != nil {
 		return m.SourceText{}, evidence, err
 	}
 	return content.(m.SourceText), evidence, nil
+}
+
+// Sources is the operation "sources".
+func (c *conn) Sources(ctx context.Context, ref m.DatabaseRef, keys []m.ObjectKey) ([]m.SourceResult, m.ReadEvidence, error) {
+	objects, evidence, err := readMany(ctx, c, "sources", ref, keys, c.s.sourceOf)
+	if err != nil {
+		return nil, evidence, err
+	}
+	results := make([]m.SourceResult, len(objects))
+	for i, object := range objects {
+		results[i] = m.SourceResult{Source: object.content, Evidence: object.evidence, Err: object.err}
+	}
+	return results, evidence, nil
+}
+
+func (s *Server) sourceOf(database *DB, ref m.DatabaseRef, key m.ObjectKey) (m.SourceText, error) {
+	s.lock()
+	defer s.unlock()
+	object, err := s.objFor(database, key)
+	if err != nil {
+		return m.SourceText{}, err
+	}
+	return m.SourceText{Object: m.Object{Key: s.objKey(ref, object), Schema: database.schemas[object.schemaID], Name: object.name}, Definition: object.def}, nil
+}
+
+// objectRead is what one read of several objects returned for one of them.
+type objectRead[T any] struct {
+	content  T
+	evidence m.ReadEvidence
+	err      error
+}
+
+// readMany reads several objects in one call. Like the real adapter it compares
+// the two passes object by object, and an object that is not found is an error
+// of that object alone.
+func readMany[T any](ctx context.Context, c *conn, op string, ref m.DatabaseRef, keys []m.ObjectKey, one func(*DB, m.DatabaseRef, m.ObjectKey) (T, error)) ([]objectRead[T], m.ReadEvidence, error) {
+	if len(keys) == 0 || len(keys) > m.MaxObjectsPerRead {
+		return nil, m.ReadEvidence{}, &m.Error{Kind: m.ErrOther, Message: fmt.Sprintf("%d objects in one read", len(keys))}
+	}
+	var passes [][]objectRead[T]
+	_, evidence, err := c.read(ctx, op, ref, func(database *DB) (any, error) {
+		pass := make([]objectRead[T], len(keys))
+		for i, key := range keys {
+			pass[i].content, pass[i].err = one(database, ref, key)
+		}
+		passes = append(passes, pass)
+		return pass, nil
+	})
+	if err != nil {
+		return nil, evidence, err
+	}
+	objects := passes[0]
+	for i := range objects {
+		matched := reflect.DeepEqual(passes[0][i], passes[1][i])
+		objects[i].evidence = evidence
+		objects[i].evidence.PassesMatched = matched
+		objects[i].evidence.Mismatch = ""
+		if !matched {
+			objects[i].evidence.Mismatch = op
+		}
+	}
+	return objects, evidence, nil
 }
 
 func (c *conn) Resolve(ctx context.Context, ref m.DatabaseRef, name m.QualifiedName) (m.ObjectKey, m.Resolution, error) {
