@@ -1,0 +1,96 @@
+package shell
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+// A Wails window must run on the main thread of its own process, so this test
+// starts its own binary again with windowVariable set, and TestMain then runs
+// the window instead of the tests.
+const windowVariable = "TROTH_TEST_FOREIGN_PAGE"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(windowVariable) != "" {
+		showForeignPage()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// ownScript calls the core as the real window does, with a harmless method.
+const ownScript = `fetch("/wails/runtime", {method: "POST", headers: {"Content-Type": "application/json"},
+  body: JSON.stringify({object: 0, method: 0, args: {"call-id": "own", methodName: "troth/internal/shell.Service.Invoke", args: ["connections", null]}})});`
+
+// foreignPage tries to disconnect a connection from another origin.
+const foreignPage = `<!doctype html><script>fetch("http://wails.localhost/wails/runtime", {method: "POST", mode: "no-cors",
+  body: JSON.stringify({object: 0, method: 0, args: {"call-id": "foreign", methodName: "troth/internal/shell.Service.Invoke", args: ["disconnect", {profile: "p"}]}})});</script>`
+
+// showForeignPage opens the window on its own page, sends it to a foreign one,
+// waits, and prints every call that reached the core.
+func showForeignPage() {
+	core := &recorder{}
+	visited := make(chan struct{}, 1)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		fmt.Println("listen:", err)
+		return
+	}
+	go http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, foreignPage)
+		select {
+		case visited <- struct{}{}:
+		default:
+		}
+	}))
+
+	window := NewWindow(NewBridge(core, Info{}), WindowOptions{Title: "Troth test", Dist: fstest.MapFS{
+		"index.html": {Data: []byte(`<!doctype html><title>own</title><script src="/own.js"></script>`)},
+		"own.js":     {Data: []byte(ownScript)},
+	}})
+	go func() {
+		time.Sleep(4 * time.Second) // the web view starts and loads the own page
+		window.win.SetURL("http://" + listener.Addr().String() + "/")
+		<-visited
+		time.Sleep(3 * time.Second) // the foreign call, and the way back
+		window.app.Quit()
+	}()
+	if err := window.Run(); err != nil {
+		fmt.Println("window:", err)
+	}
+	fmt.Println("CALLS " + strings.Join(core.calls, " "))
+}
+
+// A foreign page in the real window cannot call the core, and the window goes
+// back to its own page by itself.
+func TestForeignPageInTheRealWindow(t *testing.T) {
+	if testing.Short() || os.Getenv("TROTH_SKIP_WINDOW") != "" {
+		t.Skip("skipped by -short or TROTH_SKIP_WINDOW: that a foreign page cannot call the core stays unproven for the real window")
+	}
+	// Set up and act: run the window in its own process.
+	child := exec.Command(os.Args[0])
+	child.Env = append(os.Environ(), windowVariable+"=1")
+	timer := time.AfterFunc(40*time.Second, func() { _ = child.Process.Kill() }) // our own process
+	defer timer.Stop()
+	output, err := child.CombinedOutput()
+	if err != nil {
+		t.Fatalf("window process: %v\n%s", err, output)
+	}
+	_, calls, found := strings.Cut(string(output), "CALLS ")
+	if !found {
+		t.Fatalf("the window process did not report its calls:\n%s", output)
+	}
+
+	// Expect: the own page called twice, before and after; the foreign never.
+	if got := strings.TrimSpace(calls); got != "Connections() Connections()" {
+		t.Fatalf("calls that reached the core: %q, want two from the own page and none from the foreign one", got)
+	}
+}
