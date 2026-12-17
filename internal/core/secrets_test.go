@@ -52,3 +52,62 @@ func assertNoSecretInDir(t *testing.T, dir, secret string) {
 		return nil
 	})
 }
+
+// slowCredentials answers only when told to, like a store that waits for the
+// user to unlock it.
+type slowCredentials struct {
+	*memoryCredentials
+	asked  chan struct{}
+	answer chan struct{}
+}
+
+func (c slowCredentials) Set(profileID m.ProfileID, password string) error {
+	c.asked <- struct{}{}
+	<-c.answer
+	return c.memoryCredentials.Set(profileID, password)
+}
+
+func TestSlowCredentialStoreHoldsNothingElseUp(t *testing.T) {
+	f := newFixture(t, m.EnvDev)
+	f.loadNames(f.profileID, f.billingID)
+	store := slowCredentials{f.creds, make(chan struct{}), make(chan struct{})}
+	f.core.creds = store
+	profile := f.connectionView(f.profileID).Profile
+	saving := inBackground(func() error {
+		_, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: profile, Password: "pw", SavePassword: true})
+		return err
+	})
+	<-store.asked
+
+	// All of these would wait for ever if the store held the core up.
+	done := inBackground(func() bool {
+		f.core.Connections(f.ctx)
+		f.core.Search(f.ctx, "Orders", 10)
+		f.openObject(f.profileID, f.billingKey("Orders"))
+		return true
+	})
+	receive(t, done)
+
+	close(store.answer)
+	if err := receive(t, saving); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A profile edited while a password is on its way: the password stays away from
+// the new host.
+func TestPasswordIsNotSentToAnAccountEditedMeanwhile(t *testing.T) {
+	f := newFixture(t, m.EnvDev)
+	f.core.mu.Lock()
+	profile := f.core.profiles[f.profileID]
+	before := accountOf(profile.settings)
+	profile.settings.User = "someone-else"
+	f.core.mu.Unlock()
+
+	if _, _, err := f.core.storedPassword(f.profileID, before); err != errAccountChanged {
+		t.Errorf("the stored password was given out: %v", err)
+	}
+	if _, _, err := f.core.openSession(f.ctx, profile, before, "pw"); err != errAccountChanged {
+		t.Errorf("a connection was opened with it: %v", err)
+	}
+}

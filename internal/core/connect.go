@@ -30,18 +30,19 @@ func (c *Core) Connect(ctx context.Context, profileID m.ProfileID, password stri
 		c.mu.Unlock()
 		return view, err
 	}
+	account := accountOf(profile.settings) // what the typed password is meant for
 	c.mu.Unlock()
 
 	profile.operationMu.Lock()
 	defer profile.operationMu.Unlock()
 
-	sessionPassword, askView, err := c.passwordFor(profile, password)
+	sessionPassword, askView, err := c.passwordFor(profile, account, password)
 	if err != nil || sessionPassword == "" {
 		return askView, err
 	}
 
-	conn, opened, err := c.openSession(ctx, profile, sessionPassword)
-	if err == errProfileGone || err == ErrClosed {
+	conn, opened, err := c.openSession(ctx, profile, account, sessionPassword)
+	if err == errProfileGone || err == ErrClosed || err == errAccountChanged {
 		return api.ConnectionView{}, err
 	}
 
@@ -89,12 +90,17 @@ type openedSession struct {
 // openSession ends the current session, marks the profile connecting and
 // opens the new connection under its own session number. It fails with
 // errProfileGone or ErrClosed, before any I/O, when the profile is no longer
-// there to open.
-func (c *Core) openSession(ctx context.Context, profile *profileState, password string) (m.Conn, openedSession, error) {
+// there to open, and with errAccountChanged when the password is not for the
+// host and login the profile has now.
+func (c *Core) openSession(ctx context.Context, profile *profileState, passwordIsFor account, password string) (m.Conn, openedSession, error) {
 	c.mu.Lock()
 	if err := c.stillCurrentLocked(profile); err != nil {
 		c.mu.Unlock()
 		return nil, openedSession{}, err
+	}
+	if accountOf(profile.settings) != passwordIsFor {
+		c.mu.Unlock()
+		return nil, openedSession{}, errAccountChanged
 	}
 	previous := c.disconnectLocked(profile, "reconnecting")
 	profile.transport = api.Connecting
@@ -115,40 +121,6 @@ func (c *Core) openSession(ctx context.Context, profile *profileState, password 
 		err = c.normalise(openCtx, err)
 	}
 	return conn, opened, err
-}
-
-// passwordFor finds the password to open with: the one typed now, the one
-// kept for this session, or the stored one. When there is none it returns ""
-// and the connection view that asks for one.
-func (c *Core) passwordFor(profile *profileState, typed string) (string, api.ConnectionView, error) {
-	c.mu.Lock()
-	if err := c.stillCurrentLocked(profile); err != nil {
-		c.mu.Unlock()
-		return "", api.ConnectionView{}, err
-	}
-	password := typed
-	if password == "" {
-		password = profile.password
-	}
-	profileID := profile.settings.ID
-	c.mu.Unlock()
-	if password != "" {
-		return password, api.ConnectionView{}, nil
-	}
-
-	stored, found, err := c.creds.Get(profileID)
-	if err == nil && found {
-		return stored, api.ConnectionView{}, nil
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	profile.needsPassword = true
-	if err != nil {
-		profile.message = "the credential store is not available; enter the password for this session"
-	} else {
-		profile.message = "a password is needed"
-	}
-	return "", c.connectionViewLocked(profile), nil
 }
 
 // openFailedLocked records why the connection could not be opened. A refused

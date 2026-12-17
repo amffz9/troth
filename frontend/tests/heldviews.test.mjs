@@ -119,6 +119,47 @@ describe("Held views: losing contact with the program", { skip }, () => {
   });
 });
 
+describe("The window while nothing is answered", { skip }, () => {
+  let page, wire;
+  eachFresh((s) => ({ page, wire } = s));
+
+  it("can still be used: move, filter, open and close, type in a form", async () => {
+    await expandBilling(page);
+    // Act: from here on, no call of any kind gets an answer.
+    for (const method of [
+      "connections",
+      "names",
+      "object",
+      "openObject",
+      "loadNames",
+      "search",
+      "connect",
+      "saveConnection",
+    ])
+      await wire.hold(method);
+    await page.rowKey("Customers", "Enter", { exact: true });
+    await wire.waitForHeld();
+    // Expect: the tab is there at once and says that it waits, and everything else goes on.
+    assert.match(await page.text(".tabs"), /Customers/);
+    await page.eval(`document.querySelector('.explorer-head input').focus()`);
+    await page.type("Ord");
+    await page.waitFor(
+      `!document.getElementById('tree').textContent.includes('Customers')`,
+      1000,
+      "the filter works",
+    );
+    await page.press("n", ["Ctrl"]);
+    await page.waitFor(`document.activeElement?.closest('.connform')`, 1000, "the form opens");
+    await page.type("typed while waiting");
+    assert.equal(await page.eval(`document.activeElement.value`), "typed while waiting");
+    await page.press("w", ["Ctrl"]);
+    await page.press("k", ["Ctrl"]);
+    await page.waitFor(`document.activeElement?.id === 'palette-input'`, 1000, "the search opens");
+    await page.press("Escape");
+    await page.waitFor(`!document.querySelector('.palette')`, 1000, "and closes");
+  });
+});
+
 describe("Held views: a slow answer", { skip }, () => {
   let page, wire;
   eachFresh((s) => ({ page, wire } = s));

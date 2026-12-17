@@ -43,6 +43,10 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 		return api.ConnectionView{}, err
 	}
 	defer c.leave()
+	// Before anyone else asks for a stored password, the store is brought in
+	// line with the new settings.
+	c.credentialMu.Lock()
+	defer c.credentialMu.Unlock()
 	c.mu.Lock()
 	if settings.ID == "" {
 		settings.ID = m.ProfileID(newID("p"))
@@ -60,7 +64,7 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 			settings.PinnedCert = profile.settings.PinnedCert
 		}
 		routeChanged = !sameRoute(profile.settings, settings)
-		otherAccount = profile.settings.Host != settings.Host || profile.settings.User != settings.User
+		otherAccount = accountOf(profile.settings) != accountOf(settings)
 		otherAddress = otherAccount || profile.settings.Port != settings.Port
 		if profile.settings.Host != settings.Host {
 			settings.PinnedCert = "" // it was the other server's
@@ -86,15 +90,15 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	if routeChanged && connectingOrConnected {
 		toClose = c.disconnectLocked(profile, "the connection settings changed")
 	}
-	var credentialErr error
 	if otherAddress {
 		c.dropStructureLocked(profile)
 	}
 	if otherAccount {
-		credentialErr = c.forgetPasswordLocked(profile)
+		profile.password = ""
 	}
 	if in.Password != "" {
-		credentialErr = c.keepPasswordLocked(profile, in.Password, in.SavePassword)
+		profile.password = in.Password
+		profile.needsPassword = false
 	}
 	c.emitLocked(settings.ID, "", nil)
 	view := c.connectionViewLocked(profile)
@@ -102,7 +106,7 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	if toClose != nil {
 		toClose.Close()
 	}
-	return view, credentialErr
+	return view, c.updateStoredPassword(settings.ID, in, otherAccount)
 }
 
 // normaliseProfile checks a profile as typed and fills in its defaults.
@@ -204,34 +208,6 @@ func (c *Core) dropStructureLocked(profile *profileState) {
 	}
 }
 
-// forgetPasswordLocked removes the password of the host and login a profile had
-// before, which must not be sent to the new ones. Another port alone keeps it:
-// a recreated container usually comes back on another port.
-func (c *Core) forgetPasswordLocked(profile *profileState) error {
-	profile.password = ""
-	if err := c.creds.Delete(profile.settings.ID); err != nil {
-		return errors.New("the credential store could not remove the password of the address or login used before; it may still be stored there")
-	}
-	return nil
-}
-
-// keepPasswordLocked keeps a typed password for this session and saves it in,
-// or removes it from, the credential store. A store failure is returned: the
-// user must know where the password is (review 42).
-func (c *Core) keepPasswordLocked(profile *profileState, password string, save bool) error {
-	var credentialErr error
-	if save {
-		if err := c.creds.Set(profile.settings.ID, password); err != nil {
-			credentialErr = errors.New("the credential store could not save the password; it is kept for this session only")
-		}
-	} else if err := c.creds.Delete(profile.settings.ID); err != nil {
-		credentialErr = errors.New("the password is kept for this session only, but the credential store could not remove a password stored earlier; it may still be stored there")
-	}
-	profile.password = password
-	profile.needsPassword = false
-	return credentialErr
-}
-
 // DeleteConnection disconnects, removes the profile, its approvals and its
 // stored password. The profile and its approvals go in one write; the
 // removals are logged after it.
@@ -265,6 +241,8 @@ func (c *Core) DeleteConnection(ctx context.Context, profileID m.ProfileID) erro
 	}
 
 	c.logRemovals(profileID, removed, principal, now)
+	c.credentialMu.Lock()
+	defer c.credentialMu.Unlock()
 	if err := c.creds.Delete(profileID); err != nil {
 		return errors.New("the connection was deleted, but the credential store could not remove its stored password, which may still be stored there")
 	}

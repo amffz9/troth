@@ -29,6 +29,11 @@ type Core struct {
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 
+	// credentialMu orders the uses of the credential store, which can take long:
+	// it may be waiting for the user to unlock it. It is taken before mu and
+	// never while holding it, so nothing else waits for the store.
+	credentialMu sync.Mutex
+
 	mu             sync.Mutex
 	closed         bool
 	profiles       map[m.ProfileID]*profileState

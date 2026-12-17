@@ -838,6 +838,33 @@ describe("Large lists stay virtual", { skip }, () => {
     await started?.stop();
   });
 
+  it("loading, opening and filtering 15,000 objects never holds the window up", async () => {
+    // Set up: the browser reports every piece of work that keeps the window busy for 50 ms or more.
+    await page.eval(`(() => {
+      window.longest = 0;
+      const note = (list) => list.getEntries().forEach((e) => (window.longest = Math.max(window.longest, e.duration)));
+      new PerformanceObserver(note).observe({ type: 'longtask' });
+    })()`);
+    // Act: the same things as a user with a large database.
+    await page.rowKey("billing-dev", "Enter");
+    await page.rowKey("Warehouse", "Enter", { exact: true });
+    await page.waitFor(`document.getElementById('tree').textContent.includes('T0000')`, 10000);
+    await page.eval(`document.querySelector('.explorer-head input').focus()`);
+    await page.type("T00");
+    await page.waitFor(`document.getElementById('tree').textContent.includes('T0001')`);
+    await page.eval(`(() => {
+      const filter = document.querySelector('.explorer-head input');
+      filter.value = "";
+      filter.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // Expect: well under what a person notices as a stop, also on a slow test machine.
+    const longest = await page.eval(`window.longest`);
+    assert.ok(longest < 200, `the window was busy for ${longest} ms at a stretch`);
+    await page.rowKey("Warehouse", "ArrowLeft", { exact: true });
+    await page.rowKey("billing-dev", "ArrowLeft");
+  });
+
   it("5,000 tables render only the rows in view", async () => {
     await page.rowKey("billing-dev", "Enter");
     await page.rowKey("Warehouse", "Enter", { exact: true });

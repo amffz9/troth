@@ -142,7 +142,7 @@ func (results *verifyResults) nothingChecked(database string, at time.Time, why 
 // merely a check that could not be made.
 func (c *Core) openVerifySession(ctx context.Context, capture *verifyCapture, evidence *checkResult) (m.Conn, string) {
 	if capture.password == "" {
-		stored, found, err := c.creds.Get(capture.profile.ID)
+		stored, found, err := c.storedPassword(capture.profile.ID, accountOf(capture.profile))
 		if err != nil || !found {
 			return nil, "Verify opens a new session and needs the password; connect again and enter it."
 		}
