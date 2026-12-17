@@ -135,7 +135,7 @@ export function unitState(
       ? { ...marked, word: `${marked.word}, unconfirmed`, why: sentences(why, unconfirmedReason), old: true }
       : marked;
   }
-  return isUnconfirmedNow ? unconfirmed : undefined;
+  return isUnconfirmedNow ? { ...unconfirmed, why: sentences(unconfirmedReason, why) } : undefined;
 }
 
 const earlier: ItemState = {

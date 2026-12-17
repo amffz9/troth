@@ -1,6 +1,6 @@
 // Search and command palettes. They float over the top of the window but do
 // not block it: Escape or a click elsewhere closes them, and focus returns.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { changed, isUnconfirmed, state, type State } from "./store";
 import { qualifiedName, vis } from "./text";
 import type { SearchHit, SearchView } from "./types";
@@ -102,7 +102,9 @@ export function SearchPalette(props: { appState: State }) {
   const [error, setError] = useState<string | undefined>();
   const [answeredQuery, setAnsweredQuery] = useState<string | undefined>(); // what the results are for
   const enterPressed = useRef(false); // before the hits for the typed text were there
-  useEffect(() => {
+  // A layout effect ends at the moment the palette closes; a plain one only after
+  // the next drawing, and an answer in between would still open its first hit.
+  useLayoutEffect(() => {
     let wanted = true; // until something else is typed, or the palette closes
     const timer = window.setTimeout(
       async () => {

@@ -12,7 +12,9 @@ import { filterText, rowsAround } from "./treerows";
 import { TreeFoot } from "./treefoot";
 import { RowView } from "./treerow";
 import { Icon } from "./icons";
-import { Btn, IconButton, OutdatedBanner, T } from "./ui";
+import { openTrothMenu } from "./trothmenu";
+import { OutdatedBand } from "./bands";
+import { Btn, IconButton, T } from "./ui";
 import { VList } from "./vlist";
 
 export function Explorer(props: { appState: State }) {
@@ -31,7 +33,7 @@ export function Explorer(props: { appState: State }) {
   return (
     <aside class="explorer" aria-label="Explorer">
       <ExplorerHead appState={appState} />
-      <OutdatedBanner view={CONNECTIONS} />
+      <OutdatedBand view={CONNECTIONS} />
       {appState.filter && (
         <p class="filter-note">
           Looks only at names that are read. Search ({appState.info?.platform.modifier ?? "Ctrl"}+K) says what
@@ -59,7 +61,11 @@ export function Explorer(props: { appState: State }) {
         }}
       />
       {!rows.length && appState.started && <NoRows appState={appState} />}
-      <TreeFoot appState={appState} row={rows[selected]} />
+      <TreeFoot
+        appState={appState}
+        row={rows[selected]}
+        isOpen={opened?.index === selected && !opened.isInside}
+      />
     </aside>
   );
 }
@@ -67,6 +73,12 @@ export function Explorer(props: { appState: State }) {
 function ExplorerHead(props: { appState: State }) {
   return (
     <div class="explorer-head">
+      <IconButton
+        id="troth-menu"
+        icon="menu"
+        label="Troth"
+        onClick={(event) => openTrothMenu(event.currentTarget)}
+      />
       <label class="filter">
         <Icon name="search" />
         <input

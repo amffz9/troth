@@ -2,8 +2,9 @@
 import { invoke, type Reply } from "./bridge";
 import type { ConnectionView, Profile } from "./types";
 import { connNode } from "./ids";
-import { activate, changed, closeTab, conn, type ConnectionTab, isOpen, state } from "./store";
+import { changed, conn, type ConnectionTab, isOpen, state } from "./store";
 import { say, sayError } from "./messages";
+import { activate, closeTab, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
 import { openChangedDatabases } from "./databaseActions";
@@ -91,7 +92,8 @@ export async function refreshServer(profileId: string) {
 
 export function newConnection() {
   const id = "conn:new";
-  if (!state.tabs.find((t) => t.id === id)) {
+  if (state.tabs.some((tab) => tab.id === id)) activate(id);
+  else {
     const draft: Profile = {
       id: "",
       label: "",
@@ -103,7 +105,7 @@ export function newConnection() {
       tlsPolicy: "pin-first-use",
       user: "",
     };
-    state.tabs.push({
+    openTab({
       id,
       kind: "connection",
       draft,
@@ -116,26 +118,22 @@ export function newConnection() {
       swatchChosen: false,
     });
   }
-  activate(id);
 }
 
 /** Opens the form of a saved connection, optionally at its password. */
 export function editConnection(profileId: string, focus?: "password") {
   const connection = conn(profileId);
   if (!connection) return;
-  const tab = connectionTab(connection);
-  tab.certificate = undefined;
-  tab.focus = focus;
-  activate(tab.id);
-}
-
-/** The tab of a saved connection, opened if there is none. */
-function connectionTab(connection: ConnectionView): ConnectionTab {
   const { profile } = connection;
   const id = "conn:" + profile.id;
-  const existing = state.tabs.find((tab) => tab.id === id);
-  if (existing) return existing as ConnectionTab;
-  const tab: ConnectionTab = {
+  const open = state.tabs.find((tab) => tab.id === id) as ConnectionTab | undefined;
+  if (open) {
+    open.certificate = undefined;
+    open.focus = focus;
+    activate(id);
+    return;
+  }
+  openTab({
     id,
     kind: "connection",
     profile: profile.id,
@@ -145,10 +143,9 @@ function connectionTab(connection: ConnectionView): ConnectionTab {
     namedDatabases: [...(profile.namedDatabases ?? [])],
     busy: false,
     confirmDelete: false,
+    focus,
     swatchChosen: true,
-  };
-  state.tabs.push(tab);
-  return tab;
+  });
 }
 
 /** The databases named by hand, exactly as typed: a name can contain commas and spaces. */
@@ -225,7 +222,7 @@ export async function connectFromTab(tab: ConnectionTab, typedPassword = tab.pas
 
 export async function deleteConnection(tab: ConnectionTab) {
   if (!tab.profile) {
-    closeTab(tab.id);
+    closeTab(tab);
     return;
   }
   if (!tab.confirmDelete) {

@@ -2,8 +2,9 @@
 // and setting an environment.
 import { invoke } from "./bridge";
 import type { ConnectionView, DatabaseView, Environment } from "./types";
-import { activate, changed, type ChangedDatabasesTab, state } from "./store";
+import { changed, type ChangedDatabasesTab, state } from "./store";
 import { sayError } from "./messages";
+import { activate, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
 import { refetchConnections, refetchWarnings } from "./heldViews";
@@ -11,9 +12,8 @@ import { refetchConnections, refetchWarnings } from "./heldViews";
 /** Opens the page that shows which databases of a connection are not the ones seen before. */
 export function openChangedDatabases(profileId: string) {
   const id = "changed:" + profileId;
-  if (!state.tabs.some((tab) => tab.id === id))
-    state.tabs.push({ id, kind: "changed", profile: profileId, busy: false });
-  activate(id);
+  if (state.tabs.some((tab) => tab.id === id)) activate(id);
+  else openTab({ id, kind: "changed", profile: profileId, busy: false });
 }
 
 /**

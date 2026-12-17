@@ -22,7 +22,6 @@
 // from the database again is the user's decision and never happens here.
 import { invokeHeld, type Reply } from "./bridge";
 import { objectsToList } from "./tableParts";
-import { qualifiedName } from "./text";
 import type {
   ConnectionView,
   CoreEvent,
@@ -32,18 +31,9 @@ import type {
   NumberedEvent,
   ObjectView,
 } from "./types";
+import { removeTabs } from "./opentabs";
 import { dbKey, keyId, kindNode, nodeParts, schemaNode } from "./ids";
-import {
-  changed,
-  conn,
-  type Place,
-  isOpen,
-  isUnconfirmed,
-  type ObjectTab,
-  removeTabs,
-  state,
-  samePlace,
-} from "./store";
+import { changed, conn, type Place, isOpen, isUnconfirmed, type ObjectTab, state, samePlace } from "./store";
 
 // ---- fetching one view -------------------------------------------------------
 
@@ -225,7 +215,7 @@ function objectView(tab: ObjectTab): HeldView<ObjectView> {
     accept: (view) => {
       tab.view = view;
       const object = view.detail?.object;
-      if (object) tab.title = qualifiedName(object.schema, object.name);
+      if (object) Object.assign(tab, { schema: object.schema, name: object.name });
     },
   };
 }

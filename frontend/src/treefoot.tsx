@@ -11,8 +11,8 @@ import { Btn, T } from "./ui";
 import { shownWait } from "./waits";
 import { WaitView } from "./waitview";
 
-export function TreeFoot(props: { appState: State; row: Row | undefined }) {
-  const { row } = props;
+export function TreeFoot(props: { appState: State; row: Row | undefined; isOpen: boolean }) {
+  const { row, isOpen } = props;
   const [isCut, setCut] = useState(false);
   // Whether the name fits is known only once the row is drawn.
   useLayoutEffect(() => {
@@ -20,8 +20,9 @@ export function TreeFoot(props: { appState: State; row: Row | undefined }) {
     setCut(!!name && name.scrollWidth > name.clientWidth + 1);
   });
   if (!row) return null;
-  const { why, step } = explain(row);
-  const wait = shownWait(rowPlace(row));
+  // What is open explains itself on its page.
+  const { why, step } = isOpen ? {} : explain(row);
+  const wait = isOpen ? undefined : shownWait(rowPlace(row));
   if (!why && !wait && !isCut) return null;
   return (
     <div id="tree-foot" class="tree-foot" role="status" aria-label="About the selected row">

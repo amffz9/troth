@@ -15,7 +15,7 @@ describe("The theme", { skip }, () => {
   /** Light or dark, judged by what is drawn and not by what is set. */
   const drawn = () =>
     page.eval(`(() => {
-      const [red, green, blue] = getComputedStyle(document.getElementById('panel')).backgroundColor.match(/\\d+/g).map(Number);
+      const [red, green, blue] = getComputedStyle(document.querySelector('.work')).backgroundColor.match(/\\d+/g).map(Number);
       return red + green + blue > 380 ? 'light' : 'dark';
     })()`);
   const reload = async () => {

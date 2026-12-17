@@ -1,22 +1,79 @@
-/* Source view */
+/* The source of an object (sourceview.tsx, findbar.tsx) */
 
 .source-head {
   display: flex;
-  gap: var(--space-5);
+  flex-wrap: wrap;
   align-items: center;
-  padding: var(--space-3) var(--space-5);
+  gap: 4px 12px;
+  padding: 12px 12px 4px 16px;
+  color: var(--muted);
+}
+.incomplete {
+  margin: 8px 16px;
+  padding: 8px 12px;
+  background: var(--warn-field);
+}
+.incomplete b {
+  color: var(--warn);
+}
+.incomplete ul {
+  margin: 4px 0 0 16px;
+}
+.find {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+.find input {
+  width: 190px;
+  padding: 1px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--accent);
+  background: none;
 }
 pre.code {
-  margin: 0;
-  padding: var(--space-4) var(--space-5);
-  font: var(--size-code)/1.45 var(--mono);
-  white-space: pre;
-  overflow: auto;
+  padding: 8px 0 24px;
+  overflow-x: auto;
+  line-height: 19px;
   tab-size: 4;
-  background: var(--nav);
-  border-top: 1px solid var(--hair);
-  border-bottom: 1px solid var(--hair);
+  counter-reset: line;
 }
-pre.code.small {
-  font-size: var(--size-word);
+pre.code.wrap {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+pre.code .line {
+  position: relative;
+  display: block;
+  padding: 0 16px 0 60px;
+}
+pre.code .line::before {
+  position: absolute;
+  left: 0;
+  width: 40px;
+  color: var(--muted);
+  text-align: right;
+  content: counter(line);
+  counter-increment: line;
+}
+.sql-keyword {
+  color: var(--accent);
+}
+.sql-string {
+  color: var(--sql-string);
+}
+.sql-number {
+  color: var(--sql-number);
+}
+.sql-comment {
+  color: var(--muted);
+  font-style: italic;
+}
+::highlight(found) {
+  background-color: var(--warn-field);
+}
+::highlight(found-now) {
+  background-color: var(--warn);
+  color: var(--page);
 }

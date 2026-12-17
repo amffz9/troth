@@ -3,7 +3,6 @@
 import type { ComponentChildren } from "preact";
 import { Icon, type IconName } from "./icons";
 import { colourNames } from "./connectionSwatch";
-import { state } from "./store";
 import { joinNames, qualifiedName, segments, vis } from "./text";
 import type { Definition, Environment, Mark, Profile, Unit } from "./types";
 import {
@@ -90,10 +89,10 @@ export function UnitWord(props: {
 }
 
 /** The environment. Live, and not set, which is treated as live, stand out everywhere. */
-export function Env(props: { env: Environment }) {
+export function Env(props: { env: Environment; inFull?: boolean }) {
   return (
     <span class={`env env-${props.env || "unset"}`} title={`Environment: ${environmentWord(props.env)}`}>
-      {props.env || "not set"}
+      {props.env || (props.inFull ? "not set: treated as live" : "not set")}
     </span>
   );
 }
@@ -165,34 +164,12 @@ export function Chip(props: { profile: Profile; badge?: boolean }) {
 export function Def(props: { definition: Definition; ml?: boolean }) {
   switch (props.definition.state) {
     case "hidden":
-      return (
-        <span class="st t-warn hidden-def">
-          <span class="g" aria-hidden="true">
-            ⚠
-          </span>
-          HIDDEN (no permission)
-        </span>
-      );
+      return <b class="t-warn">hidden from this login</b>;
     case "present":
       return <T text={props.definition.text} cls="id def" ml={props.ml} tip />;
     default:
       return null;
   }
-}
-
-/** Says that a view could not be fetched again. Nothing while contact is lost: that has its own banner. */
-export function OutdatedBanner(props: { view: string }) {
-  const reason = state.contactLost === undefined ? state.outdated.get(props.view) : undefined;
-  if (reason === undefined) return null;
-  return (
-    <div class="banner t-warn outdated" role="status">
-      <strong>⚠ MAY BE OUT OF DATE</strong>
-      <span class="reason">The window could not get the current state and keeps trying.</span>
-      <span class="reason">
-        <T text={reason} />
-      </span>
-    </div>
-  );
 }
 
 /** What the user must know about a read: its problems, and the reasons of its mark in words. */

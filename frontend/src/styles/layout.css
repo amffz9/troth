@@ -2,7 +2,7 @@
 
 .app {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto 1fr auto;
   height: 100vh;
 }
 .warnings {
@@ -14,19 +14,11 @@
   border-bottom: 1px solid var(--warn);
   color: var(--ink);
 }
+/* No contact with the program: above everything, because nothing below it is certain any more */
 .lost-contact {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bad-field);
-  border-bottom: 2px solid var(--bad);
-  color: var(--bad);
-  font-weight: 600;
-}
-.warnings .g {
-  color: var(--warn);
-  font-weight: 600;
+  padding: 8px 12px;
+  background: var(--ink);
+  color: var(--page);
 }
 .warnings ul {
   flex: 1;
@@ -51,52 +43,15 @@
   width: var(--details-width);
   box-shadow: -8px 0 24px var(--shade);
 }
-.ctx {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--line);
-  background: var(--page);
-  min-height: 32px;
-}
-.ctx .brand {
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  margin-right: var(--space-3);
-}
-.ctx .demo {
-  margin-left: var(--space-3);
-  font-size: var(--size-tag);
-  font-weight: 600;
-  color: var(--warn);
-  border: 1px solid var(--warn);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-small);
-}
-.ctx .where {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.ctx .lbl {
-  color: var(--muted);
-  font-size: var(--size-label);
-  text-transform: lowercase;
-  margin-left: var(--space-3);
-}
 .status {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-1) var(--space-4);
-  border-top: 1px solid var(--line);
-  background: var(--page);
-  min-height: 24px;
-  font-size: var(--size-small);
+  height: 26px;
+  padding: 0 4px;
+  overflow: hidden;
+  background: var(--frame);
+  color: var(--muted);
+  font: var(--t-small);
 }
 .status .status-part {
   display: inline-flex;
@@ -104,6 +59,7 @@
   gap: 4px;
   padding: 0 8px;
   line-height: 26px;
+  white-space: nowrap;
 }
 button.status-part:hover {
   background: var(--hover);

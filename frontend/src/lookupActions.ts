@@ -2,23 +2,24 @@
 import { invoke, invokeHeld } from "./bridge";
 import type { DbObject, SearchView, VerifyView } from "./types";
 import { connNode, dbKey, dbNode } from "./ids";
-import { activate, changed, currentTarget, state, type VerifyTab } from "./store";
+import { changed, currentTarget, state, type VerifyTab } from "./store";
 import { refetchNames, showDetailsOf } from "./heldViews";
 import { say } from "./messages";
+import { activate, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
-import { openObject } from "./objectActions";
+import { openObject, type OpenOptions } from "./objectActions";
 import { opensItsTable, tableOf } from "./tableParts";
 import { qualifiedName } from "./text";
 
 export async function openVerify(profileId: string, db: string) {
   const id = "verify:" + dbKey(profileId, db);
   let tab = state.tabs.find((x) => x.id === id) as VerifyTab | undefined;
-  if (!tab) {
+  if (tab) activate(id);
+  else {
     tab = { id, kind: "verify", profile: profileId, db, run: 0, busy: true };
-    state.tabs.push(tab);
+    openTab(tab);
   }
-  activate(id);
   const run = ++tab.run;
   tab.busy = true;
   tab.error = undefined;
@@ -60,9 +61,9 @@ export function openDetailsOf(profileId: string, db?: string) {
 }
 
 /** Opens an object found by name. A constraint or trigger opens its table, which shows it. */
-export async function openFound(profileId: string, found: DbObject) {
+export async function openFound(profileId: string, found: DbObject, options?: OpenOptions) {
   const { key } = found;
-  if (!opensItsTable(key)) return openObject(profileId, key, found.schema, found.name);
+  if (!opensItsTable(key)) return openObject(profileId, key, found.schema, found.name, options);
   await refetchNames(profileId, key.db); // the list that knows the table's name
   const edges = state.tabs.flatMap((tab) =>
     tab.kind === "object" && tab.profile === profileId
@@ -70,7 +71,7 @@ export async function openFound(profileId: string, found: DbObject) {
       : [],
   );
   const table = tableOf(key, state.names.get(dbKey(profileId, key.db)), edges);
-  if (table) return openObject(profileId, table.key, table.schema, table.name);
+  if (table) return openObject(profileId, table.key, table.schema, table.name, options);
   say(
     `${qualifiedName(found.schema, found.name)} is a ${key.class} and is shown on its table's page, but which table that is could not be determined.`,
     { tone: "warn" },

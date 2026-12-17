@@ -1,8 +1,9 @@
 // The page for databases that are not the ones seen before (design §3.3):
 // what was remembered, what answers now, and accepting it.
+import { OutdatedBand } from "./bands";
 import { conn, type ChangedDatabasesTab } from "./store";
 import type { ConnectionView, DatabaseEvidence, DatabaseView } from "./types";
-import { Banner, Btn, Chip, Id, OutdatedBanner, StateWord, T } from "./ui";
+import { Banner, Btn, Chip, Id, StateWord, T } from "./ui";
 import { connectionWord, counted } from "./words";
 import { CONNECTIONS, connectionsUnconfirmed } from "./heldViews";
 import { acceptDatabases } from "./databaseActions";
@@ -18,7 +19,7 @@ export function ChangedDatabasesPanel(props: { tab: ChangedDatabasesTab }) {
     <div class="changed-databases">
       <Header connection={connection} />
       <Banner error={tab.error} />
-      <OutdatedBanner view={CONNECTIONS} />
+      <OutdatedBand view={CONNECTIONS} />
       {connection.transport === "connected" && connection.message && (
         <div class="banner t-warn">
           <span class="reason">

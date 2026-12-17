@@ -2,7 +2,8 @@
 // technology, because the row itself cuts long names and keeps reasons out.
 import { connectionState, databaseState, type ItemState } from "./states";
 import { qualifiedName, vis } from "./text";
-import { objectRowState, type Row } from "./treerows";
+import { placeName } from "./places";
+import { objectRowState, type Row, rowPlace } from "./treerows";
 import { classWord, counted, environmentWord } from "./words";
 
 export function describeRow(row: Row): string {
@@ -24,7 +25,7 @@ export function describeRow(row: Row): string {
     }
     case "db":
       return about(
-        row.database.name,
+        placeName(rowPlace(row)),
         environmentWord(row.database.environment),
         row.database.counts,
         state(databaseState(row.connection, row.database)),
@@ -35,7 +36,7 @@ export function describeRow(row: Row): string {
     case "obj": {
       const { object } = row.object;
       return about(
-        qualifiedName(object.schema, object.name),
+        `${placeName(rowPlace(row))} › ${qualifiedName(object.schema, object.name)}`,
         classWord[object.key.class] ?? object.key.class,
         row.isHistory ? "read from the database seen before" : undefined,
         state(objectRowState(row)),

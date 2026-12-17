@@ -59,6 +59,7 @@ export function RowView(props: RowProps) {
       title={describeRow(row)}
       onClick={() => select(row.node)}
       onDblClick={() => activateRow(row)}
+      onAuxClick={(event) => event.button === 1 && row.kind === "obj" && activateRow(row, { keep: true })}
     >
       <span
         class="twisty"

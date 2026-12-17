@@ -251,6 +251,14 @@ export async function launchBrowser({ width = 1440, height = 900 } = {}) {
         windowsVirtualKeyCode: keyCode,
         modifiers,
       });
+      // Letting go of Ctrl ends a walk through the tabs.
+      if (mods.includes("Ctrl"))
+        await sendToPage("Input.dispatchKeyEvent", {
+          type: "keyUp",
+          key: "Control",
+          code: "ControlLeft",
+          windowsVirtualKeyCode: 17,
+        });
     },
     async type(text) {
       await sendToPage("Input.insertText", { text });

@@ -3,7 +3,6 @@
 // What the core holds (connections, names, object views and so on) is written
 // here by heldViews.ts only.
 import { useLayoutEffect, useState } from "preact/hooks";
-import { invoke } from "./bridge";
 import type {
   CertificateChange,
   ConnectionView,
@@ -20,25 +19,32 @@ import type { OpenMenu } from "./menu";
 import type { Message } from "./messages";
 import type { Question } from "./questions";
 import type { Wait } from "./waits";
-import { focusSoon } from "./focus";
 import { dbKey, keyFromId, keyId, nodeParts } from "./ids";
+import { qualifiedName } from "./text";
 import { defaultSettings, type Settings } from "./settings";
+
+/** The ways to look at an object. */
+export type ObjectViewName = "structure" | "source" | "neighbours";
 
 export interface ObjectTab {
   id: string;
   kind: "object";
+  /** The next object opened in the same database takes its place, unless the user keeps it. */
+  isPreview: boolean;
   profile: string;
   key: ObjectKey;
+  /** The name now, from the latest detail, and in full the one the tab was opened under. */
   schema: string;
-  /** The name now, from the latest detail, and the name the tab was opened under. */
-  title: string;
+  name: string;
   openedAs: string;
   view?: ObjectView;
   error?: string;
   busy: boolean;
-  sub: "structure" | "source";
+  sub: ObjectViewName;
   sourceError?: string;
   sourceBusy?: boolean;
+  /** What is looked for in its source, while the field for that is open. */
+  find?: string;
 }
 /** The databases of a connection that are not the ones seen before. Its data is in the connection list. */
 export interface ChangedDatabasesTab {
@@ -98,6 +104,12 @@ export interface State {
   namesBusy: Set<string>;
   tabs: Tab[];
   active: string | null;
+  /** Open tabs, the one used last first. See trail.ts. */
+  recent: Tab[];
+  /** What was open before and after, for Back and Forward. See trail.ts. */
+  trail: { steps: Tab[]; at: number };
+  /** Closed tabs and where they were, the last one closed at the end. */
+  closed: Array<{ tab: Tab; index: number }>;
   selected: string | null;
   area: "tree" | "content";
   detailsOpen: boolean;
@@ -132,6 +144,9 @@ export const state: State = {
   namesBusy: new Set(),
   tabs: [],
   active: null,
+  recent: [],
+  trail: { steps: [], at: -1 },
+  closed: [],
   selected: null,
   area: "tree",
   detailsOpen: false,
@@ -210,59 +225,7 @@ export function isUnconfirmed(viewId: string): boolean {
   return state.contactLost !== undefined || state.outdated.has(viewId) || state.awaited.has(viewId);
 }
 
-// ---- tabs ------------------------------------------------------------------
-
-export function activate(id: string) {
-  state.active = id;
-  state.area = "content";
-  changed();
-  focusPanelSoon();
-}
-
-export function focusPanelSoon() {
-  focusSoon(() => {
-    if (state.palette) return null; // opened meanwhile, and it keeps the focus
-    const tab = state.tabs.find((x) => x.id === state.active);
-    if (tab?.kind === "connection" && tab.focus) return null; // the form focuses its own field
-    return document.getElementById("panel");
-  });
-}
-
-/** Whether a tab is still open. An action that waited must ask before it goes on. */
-export const isOpen = (tab: Tab) => state.tabs.includes(tab);
-
-export function closeTab(tabId: string | null) {
-  const index = state.tabs.findIndex((tab) => tab.id === tabId);
-  if (index < 0) return;
-  const tab = state.tabs[index];
-  if (tab.kind === "object") void invoke("closeObject", { profile: tab.profile, key: tab.key });
-  removeTabs((other) => other === tab);
-  if (state.active) focusPanelSoon();
-  else document.getElementById("tree")?.focus();
-}
-
-/** Takes tabs away and, if the active one is among them, activates a neighbour. */
-export function removeTabs(gone: (tab: Tab) => boolean) {
-  const activeIndex = state.tabs.findIndex((tab) => tab.id === state.active);
-  for (const tab of state.tabs) {
-    if (!gone(tab)) continue;
-    state.outdated.delete(tab.id);
-    state.awaited.delete(tab.id);
-    if (tab.kind === "connection") tab.password = "";
-  }
-  state.tabs = state.tabs.filter((tab) => !gone(tab));
-  if (!state.tabs.some((tab) => tab.id === state.active)) {
-    state.active = state.tabs[Math.min(activeIndex, state.tabs.length - 1)]?.id ?? null;
-  }
-  changed();
-}
-
-export function cycleTab(dir: 1 | -1) {
-  if (!state.tabs.length) return;
-  const i = state.tabs.findIndex((t) => t.id === state.active);
-  const n = (i + dir + state.tabs.length) % state.tabs.length;
-  activate(state.tabs[n].id);
-}
+// ---- what is open ------------------------------------------------------------
 
 export function activeTab(): Tab | undefined {
   return state.tabs.find((t) => t.id === state.active);
@@ -282,7 +245,16 @@ export function tabPlace(tab: Tab): Place | undefined {
   }
 }
 
-/** What the context bar and the details panel are about. */
+/** "dbo.Orders": the name an open object has now. */
+export const objectTitle = (tab: ObjectTab) => qualifiedName(tab.schema, tab.name);
+
+/** The name a tab was opened under, when the object has another name now. */
+export const formerName = (tab: ObjectTab) => (tab.openedAs === objectTitle(tab) ? undefined : tab.openedAs);
+
+/** Whether a tab is still open. An action that waited must ask before it goes on. */
+export const isOpen = (tab: Tab) => state.tabs.includes(tab);
+
+/** What the details panel is about, and what is read again. */
 export function currentTarget(): Place | undefined {
   const tab = activeTab();
   if (state.area === "content" && tab) return tabPlace(tab);

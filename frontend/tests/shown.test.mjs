@@ -9,6 +9,7 @@ import { joinNames, qualifiedName, quoteName } from "../src/text.ts";
 import {
   command,
   expandBilling,
+  isOpen,
   openRow,
   openSearch,
   panel,
@@ -71,15 +72,14 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
   it("an incoming foreign key shows its columns on both sides, rules, state and reason", async () => {
     await openRow(page, "Orders");
     const section = await page.eval(
-      `[...document.querySelectorAll('.osec')].find(s => s.textContent.startsWith('REFERENCED BY')).textContent`,
+      `[...document.querySelectorAll('.section')].find(s => s.textContent.startsWith('Referenced by')).textContent`,
     );
     for (const want of [
-      "sales.Refunds(OrderId)",
-      "(Id)",
+      "sales.Refunds (OrderId) to Id",
       "FK_Refunds_Orders",
-      "cascade / no action",
-      "DISABLED",
-      "NOT TRUSTED",
+      "on delete cascade",
+      "disabled",
+      "not trusted",
       "Seen in the catalog of this read only.",
     ]) {
       assert.ok(section.includes(want), `missing ${want}: ${section}`);
@@ -88,7 +88,7 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
 
   it("a unique constraint is called one in the index list", async () => {
     const row = await page.eval(
-      `[...document.querySelectorAll('.osec tr')].find(r => r.cells[0]?.textContent === 'UQ_Orders_Number')?.textContent`,
+      `[...document.querySelectorAll('.section tr')].find(r => r.cells[1]?.textContent === 'UQ_Orders_Number')?.textContent`,
     );
     assert.ok(row?.includes("unique constraint"), row);
   });
@@ -100,7 +100,7 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
     );
     await wire.change(
       "object",
-      `(reply) => { if (reply.value.source) reply.value.source.unit.attempt = 3; return reply; }`,
+      `(reply) => { if (reply.value.source) Object.assign(reply.value.source.unit, { state: "loading", attempt: 3 }); return reply; }`,
     );
     await footOf(page, "Billing");
     await reloadList(page);
@@ -111,9 +111,9 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
     );
     // An event about the database makes the window fetch the open object again.
     await page.core("loadNames", { profile: "p-billing", database: "p-billing/billing" });
-    await pressButton(page, ".subtabs button", "Source");
+    await pressButton(page, ".views button", "Generated DDL");
     await page.waitFor(
-      `document.querySelector('.source')?.textContent.includes('catalog changing, retry 2')`,
+      `document.getElementById('panel').textContent.includes('catalog changing, retry 2')`,
       5000,
       "source retry",
     );
@@ -138,16 +138,14 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
     );
     for (let i = 0; i < place; i++) await page.press("ArrowDown");
     await page.press("Enter");
-    await page.waitFor(
-      `document.querySelector('.objpanel .cols') && document.querySelector('.objpanel .ohead').textContent.includes('javascript')`,
-      6000,
-    );
+    await page.waitFor(`document.querySelector('.structure') && ${isOpen("javascript")}`, 6000);
     const text = await panel(page);
     assert.ok(text.includes("([first, second], [odd]]name] DESC)"), "index columns: " + text);
     const escaped = "SET\\u202ELLUN\\u0007";
-    assert.ok(text.includes(`identity(${escaped},${escaped})`), "identity");
-    assert.ok(text.includes(`${escaped} ${escaped}, DELETE`), "trigger timing and events");
-    assert.ok(text.includes(`${escaped.toLowerCase().replace("u202e", "u202E")} / `), "foreign key rules");
+    const lower = "set\\u202Ellun\\u0007";
+    assert.ok(text.includes(`identity ${escaped},${escaped}`), "identity");
+    assert.ok(text.includes(`${lower} ${lower}, delete`), "trigger timing and events");
+    assert.ok(text.includes(`on update ${lower}`), "foreign key rules");
     assert.equal(
       await page.eval(`/[\\u202E\\u0007]/.test(document.getElementById('panel').textContent)`),
       false,
@@ -185,11 +183,7 @@ describe("Palettes with nothing to pick", { skip }, () => {
     );
     await page.press("Enter");
     // Expect: it opens, and nothing failed on the way.
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('Customers')`,
-      5000,
-      "opened",
-    );
+    await page.waitFor(isOpen("Customers"), 5000, "opened");
     assert.deepEqual(page.consoleErrors, []);
   });
 });
@@ -204,11 +198,14 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await started?.stop();
   });
 
-  it("an unverified certificate is badged on the row, in the context bar and on the chip", async () => {
+  it("an unverified certificate is named on the row, in the place row and on the form", async () => {
     assert.match(await rowWords(page, "edge-mac"), /^not verified/);
-    await page.rowKey("edge-mac", null);
-    await page.waitFor(`document.querySelector('.ctx .tls-badge')`, 2000, "badge in the context bar");
     await command(page, "Edit connection edge-mac");
+    await page.waitFor(
+      `document.querySelector('.place.here')?.textContent.includes('certificate not verified')`,
+      2000,
+      "said in the place row",
+    );
     await page.waitFor(
       `document.querySelector('.connform .ohead .chip-wrap .tls-badge')`,
       3000,

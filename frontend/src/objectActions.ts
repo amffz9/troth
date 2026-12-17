@@ -1,12 +1,26 @@
-// Object tab actions: open an object, read it again, and its source view.
+// Object tab actions: open an object, read it again, and its views.
 import { invoke } from "./bridge";
 import type { ObjectKey, ObjectView, SourceView } from "./types";
 import { keyId } from "./ids";
-import { activate, changed, isOpen, type ObjectTab, state, tabPlace } from "./store";
+import { changed, isOpen, objectTitle, type ObjectTab, type ObjectViewName, state, tabPlace } from "./store";
+import { activate, keepTab, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
 import { refetchObject } from "./heldViews";
 import { qualifiedName } from "./text";
+
+export interface OpenOptions {
+  /** Opens a tab that stays, and not a preview. */
+  keep?: boolean;
+  view?: ObjectViewName;
+  /** Where in the row of tabs. At the end when not given. */
+  at?: number;
+}
+
+const tabId = (profileId: string, key: ObjectKey) => "obj:" + profileId + ":" + keyId(key);
+
+/** The classes that are their definition and little else, so they open on it. */
+const opensOnSource = ["procedure", "function", "db-trigger"];
 
 /** Opens an object in a tab, under the name the caller shows for it. */
 export async function openObject(
@@ -14,26 +28,29 @@ export async function openObject(
   key: ObjectKey,
   schema: string | undefined,
   name: string | undefined,
+  options: OpenOptions = {},
 ) {
-  const id = "obj:" + profileId + ":" + keyId(key);
-  if (state.tabs.some((tab) => tab.id === id)) {
+  const id = tabId(profileId, key);
+  const open = state.tabs.find((tab) => tab.id === id) as ObjectTab | undefined;
+  if (open) {
+    if (options.keep) keepTab(open);
     activate(id);
+    if (options.view) await showView(open, options.view);
     return;
   }
-  const title = qualifiedName(schema, name);
   const tab: ObjectTab = {
     id,
     kind: "object",
+    isPreview: !options.keep,
     profile: profileId,
     key,
     schema: schema ?? "",
-    title,
-    openedAs: title,
-    sub: "structure",
+    name: name ?? "",
+    openedAs: qualifiedName(schema, name),
+    sub: options.view ?? (opensOnSource.includes(key.class) ? "source" : "structure"),
     busy: true,
   };
-  state.tabs.push(tab);
-  activate(id);
+  openTab(tab, options.at);
   await readObject(tab);
 }
 
@@ -43,7 +60,7 @@ export async function readObject(tab: ObjectTab) {
   tab.error = undefined;
   changed();
   const reply = await waitFor(
-    `Reading ${tab.title}, ${placeName(tabPlace(tab)!)}`,
+    `Reading ${objectTitle(tab)}, ${placeName(tabPlace(tab)!)}`,
     tabPlace(tab),
     invoke<ObjectView>("openObject", { profile: tab.profile, key: tab.key }),
   );
@@ -56,11 +73,11 @@ export async function readObject(tab: ObjectTab) {
   if (isOpen(tab) && tab.sub === "source" && !tab.view?.source?.generated) await readSource(tab);
 }
 
-/** Shows the source held for the object, and reads it if there is none yet. */
-export async function showSource(tab: ObjectTab) {
-  tab.sub = "source";
+/** Shows a view of an object. Its source is read if none is held yet. */
+export async function showView(tab: ObjectTab, view: ObjectViewName) {
+  tab.sub = view;
   changed();
-  if (!tab.view?.source && !tab.sourceBusy) await readSource(tab);
+  if (view === "source" && !tab.view?.source && !tab.sourceBusy && !tab.busy) await readSource(tab);
 }
 
 /** Reads the source from the database again. Only ever at the user's request. */
@@ -69,7 +86,7 @@ export async function readSource(tab: ObjectTab) {
   tab.sourceError = undefined;
   changed();
   const reply = await waitFor(
-    `Reading the definition of ${tab.title}, ${placeName(tabPlace(tab)!)}`,
+    `Reading the definition of ${objectTitle(tab)}, ${placeName(tabPlace(tab)!)}`,
     tabPlace(tab),
     invoke<SourceView>("source", { profile: tab.profile, key: tab.key }),
   );
@@ -80,7 +97,6 @@ export async function readSource(tab: ObjectTab) {
   changed();
 }
 
-export function showStructure(tab: ObjectTab) {
-  tab.sub = "structure";
-  changed();
-}
+/** Whether the server stores no text of this object, so that Troth writes the statement itself. */
+export const isGenerated = (tab: ObjectTab) =>
+  tab.view?.source?.generated ?? ["table", "synonym", "sequence"].includes(tab.key.class);

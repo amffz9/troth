@@ -1,7 +1,8 @@
 // One question at a time, above the page, before something is loosened or lost.
 // It names what it is about in full, gives the focus to the answer that changes
 // nothing, and blocks nothing: the window stays usable while it stands there.
-import { changed, focusPanelSoon, state } from "./store";
+import { changed, state } from "./store";
+import { focusPageSoon } from "./opentabs";
 import { focusSoon } from "./focus";
 
 export interface Question {
@@ -24,7 +25,7 @@ export function ask(question: Question) {
 export function answerSafely() {
   state.question = null;
   changed();
-  focusPanelSoon();
+  focusPageSoon();
 }
 
 export function answerQuestion() {

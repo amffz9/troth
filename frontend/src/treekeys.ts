@@ -7,8 +7,14 @@ import { select } from "./treestate";
 const PAGE = 15;
 
 export function handleTreeKey(event: KeyboardEvent, rows: Row[], selected: number) {
-  if (event.altKey || event.ctrlKey || event.metaKey || !rows.length) return;
   const row = rows[selected] as Row | undefined;
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && row) {
+    activateRow(row, { keep: true });
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey || !rows.length) return;
   const move = (to: number) => select(rows[Math.max(0, Math.min(rows.length - 1, to))].node);
   switch (event.key) {
     case "ArrowDown":

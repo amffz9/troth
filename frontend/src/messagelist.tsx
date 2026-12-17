@@ -2,7 +2,8 @@
 import { useEffect, useRef } from "preact/hooks";
 import { Icon } from "./icons";
 import { ageMessages, closeMessage, type Message } from "./messages";
-import { focusPanelSoon, type State } from "./store";
+import { focusPageSoon } from "./opentabs";
+import type { State } from "./store";
 import { Btn, T } from "./ui";
 
 export function MessageList(props: { appState: State }) {
@@ -30,7 +31,7 @@ function MessageView(props: { message: Message }) {
   const { message } = props;
   const close = () => {
     closeMessage(message.id);
-    focusPanelSoon(); // the button that had the focus is gone
+    focusPageSoon(); // the button that had the focus is gone
   };
   return (
     <div class={`message t-${message.tone}`}>

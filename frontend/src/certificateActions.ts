@@ -6,8 +6,9 @@
 // the panel must be looked at first.
 import { invoke } from "./bridge";
 import type { ConnectionView } from "./types";
-import { changed, closeTab, conn, type ConnectionTab, isOpen, state } from "./store";
+import { changed, conn, type ConnectionTab, isOpen, state } from "./store";
 import { connectFromTab, editConnection } from "./connectionActions";
+import { closeTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
 import { refetchConnections, refetchWarnings } from "./heldViews";
@@ -54,5 +55,5 @@ export async function acceptCertificate(tab: ConnectionTab) {
 }
 
 export function closeCertificatePanel(tab: ConnectionTab) {
-  closeTab(tab.id);
+  closeTab(tab);
 }

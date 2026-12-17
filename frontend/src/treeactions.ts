@@ -3,12 +3,14 @@ import { reviewCertificate } from "./certificateActions";
 import { connect } from "./connectionActions";
 import { openFound } from "./lookupActions";
 import { toggle } from "./nameActions";
+import type { OpenOptions } from "./objectActions";
 import { state } from "./store";
 import type { Row } from "./treerows";
 
 export { toggle };
 
-export function activateRow(row: Row) {
+/** With "keep" an object opens in a tab that stays, and not as a preview. */
+export function activateRow(row: Row, options?: OpenOptions) {
   state.selected = row.node;
   const { connection } = row;
   switch (row.kind) {
@@ -19,7 +21,7 @@ export function activateRow(row: Row) {
       else toggle(row.node);
       return;
     case "obj":
-      void openFound(connection.profile.id, row.object.object);
+      void openFound(connection.profile.id, row.object.object, options);
       return;
     case "note":
       row.run?.();

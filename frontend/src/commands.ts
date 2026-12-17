@@ -1,17 +1,20 @@
 // Every action by name, for the command palette (design §7: every action is
 // reachable by keyboard), and the actions the window-wide keys share.
 import { dbNode } from "./ids";
-import { activate, changed, closeTab, currentTarget, cycleTab, state, type State } from "./store";
+import { activate, closeTab, goToNextTab, keepTab } from "./opentabs";
+import { activeTab, changed, currentTarget, objectTitle, state, type State } from "./store";
+import { goStep, reopenClosed } from "./reopen";
+import { tabInFull } from "./tabtext";
 import type { Environment } from "./types";
 import { connect, disconnect, editConnection, newConnection, refreshServer } from "./connectionActions";
 import { openDetails, openDetailsOf, openDetailsOfTab, openVerify } from "./lookupActions";
 import { loadNames } from "./nameActions";
-import { openObject, readObject, showSource, showStructure } from "./objectActions";
+import { openObject, readObject, showView } from "./objectActions";
+import { viewsOf } from "./tabrow";
 import { openChangedDatabases, setEnvironment } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
 import { refetchConnections } from "./heldViews";
 import { qualifiedName } from "./text";
-import { formerName } from "./tabs";
 import { openPalette } from "./palettes";
 import { focusSoon } from "./focus";
 import { setSetting, themes } from "./settings";
@@ -31,11 +34,14 @@ export function commands(appState: State): Command[] {
     { id: "details", title: "Show or hide the details panel", hint: `${modifierKey}+I`, run: toggleDetails },
     { id: "tree", title: "Focus the explorer", hint: `${modifierKey}+1`, run: focusTree },
     { id: "panel", title: "Focus the open tab", hint: `${modifierKey}+2`, run: focusPanel },
-    { id: "filter", title: "Filter the explorer", hint: `${modifierKey}+F`, run: focusFilter },
+    { id: "filter", title: "Find in the text, or filter the explorer", hint: `${modifierKey}+F`, run: find },
     { id: "refresh", title: "Refresh what is selected", hint: `${modifierKey}+R`, run: refreshCurrent },
-    { id: "close", title: "Close the tab", hint: `${modifierKey}+W`, run: () => closeTab(state.active) },
-    { id: "next", title: "Next tab", hint: "Ctrl+Tab", run: () => cycleTab(1) },
-    { id: "prev", title: "Previous tab", hint: "Ctrl+Shift+Tab", run: () => cycleTab(-1) },
+    { id: "close", title: "Close the tab", hint: `${modifierKey}+W`, run: () => closeTab(activeTab()) },
+    { id: "next", title: "Next tab", hint: "Ctrl+PageDown", run: () => goToNextTab(1) },
+    { id: "prev", title: "Previous tab", hint: "Ctrl+PageUp", run: () => goToNextTab(-1) },
+    { id: "reopen", title: "Reopen the closed tab", hint: "Ctrl+Shift+T", run: reopenClosed },
+    { id: "back", title: "Back", hint: "Alt+Left", run: () => goStep(-1) },
+    { id: "forward", title: "Forward", hint: "Alt+Right", run: () => goStep(1) },
     { id: "list", title: "Reload the connection list (no reads)", run: () => void refetchConnections() },
   ];
   for (const theme of themes)
@@ -44,14 +50,19 @@ export function commands(appState: State): Command[] {
       title: `Theme: ${theme.label.toLowerCase()}`,
       run: () => setSetting("theme", theme.value),
     });
-  const tab = state.tabs.find((x) => x.id === state.active);
+  const tab = activeTab();
   if (tab?.kind === "object") {
+    const title = objectTitle(tab);
     out.push(
-      { id: "o-refresh", title: `Refresh ${tab.title}`, run: () => void readObject(tab) },
-      { id: "o-source", title: `Show source / DDL of ${tab.title}`, run: () => void showSource(tab) },
-      { id: "o-structure", title: `Show structure of ${tab.title}`, run: () => showStructure(tab) },
-      { id: "o-details", title: `Details of ${tab.title}`, run: () => openDetailsOfTab() },
+      { id: "o-refresh", title: `Read ${title} again`, run: () => void readObject(tab) },
+      ...viewsOf(tab).map(([view, label]) => ({
+        id: "o-" + view,
+        title: `${label} of ${title}`,
+        run: () => void showView(tab, view),
+      })),
+      { id: "o-details", title: `Details of ${title}`, run: () => openDetailsOfTab() },
     );
+    if (tab.isPreview) out.push({ id: "o-keep", title: "Keep this tab", run: () => keepTab(tab) });
     for (const fk of tab.view?.foreignKeys ?? []) {
       if (fk.to.state === "resolved") {
         out.push({
@@ -71,17 +82,8 @@ export function commands(appState: State): Command[] {
       }
     }
   }
-  for (const t of appState.tabs) {
-    const name =
-      t.kind === "object"
-        ? t.title + (formerName(t) ? ` (was ${formerName(t)})` : "")
-        : t.kind === "changed"
-          ? `Changed databases on ${appState.conns.find((connection) => connection.profile.id === t.profile)?.profile.label ?? ""}`
-          : t.kind === "verify"
-            ? "Verify"
-            : "Connection";
-    out.push({ id: "tab-" + t.id, title: `Go to tab: ${name}`, run: () => activate(t.id) });
-  }
+  for (const open of appState.tabs)
+    out.push({ id: "tab-" + open.id, title: `Go to tab: ${tabInFull(open)}`, run: () => activate(open.id) });
   for (const connection of appState.conns) {
     const profileId = connection.profile.id,
       connectionLabel = connection.profile.label;
@@ -192,6 +194,15 @@ export function closeFilter() {
   focusTree();
 }
 
+/** Finds in the text that is open, or else filters the explorer. */
+export function find() {
+  const tab = activeTab();
+  if (state.area !== "content" || tab?.kind !== "object" || tab.sub !== "source") return focusFilter();
+  tab.find ??= "";
+  changed();
+  focusSoon(() => document.getElementById("find"));
+}
+
 export function focusFilter() {
   document.getElementById("filter")?.focus();
 }
@@ -206,7 +217,7 @@ export function toggleDetails() {
 }
 
 export function refreshCurrent() {
-  const tab = state.tabs.find((x) => x.id === state.active);
+  const tab = activeTab();
   if (state.area === "content" && tab?.kind === "object") {
     void readObject(tab);
     return;

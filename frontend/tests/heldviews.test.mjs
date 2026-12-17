@@ -11,6 +11,8 @@ import {
   command,
   expandBilling,
   header,
+  isOpen,
+  isRead,
   openRow,
   openSearch,
   panel,
@@ -83,12 +85,12 @@ describe("Held views: events", { skip }, () => {
     await expandBilling(page);
     await openRow(page, "Customers");
     assert.equal(await rowWords(page, "Customers"), "");
-    assert.match(await header(page), /◷read/);
+    assert.ok(await page.eval(isRead));
     // Act: disconnect elsewhere; the core sends one event without a database.
     await page.core("disconnect", { profile: "p-billing" });
     // Expect: nothing still looks current.
     await page.waitFor(
-      `document.querySelector('.objpanel .ohead').textContent.includes('⚠STALE')`,
+      `document.querySelector('.tab.on').textContent.includes('stale')`,
       5000,
       "object stale",
     );
@@ -100,7 +102,7 @@ describe("Held views: losing contact with the program", { skip }, () => {
   let page, wire;
   eachFresh((s) => ({ page, wire } = s));
 
-  it("says so in a banner, shows nothing as read, and fetches everything on recovery", async () => {
+  it("says so above the window, shows nothing as read, and fetches everything on recovery", async () => {
     await expandBilling(page);
     await openRow(page, "Customers");
     // Act: the program stops answering, and something changes meanwhile.
@@ -108,21 +110,20 @@ describe("Held views: losing contact with the program", { skip }, () => {
     await page.core("disconnect", { profile: "p-billing" });
     await page.waitFor(`document.querySelector('.lost-contact[role=alert]')`, 5000, "lost-contact banner");
     // Expect: the banner, and no mark that claims a current read anywhere.
-    assert.match(await page.text(".lost-contact"), /lost contact with the program.*may be out of date/);
-    const shown = await page.text("body");
-    assert.ok(!shown.includes("◷"), "a read mark is still shown");
+    assert.match(await page.text(".lost-contact"), /No contact with the program.*may be out of date/);
+    assert.ok(!(await page.eval(isRead)), "a read time is still shown as current");
     assert.equal(
       await page.eval(`document.querySelectorAll('#tree .dot').length`),
       0,
       "a connection is still shown as connected",
     );
-    assert.match(await header(page), /UNCONFIRMED/);
+    assert.match(await header(page), /unconfirmed/);
     // Act: the program answers again.
     await wire.offline(false);
     await page.waitFor(`!document.querySelector('.lost-contact')`, 8000, "banner gone");
     // Expect: what changed meanwhile is on screen by the time the banner goes.
     assert.equal(await rowWords(page, "billing-dev"), "not connected");
-    assert.match(await header(page), /⚠STALE/);
+    assert.match(await header(page), /stale/);
   });
 });
 
@@ -174,14 +175,14 @@ describe("Held views: a slow answer", { skip }, () => {
   it("leaves nothing marked as read while it is awaited", async () => {
     await expandBilling(page);
     await openRow(page, "Customers");
-    assert.match(await header(page), /◷read/);
+    assert.ok(await page.eval(isRead));
     // Act: the database changes state elsewhere, and the new state is slow to arrive.
     await wire.hold("object");
     await wire.hold("names");
     await page.core("disconnect", { profile: "p-billing" });
     // Expect: the window knows something happened, so it does not call its content read.
     await page.waitFor(
-      `document.querySelector('.objpanel .ohead').textContent.includes('UNCONFIRMED')`,
+      `document.querySelector('.tab.on').textContent.includes('unconfirmed')`,
       2000,
       "unconfirmed while waiting",
     );
@@ -190,7 +191,7 @@ describe("Held views: a slow answer", { skip }, () => {
     await wire.release("object");
     await wire.release("names");
     await page.waitFor(
-      `document.querySelector('.objpanel .ohead').textContent.includes('STALE')`,
+      `document.querySelector('.tab.on').textContent.includes('stale')`,
       5000,
       "the new state",
     );
@@ -199,15 +200,11 @@ describe("Held views: a slow answer", { skip }, () => {
   it("is not confirmed by an answer that something has overtaken", async () => {
     // Set up: a view that could not be fetched.
     await page.core("connect", { profile: "p-billing", password: "demo" });
-    await command(page, "Refresh dbo.Customers");
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead').textContent.includes('◷read')`,
-      6000,
-      "read again",
-    );
+    await command(page, "Read dbo.Customers again");
+    await page.waitFor(isRead, 6000, "read again");
     await wire.fail("object");
     await page.core("setEnvironment", { ...BILLING, environment: "staging" });
-    await page.waitFor(`document.querySelector('.objpanel .outdated')`, 3000, "outdated notice");
+    await page.waitFor(`document.querySelector('.panel .outdated')`, 3000, "outdated notice");
     // Act: its next answer is held back, and an event arrives meanwhile.
     await wire.hold("object");
     await wire.waitForHeld();
@@ -216,9 +213,9 @@ describe("Held views: a slow answer", { skip }, () => {
     await page.eval(`window.__wire.held.shift().release()`);
     await wire.waitForHeld();
     // Expect: the overtaken answer did not clear the notice.
-    assert.ok(await page.eval(`!!document.querySelector('.objpanel .outdated')`));
+    assert.ok(await page.eval(`!!document.querySelector('.panel .outdated')`));
     await wire.release("object");
-    await page.waitFor(`!document.querySelector('.objpanel .outdated')`, 5000, "settled by the last answer");
+    await page.waitFor(`!document.querySelector('.panel .outdated')`, 5000, "settled by the last answer");
   });
 });
 
@@ -259,20 +256,20 @@ describe("Held views: a failed fetch", { skip }, () => {
     await page.core("setEnvironment", { ...BILLING, environment: "staging" });
     // Expect: both views say so and carry no read mark.
     await page.waitFor(
-      `document.querySelector('.objpanel .outdated') && ${treeIncludes("may be out of date")}`,
+      `document.querySelector('.panel .outdated') && ${treeIncludes("may be out of date")}`,
       3000,
       "outdated notices",
     );
-    assert.match(await header(page), /UNCONFIRMED/);
-    assert.ok(!(await header(page)).includes("◷"));
+    assert.match(await header(page), /unconfirmed/);
+    assert.ok(!(await page.eval(isRead)));
     assert.equal(await rowWords(page, "Customers"), "unconfirmed");
     // Expect: without any further event, the window recovers by itself.
     await page.waitFor(
-      `!document.querySelector('.objpanel .outdated') && !${treeIncludes("may be out of date")}`,
+      `!document.querySelector('.panel .outdated') && !${treeIncludes("may be out of date")}`,
       6000,
       "recovered",
     );
-    assert.match(await header(page), /◷read/);
+    assert.ok(await page.eval(isRead));
     assert.match(await header(page), /staging/);
   });
 });
@@ -305,7 +302,9 @@ describe("Held views: closing and deleting", { skip }, () => {
     await page.waitFor(`document.querySelector('.details .field')`);
     await command(page, "Edit connection billing-dev");
     await page.waitFor(`document.querySelector('.connform')`);
-    assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 3);
+    // Two places are open: Billing with the object, and billing-dev with the other two.
+    assert.equal(await page.eval(`document.querySelectorAll('.place').length`), 2);
+    assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 2);
     // Act: delete it from its form.
     const warningsBefore = (await wire.calls("warnings")).length;
     await wire.change("warnings", `(reply) => ({ ...reply, value: ["The log could not be written."] })`);
@@ -314,7 +313,7 @@ describe("Held views: closing and deleting", { skip }, () => {
     // Expect: nothing of it is left on screen.
     await page.waitFor(`!document.querySelector('.tabs .tab')`, 5000, "tabs closed");
     assert.ok(!(await page.text("#tree")).includes("billing-dev"));
-    assert.match(await page.text(".ctx .where"), /No connection selected/);
+    assert.equal(await page.eval(`document.querySelectorAll('.place').length`), 0);
     assert.equal(await page.eval(`document.querySelectorAll('.details .field').length`), 0);
     // Expect: a failed log write, which sends no event, is still shown.
     await page.waitFor(
@@ -344,10 +343,10 @@ describe("Held views: source text", { skip }, () => {
     await expandBilling(page);
     await page.rowKey("Views", "ArrowRight", { exact: true });
     await page.rowKey("vOpenOrders", "Enter", { exact: true });
-    await page.waitFor(`document.querySelector('.objpanel .ohead')?.textContent.includes('◷read')`, 6000);
-    await pressButton(page, ".subtabs button", "Source");
+    await page.waitFor(`${isOpen("vOpenOrders")} && ${isRead}`, 6000);
+    await pressButton(page, ".views button", "Definition");
     await page.waitFor(
-      `document.querySelector('.source-head')?.textContent.includes('◷read')`,
+      `/read \\d\\d:\\d\\d:\\d\\d/.test(document.querySelector('.source-head')?.textContent)`,
       6000,
       "source read",
     );
@@ -356,7 +355,7 @@ describe("Held views: source text", { skip }, () => {
     await page.core("disconnect", { profile: "p-billing" });
     // Expect: the text stays, marked stale.
     await page.waitFor(
-      `document.querySelector('.source-head').textContent.includes('STALE')`,
+      `document.querySelector('.tab.on').textContent.includes('stale') && !document.querySelector('.source-head').textContent.includes('read ')`,
       5000,
       "stale source",
     );
@@ -385,13 +384,13 @@ describe("Held views: source text", { skip }, () => {
     await reloadList(page);
     // Expect: no source, no structure and no names; the reason instead.
     await page.waitFor(
-      `document.querySelector('.objpanel .refusal')?.textContent.includes('refused by the test')`,
+      `document.querySelector('.panel .refusal')?.textContent.includes('refused by the test')`,
       5000,
       "refusal",
     );
     assert.ok(!(await panel(page)).includes("CREATE VIEW"), "refused source still shown");
     assert.ok(!(await page.text("#tree")).includes("Customers"), "refused names still shown");
-    assert.ok(!(await header(page)).includes("◷"));
+    assert.ok(!(await page.eval(isRead)));
   });
 });
 
@@ -468,7 +467,7 @@ describe("Held views: a renamed object", { skip }, () => {
       "new name in the tab",
     );
     assert.match(await page.text(".tabs [role=tab]"), /dbo\.Clients.*was dbo\.Customers/);
-    await command(page, "Go to tab: dbo.Clients (was dbo.Customers)");
+    await command(page, "Go to tab: billing-dev › Billing › dbo.Clients (was dbo.Customers)");
     await wire.unchange("object"); // or every object the next tests open would be called Clients
   });
 
@@ -483,11 +482,7 @@ describe("Held views: a renamed object", { skip }, () => {
     assert.ok(await page.eval(`!!document.querySelector('.palette')`), "an earlier result was opened");
     // Act and expect: its own results arrive, and the first of them opens.
     await wire.release("search");
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('OrderLines')`,
-      6000,
-      "the typed name opened",
-    );
+    await page.waitFor(isOpen("OrderLines"), 6000, "the typed name opened");
   });
 
   it("Enter after a search without results opens what is typed next", async () => {
@@ -499,11 +494,7 @@ describe("Held views: a renamed object", { skip }, () => {
     await page.press("Enter");
     await wire.waitForHeld();
     await wire.release("search");
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('Invoices')`,
-      6000,
-      "the typed name opened",
-    );
+    await page.waitFor(isOpen("Invoices"), 6000, "the typed name opened");
   });
 
   it("Escape also takes back an Enter that waits for results", async () => {

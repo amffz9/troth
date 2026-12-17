@@ -1,6 +1,7 @@
 // What the explorer shows now: its rows, which one is selected, and which one
 // stands for the open tab.
-import { activeTab, changed, changesSoFar, state, tabPlace } from "./store";
+import { refetchNames } from "./heldViews";
+import { activeTab, changed, changesSoFar, state, type Tab, tabPlace } from "./store";
 import { connNode, dbKey, dbNode, kindNode, objNode, schemaNode } from "./ids";
 import type { Place } from "./store";
 import { flatten, type Row } from "./treerows";
@@ -24,6 +25,19 @@ export function select(node: string) {
   state.selected = node;
   state.area = "tree";
   changed();
+}
+
+/** Opens the way to what a tab shows and selects its row, so that no row of another place stays selected. */
+export function followInTree(tab: Tab) {
+  const place = tabPlace(tab);
+  if (!place) return;
+  const path = pathTo(place);
+  for (const node of path.slice(0, -1)) state.expanded.add(node);
+  state.selected = path.at(-1)!;
+  changed();
+  // The rows of an object come from the names the program holds. This reads no database.
+  if (place.key && !state.names.has(dbKey(place.profile, place.key.db)))
+    void refetchNames(place.profile, place.key.db);
 }
 
 /** The rows from the connection down to a place, whether they are drawn or not. */
