@@ -258,6 +258,44 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await page.type("payments-dev");
   });
 
+  it("databases named by hand are saved as typed, and a port that is no number is refused", async () => {
+    // Set up: a new connection with two names, one with a comma, and a third field left empty.
+    await page.press("w", ["Ctrl"]);
+    await page.press("n", ["Ctrl"]);
+    await page.waitFor(`document.activeElement?.closest('.connform') && document.activeElement.value === ''`);
+    await page.type("by-hand");
+    const focusField = (label) =>
+      page.eval(
+        `(() => { const field = [...document.querySelectorAll('.connform label')].find(l => l.textContent.startsWith('${label}')).querySelector('input'); field.focus(); field.select(); })()`,
+      );
+    await focusField("Login");
+    await page.type("sa");
+    for (const name of ["Sales,Archive", "Two words", ""]) {
+      const fields = await page.eval(`document.querySelectorAll('.named-database input').length`);
+      await pressButton(page, ".named-databases button", "Add a database");
+      await page.waitFor(
+        `document.activeElement === document.querySelectorAll('.named-database input')[${fields}]`,
+        2000,
+        "the new field has the focus",
+      );
+      await page.type(name);
+    }
+    // Act and expect: the port is refused, and nothing is saved.
+    const connection = async () =>
+      (await page.core("connections")).value.find((c) => c.profile.label === "by-hand")?.profile;
+    await focusField("Port");
+    await page.type("abc");
+    await pressButton(page, ".connform .afoot button[type=button]", "Save");
+    await page.waitFor(`document.querySelector('.connform').textContent.includes('between 1 and 65535')`);
+    assert.equal(await connection(), undefined);
+    // Act and expect: with a real port, both names are saved whole.
+    await focusField("Port");
+    await page.type("1433");
+    await pressButton(page, ".connform .afoot button[type=button]", "Save");
+    await page.waitFor(`document.getElementById('tree').textContent.includes('by-hand')`, 3000, "saved");
+    assert.deepEqual((await connection()).namedDatabases, ["Sales,Archive", "Two words"]);
+  });
+
   it("a button the user has moved to keeps the focus, so Enter on Save is not lost", async () => {
     // Set up: one form closed and another opened in a window too busy to draw.
     // The delayed focus moves of both are then still to come.

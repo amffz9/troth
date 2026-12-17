@@ -11,7 +11,13 @@ import { CertificatePanel } from "./certificatepanel";
 import { reviewCertificate } from "./certificateActions";
 import { focusSoon } from "./focus";
 import { colourNames, freeSwatch } from "./connectionSwatch";
-import { connectFromTab, deleteConnection, disconnect, saveConnection } from "./connectionActions";
+import {
+  connectFromTab,
+  deleteConnection,
+  disconnect,
+  saveConnection,
+  typedDatabaseNames,
+} from "./connectionActions";
 
 export function ConnectionPanel(props: { tab: ConnectionTab }) {
   return props.tab.certificate ? (
@@ -192,20 +198,7 @@ function ConnectionForm(props: { tab: ConnectionTab }) {
           />
           Save the password in the system's credential store
         </label>
-        <label>
-          Databases named by hand
-          <input
-            value={tab.named}
-            onInput={(e) => {
-              tab.named = (e.currentTarget as HTMLInputElement).value;
-              changed();
-            }}
-            aria-describedby="hint-named"
-          />
-          <span class="field-hint" id="hint-named">
-            Only needed when the login cannot list databases. Separate names with commas.
-          </span>
-        </label>
+        <NamedDatabases tab={tab} />
       </div>
       {draftProfile.tlsPolicy === "trust-unverified" && (
         <div class="banner t-warn">
@@ -247,6 +240,49 @@ function ConnectionForm(props: { tab: ConnectionTab }) {
         )}
       </div>
     </form>
+  );
+}
+
+/** One field for each name, because a name can contain any character that would separate them. */
+function NamedDatabases(props: { tab: ConnectionTab }) {
+  const names = props.tab.namedDatabases;
+  const fieldset = useRef<HTMLFieldSetElement>(null);
+  const add = () => {
+    names.push("");
+    changed();
+    focusSoon(() => [...(fieldset.current?.querySelectorAll("input") ?? [])].at(-1) ?? null);
+  };
+  const remove = (index: number) => {
+    names.splice(index, 1);
+    changed();
+    focusSoon(() => fieldset.current?.querySelector<HTMLElement>(".add") ?? null);
+  };
+  return (
+    <fieldset ref={fieldset} class="named-databases" aria-describedby="hint-named">
+      <legend>Databases named by hand</legend>
+      {names.map((name, index) => (
+        <div key={index} class="named-database">
+          <input
+            value={name}
+            aria-label={`Database name ${index + 1}`}
+            spellcheck={false}
+            onInput={(e) => {
+              names[index] = (e.currentTarget as HTMLInputElement).value;
+              changed();
+            }}
+          />
+          <Btn onClick={() => remove(index)} title={`Remove database name ${index + 1}`}>
+            Remove
+          </Btn>
+        </div>
+      ))}
+      <Btn cls="add" onClick={add}>
+        Add a database
+      </Btn>
+      <span class="field-hint" id="hint-named">
+        Only needed when the login cannot list databases.
+      </span>
+    </fieldset>
   );
 }
 
@@ -295,7 +331,7 @@ function dirty(tab: ConnectionTab): boolean {
     (saved.tlsName ?? "") !== (draftProfile.tlsName ?? "") ||
     saved.tlsPolicy !== draftProfile.tlsPolicy ||
     saved.user !== draftProfile.user ||
-    (saved.namedDatabases ?? []).join(", ") !== tab.named ||
+    JSON.stringify(saved.namedDatabases ?? []) !== JSON.stringify(typedDatabaseNames(tab)) ||
     tab.savePassword
   );
 }

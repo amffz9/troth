@@ -1,9 +1,8 @@
 // Explorer actions: expanding a database and loading its names.
 import { invoke } from "./bridge";
 import type { NamesView } from "./types";
-import { changed, conn, dbKey, dbNode, notify, schemaNode, state } from "./store";
+import { changed, conn, dbKey, dbNode, notify, state } from "./store";
 import { refetchNames } from "./heldViews";
-import { objectsToList } from "./tableParts";
 
 /** Shows the names held for a database, and reads them if there are none yet. */
 export async function expandDb(profileId: string, db: string) {
@@ -12,7 +11,6 @@ export async function expandDb(profileId: string, db: string) {
   await refetchNames(profileId, db);
   const names = state.names.get(dbKey(profileId, db));
   if (!names) return; // the explorer says why, or the connection is gone
-  expandFirstSchemas(profileId, db, names);
   if (names.database.names.state === "not-loaded" && names.database.read.allow)
     await loadNames(profileId, db);
 }
@@ -29,17 +27,6 @@ export async function loadNames(profileId: string, db: string) {
   if (!conn(profileId)) return; // deleted meanwhile
   if (reply.error) notify(reply.error);
   await refetchNames(profileId, db);
-  const names = state.names.get(key);
-  if (names) expandFirstSchemas(profileId, db, names);
-}
-
-/** Opens the schemas most people want to see: dbo, or all when there are few. */
-function expandFirstSchemas(profileId: string, db: string, names: NamesView) {
-  const schemas = new Set(objectsToList(names).map((row) => row.object.schema));
-  for (const schema of schemas) {
-    if (schemas.size <= 2 || schema === "dbo") state.expanded.add(schemaNode(profileId, db, schema));
-  }
-  changed();
 }
 
 export function toggle(node: string) {

@@ -11,7 +11,12 @@ const BIG_STEP = 64;
 export const DEFAULT_EXPLORER_WIDTH = 520;
 
 export function savedExplorerWidth(): number {
-  const saved = Number(localStorage.getItem(STORAGE_KEY));
+  let saved = 0;
+  try {
+    saved = Number(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    // No storage: the window starts with the default width.
+  }
   return Number.isFinite(saved) && saved >= MIN_WIDTH ? saved : DEFAULT_EXPLORER_WIDTH;
 }
 
@@ -36,10 +41,17 @@ export function shownExplorerWidth(appState: State): number {
   return Math.min(maxWidth(appState.detailsOpen), appState.explorerWidth);
 }
 
-export function setExplorerWidth(px: number) {
+function setExplorerWidth(px: number) {
   state.explorerWidth = Math.round(Math.min(maxWidth(state.detailsOpen), Math.max(MIN_WIDTH, px)));
-  localStorage.setItem(STORAGE_KEY, String(state.explorerWidth));
   changed();
+}
+
+function saveExplorerWidth() {
+  try {
+    localStorage.setItem(STORAGE_KEY, String(state.explorerWidth));
+  } catch {
+    // No storage, or a full one: the width lasts until the window closes.
+  }
 }
 
 export function Splitter() {
@@ -63,6 +75,7 @@ export function Splitter() {
       default:
         return;
     }
+    saveExplorerWidth();
     e.preventDefault();
   };
   const onPointerDown = (e: PointerEvent) => {
@@ -71,12 +84,13 @@ export function Splitter() {
     const startX = e.clientX;
     const startWidth = width;
     const onMove = (ev: PointerEvent) => setExplorerWidth(startWidth + ev.clientX - startX);
-    const onUp = () => {
+    // Every drag ends with the capture, also one the system cancels.
+    const onEnd = () => {
       handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
+      saveExplorerWidth();
     };
     handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("lostpointercapture", onEnd, { once: true });
     e.preventDefault();
   };
   return (

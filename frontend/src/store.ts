@@ -49,7 +49,8 @@ export interface ConnectionTab {
   draft: Profile;
   password: string;
   savePassword: boolean;
-  named: string;
+  /** The fields for databases named by hand, empty ones included. */
+  namedDatabases: string[];
   error?: string;
   busy: boolean;
   confirmDelete: boolean;

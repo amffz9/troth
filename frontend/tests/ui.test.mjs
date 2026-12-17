@@ -664,6 +664,33 @@ describe("Layout: places are named in full and nothing that tells two things apa
     await page.press("ArrowLeft", ["Shift"]);
   });
 
+  it("a drag of the explorer border that the system cancels is over", async () => {
+    const width = () =>
+      page.eval(`Math.round(document.querySelector('.explorer').getBoundingClientRect().width)`);
+    const saved = () => page.eval(`Number(localStorage.getItem('troth.explorerWidth'))`);
+    const before = await width();
+    const y = 300;
+    // Set up: a drag that moved the border 30 px, and then lost the pointer.
+    await page.mouse("mousePressed", { x: before + 2, y });
+    await page.mouse("mouseMoved", { x: before - 28, y });
+    await page.waitFor(
+      `Math.round(document.querySelector('.explorer').getBoundingClientRect().width) === ${before - 30}`,
+    );
+    assert.notEqual(await saved(), before - 30, "saved before the drag was over");
+    await page.eval(`document.getElementById('splitter').releasePointerCapture(1)`);
+    // Act: moves over the border after that, and then a whole new drag back.
+    await page.mouse("mouseMoved", { x: before - 29, y });
+    await page.mouse("mouseMoved", { x: before - 27, y });
+    assert.equal(await width(), before - 30, "still dragging");
+    await page.mouse("mouseReleased", { x: before - 27, y });
+    await page.mouse("mousePressed", { x: before - 28, y });
+    await page.mouse("mouseMoved", { x: before + 2, y });
+    await page.mouse("mouseReleased", { x: before + 2, y });
+    // Expect: only the new drag counted, and its result was saved.
+    assert.equal(await width(), before);
+    assert.equal(await saved(), before);
+  });
+
   it("the object view fits beside the details panel without sideways scrolling", async () => {
     // Set up: Reporting dbo.Orders, with its keys, hidden default and inaccessible target, next to details.
     await page.press("2", ["Ctrl"]);

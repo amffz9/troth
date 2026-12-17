@@ -75,7 +75,7 @@ export function newConnection() {
       draft,
       password: "",
       savePassword: false,
-      named: "",
+      namedDatabases: [],
       busy: false,
       confirmDelete: false,
       focus: "label",
@@ -108,7 +108,7 @@ function connectionTab(connection: ConnectionView): ConnectionTab {
     draft: { ...profile },
     password: "",
     savePassword: false,
-    named: (profile.namedDatabases ?? []).join(", "),
+    namedDatabases: [...(profile.namedDatabases ?? [])],
     busy: false,
     confirmDelete: false,
     swatchChosen: true,
@@ -117,22 +117,30 @@ function connectionTab(connection: ConnectionView): ConnectionTab {
   return tab;
 }
 
+/** The databases named by hand, exactly as typed: a name can contain commas and spaces. */
+export function typedDatabaseNames(tab: ConnectionTab): string[] {
+  const names = tab.namedDatabases.filter((name) => name.trim() !== "");
+  return [...new Set(names)];
+}
+
+/** The typed port, or 0, which the core refuses, for anything that is not a number. */
+function portNumber(tab: ConnectionTab): number {
+  const typed = String(tab.draft.port).trim(); // the field puts text in the draft
+  return /^\d{1,5}$/.test(typed) ? Number(typed) : 0;
+}
+
 /** Saves the form, and then connects if asked. The typed password does not outlive a success. */
 export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
   tab.busy = true;
   tab.error = undefined;
   changed();
-  const named = tab.named
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
   // What is being saved. The form stays open for typing meanwhile, and anything
   // typed from here on belongs to the next save, never to this connection.
   const { password: typedPassword, draft: submitted } = tab;
   const submittedText = JSON.stringify(submitted);
   const reply = await invoke<ConnectionView>("saveConnection", {
     input: {
-      profile: { ...tab.draft, port: Number(tab.draft.port) || 0, namedDatabases: named },
+      profile: { ...tab.draft, port: portNumber(tab), namedDatabases: typedDatabaseNames(tab) },
       password: tab.password,
       savePassword: tab.savePassword,
     },

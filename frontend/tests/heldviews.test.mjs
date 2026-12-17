@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import {
+  closePalette,
   command,
   expandBilling,
   header,
@@ -480,11 +481,65 @@ describe("Held views: a renamed object", { skip }, () => {
     );
   });
 
+  it("Enter after a search without results opens what is typed next", async () => {
+    await openSearch(page, "qqqq");
+    assert.ok((await page.text(".palette")).includes("No results."));
+    await wire.hold("search");
+    await page.press("a", ["Ctrl"]);
+    await page.type("Invoices");
+    await page.press("Enter");
+    await wire.waitForHeld();
+    await wire.release("search");
+    await page.waitFor(
+      `document.querySelector('.objpanel .ohead')?.textContent.includes('Invoices')`,
+      6000,
+      "the typed name opened",
+    );
+  });
+
+  it("Escape also takes back an Enter that waits for results", async () => {
+    const openTabs = () => page.eval(`document.querySelector('.tabs')?.textContent ?? ""`);
+    const before = await openTabs();
+    await openSearch(page, "Customers");
+    await wire.hold("search");
+    await page.press("a", ["Ctrl"]);
+    await page.type("Orders");
+    await page.press("Enter");
+    await wire.waitForHeld();
+    await closePalette(page);
+    await wire.release("search");
+    await pause(300); // nothing is to happen
+    assert.equal(await openTabs(), before, "a tab was opened");
+  });
+
   it("search results follow an event and say how many are not shown", async () => {
     await wire.change("search", `(reply) => ({ ...reply, value: { ...reply.value, total: 5000 } })`);
     await openSearch(page, "Customers");
     const hits = await page.eval(`document.querySelectorAll('.palette .hits [role=option]').length`);
     assert.ok((await page.text(".palette .coverage")).includes(`${hits} of 5000 shown`));
     assert.ok((await keyOf(page, "Customers")).id);
+  });
+});
+
+describe("Held views: a database expanded before its names are there", { skip }, () => {
+  let page, wire;
+  eachFresh((s) => ({ page, wire } = s));
+
+  it("opens dbo when they arrive, as it does for names that were there already", async () => {
+    // Set up: Billing expanded while the program has no names of it yet.
+    await wire.change(
+      "names",
+      `(reply) => { reply.value.objects = []; reply.value.database.names.state = "loading"; return reply; }`,
+    );
+    await page.rowKey("billing-dev", "Enter");
+    await page.rowKey("Billing", "Enter", { exact: true });
+    await page.waitFor(`window.__wire.calls.some(c => c.method === "names")`);
+    await pause(200); // the empty list is shown
+    assert.ok(!(await page.eval(treeIncludes("Customers"))));
+    // Act: the names are there, and an event says so.
+    await wire.unchange("names");
+    await page.core("loadNames", BILLING);
+    // Expect
+    await page.waitFor(treeIncludes("Customers"), 5000, "the tables of dbo listed");
   });
 });

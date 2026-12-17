@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -426,5 +427,30 @@ func TestM4_TwoConnectionsRefreshedTogether(t *testing.T) {
 				t.Fatalf("%s: %d objects", prefix, len(views[i].Objects))
 			}
 		}
+	}
+}
+
+// What was typed is saved or refused, never replaced by something else.
+func TestPortOutOfRangeIsRefused(t *testing.T) {
+	f := newFixture(t, m.EnvDev)
+	for _, port := range []int{-1, 0, 65536} {
+		edited := f.connect(f.profileID).Profile
+		edited.Port = port
+		if _, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: edited}); err == nil {
+			t.Errorf("port %d was accepted", port)
+		}
+	}
+}
+
+// A SQL Server name can contain commas and spaces.
+func TestNamedDatabasesAreKeptAsTyped(t *testing.T) {
+	f := newFixture(t, m.EnvDev)
+	edited := f.connect(f.profileID).Profile
+	edited.NamedDatabases = []string{"Sales,Archive", "", " Two words ", "Sales,Archive"}
+
+	view, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: edited})
+
+	if want := []string{"Sales,Archive", " Two words "}; err != nil || !slices.Equal(view.Profile.NamedDatabases, want) {
+		t.Errorf("want %q, got %q (%v)", want, view.Profile.NamedDatabases, err)
 	}
 }

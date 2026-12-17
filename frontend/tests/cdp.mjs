@@ -260,8 +260,18 @@ export async function launchBrowser({ width = 1440, height = 900 } = {}) {
       const at = await api.eval(
         `(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`,
       );
-      for (const type of ["mousePressed", "mouseReleased"])
-        await sendToPage("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+      await api.mouse("mousePressed", at);
+      await api.mouse("mouseReleased", at);
+    },
+    /** One event of the left mouse button: mousePressed, mouseMoved or mouseReleased. */
+    async mouse(type, at) {
+      await sendToPage("Input.dispatchMouseEvent", {
+        type,
+        ...at,
+        button: "left",
+        buttons: 1,
+        clickCount: 1,
+      });
     },
     async theme(dark) {
       await sendToPage("Emulation.setEmulatedMedia", {

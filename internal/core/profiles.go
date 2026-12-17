@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -130,9 +131,6 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 	if settings.Engine != "sqlserver" {
 		return settings, fmt.Errorf("engine %q is not supported in this version", settings.Engine)
 	}
-	if settings.Port == 0 {
-		settings.Port = 1433
-	}
 	if settings.Port < 1 || settings.Port > 65535 {
 		return settings, errors.New("the port must be between 1 and 65535")
 	}
@@ -150,8 +148,20 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 		return settings, fmt.Errorf("unknown environment %q", settings.Environment)
 	}
 	settings.Principal = "" // version 0.1 stored it
-	settings.NamedDatabases = cloneStrings(settings.NamedDatabases)
+	settings.NamedDatabases = namedDatabases(settings.NamedDatabases)
 	return settings, nil
+}
+
+// namedDatabases returns the names typed, exactly as typed: a SQL Server name
+// can contain commas and spaces. Empty fields and repeated names are left out.
+func namedDatabases(typed []string) []string {
+	var names []string
+	for _, name := range typed {
+		if strings.TrimSpace(name) != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // ErrLocalhost is returned for the address "localhost" (section 3.1).

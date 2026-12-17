@@ -21,6 +21,7 @@
 // An object's source comes with the object, as the core holds it. Reading it
 // from the database again is the user's decision and never happens here.
 import { invokeHeld, type Reply } from "./bridge";
+import { objectsToList } from "./tableParts";
 import { qualifiedName } from "./text";
 import type {
   ConnectionView,
@@ -41,6 +42,7 @@ import {
   keyId,
   type ObjectTab,
   removeTabs,
+  schemaNode,
   state,
   targetId,
 } from "./store";
@@ -199,9 +201,19 @@ function namesView(profileId: string, db: string): HeldView<NamesView> {
     wanted: () => namesWanted.has(key),
     ask: () => invokeHeld<NamesView>("names", { profile: profileId, database: db }),
     accept: (names) => {
+      const isFirstList = !objectsToList(state.names.get(key)).length;
       state.names.set(key, names);
+      if (isFirstList) expandFirstSchemas(profileId, db, names);
     },
   };
+}
+
+/** Opens the schemas most people want to see: dbo, or all when there are few. */
+function expandFirstSchemas(profileId: string, db: string, names: NamesView) {
+  const schemas = new Set(objectsToList(names).map((row) => row.object.schema));
+  for (const schema of schemas) {
+    if (schemas.size <= 2 || schema === "dbo") state.expanded.add(schemaNode(profileId, db, schema));
+  }
 }
 
 function objectView(tab: ObjectTab): HeldView<ObjectView> {

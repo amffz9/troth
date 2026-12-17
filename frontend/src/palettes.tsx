@@ -101,14 +101,13 @@ export function SearchPalette(props: { appState: State }) {
   const [view, setView] = useState<SearchView | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [answeredQuery, setAnsweredQuery] = useState<string | undefined>(); // what the results are for
-  const seq = useRef(0);
   const enterPressed = useRef(false); // before the hits for the typed text were there
   useEffect(() => {
-    const requestNumber = ++seq.current;
-    const hit = window.setTimeout(
+    let wanted = true; // until something else is typed, or the palette closes
+    const timer = window.setTimeout(
       async () => {
         const result = await search(q);
-        if (requestNumber !== seq.current) return;
+        if (!wanted) return;
         setView(result.view);
         setError(result.error);
         setAnsweredQuery(q);
@@ -117,7 +116,10 @@ export function SearchPalette(props: { appState: State }) {
       },
       q ? 90 : 0,
     );
-    return () => window.clearTimeout(hit);
+    return () => {
+      wanted = false;
+      window.clearTimeout(timer);
+    };
   }, [q, props.appState.conns]); // a new list arrives with every event, so the hits follow
   const hits = view?.hits ?? [];
   // The hits on screen can still be those of the text before. Enter then waits
@@ -230,7 +232,7 @@ function useListKeys(count: number, pick: (i: number) => void) {
       setSel(Math.max(0, sel - 10));
       e.preventDefault();
     } else if (e.key === "Enter") {
-      if (count > 0) pick(sel);
+      pick(sel); // also without a hit: the search waits for its own
       e.preventDefault();
     } else if (e.key === "Escape") {
       closePalette();
