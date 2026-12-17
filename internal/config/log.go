@@ -58,6 +58,11 @@ func (s *Store) AppendLog(entries ...LogEntry) error {
 		lines.Write(line)
 		lines.WriteByte('\n')
 	}
+	// An append that failed half way left a piece of a line. Anything written
+	// after it would be joined to it, and the log could not be read again.
+	if err := s.recoverLog(); err != nil {
+		return err
+	}
 	file, err := os.OpenFile(filepath.Join(s.dir, logFile), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return fmt.Errorf("config: the approval log could not be opened (%T)", err)

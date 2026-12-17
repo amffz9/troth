@@ -131,6 +131,28 @@ func TestTornLastLogLineIsKeptAside(t *testing.T) {
 	}
 }
 
+// An append that fails half way leaves a piece of a line. The next append must
+// not be joined to it: the store could then not be opened any more.
+func TestAppendAfterATornLineKeepsTheLogReadable(t *testing.T) {
+	dir := t.TempDir()
+	store := openStore(t, dir)
+	file, _ := os.OpenFile(filepath.Join(dir, logFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	file.WriteString(`{"profile":"p","db":"d","act`)
+	file.Close()
+
+	if err := store.AppendLog(LogEntry{Profile: "p", DB: "d", Action: ActionApprove, Revision: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log, err := reopened.Log(); err != nil || len(log) != 1 {
+		t.Errorf("log %+v, error %v", log, err)
+	}
+}
+
 func TestDamagedMiddleLogLineIsAnError(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, logFile), []byte("{bad}\n{\"action\":\"approve\"}\n"), 0o600)
