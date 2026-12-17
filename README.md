@@ -55,10 +55,10 @@ troth
 Troth uses the real core: it reads your saved connections and connects to
 SQL Server when you ask it to.
 
-When you load a database's names, Troth goes on to read the structure of all its
-objects in the background. The row under the database says how far it is and has
-a Stop button; anything you open is read at once. On a live database, or one
-whose environment is not set, nothing is read until you load it yourself.
+After you connect, Troth checks every database it may use and reads its names in
+the background: three databases at a time, or one at a time if any of them is
+live or its environment is not set. The details of an object are read when you
+open it. On a live database nothing is read again until you ask for it.
 
 ```
 troth --demo
@@ -80,38 +80,61 @@ readable only by you.
 
 ## When the window warns you
 
-- **CERTIFICATE REFUSED** on a connection: it is set to "Encrypt and verify" and the
+What is in order has no word beside it. A word beside a name in the explorer is
+something to look at; the line under the explorer says why and offers the next
+step. "To look at", at the bottom of the window, lists all of them.
+
+- **certificate refused** on a connection: it is set to "Encrypt and verify" and the
   certificate is self-signed, expired or for another name. "Remember on first use",
   the default, accepts such a certificate.
-- **CERTIFICATE CHANGED** on a connection: the server presents another
+- **certificate changed** on a connection: the server presents another
   certificate than the remembered one, and no login was sent. SQL Server makes a
   new certificate at every start unless it has been given one, so a restarted
-  container causes this. Review shows both certificates and lets you accept the
+  container causes this. Its page shows both certificates and lets you accept the
   new one. The databases are then compared with the ones seen before.
-- **DIFFERENT DATABASE** on a database: it has the name of one seen before but is
+- **different database** on a database: it has the name of one seen before but is
   not the same one, for example because a container was created anew. Nothing is
-  read from it until you press Review and accept it.
-- **NO CONTACT** across the top: the program behind the window does not answer.
-  What is shown may be out of date until the banner goes.
-- **UNCONFIRMED** in place of a read time or of CONNECTED, or **MAY BE OUT OF DATE**: the window
-  has not got the current state, and keeps trying.
+  read from it until you open its page and accept it.
+- **stale**, in italics: it was read before, and may have changed since.
+- **partial**: the login may not see everything, so more may exist.
+- **unconfirmed**: the window has not got the current state, and keeps trying.
+- A banner across the top says when the program behind the window does not
+  answer. What is shown may be out of date until it goes.
 
 ## Keys
 
-`Ctrl` is `Cmd` on a Mac.
+`Ctrl` is `Cmd` on a Mac. Every menu shows the keys of its entries, and
+Ctrl+Shift+P lists every action.
 
 | Key | Action |
 |---|---|
 | Ctrl+K | Search names. The last line says what was searched and what was not. |
 | Ctrl+Shift+P or F1 | Every action, by name |
-| Ctrl+1 / Ctrl+2 | Explorer / open tab |
-| Ctrl+I | Details: evidence, coverage, what a read does not prove |
-| Ctrl+R or F5 | Read the selected item again |
-| Ctrl+W, Ctrl+Tab | Close tab, next tab |
+| Ctrl+1 / Ctrl+2 | Explorer / open page |
+| F6 | Next part of the window |
+| Ctrl+I | How this is known: evidence, coverage, what a read does not prove |
+| F5 or Ctrl+R | Read what is open or selected again |
+| Ctrl+F | Find in the text, or filter the explorer |
+| Alt+Left / Alt+Right | Back / forward |
+| Ctrl+Tab | The tab you were in before |
+| Ctrl+Page Up / Ctrl+Page Down | Previous / next tab |
+| Ctrl+W / Ctrl+Shift+T | Close the tab / open it again |
+| Alt+F1 | Show the open object in the explorer |
 | Ctrl+N | New connection |
-| Ctrl+F | Filter loaded names |
-| Arrows, Home, End, Page Up, Page Down, Enter | Move in the explorer and open |
-| Left / Right on the explorer border | Make the explorer narrower or wider (Shift for bigger steps, Home and End for the limits). You can also drag the border. The width is kept. |
+| Ctrl+, | Settings |
+
+In the explorer:
+
+| Key | Action |
+|---|---|
+| Arrows, Home, End, Page Up, Page Down | Move, open and close |
+| Enter | Open. The next object takes the same tab. |
+| Ctrl+Enter | Open in a tab that stays, or a database's overview |
+| Shift+Enter | Open the generated DDL or the definition |
+| Alt+Enter | Settings of the connection |
+| Ctrl+C | Copy the name (with Shift: the qualified name) |
+| Menu key or Shift+F10 | Everything that can be done with it |
+| Left / Right on its border | Make it narrower or wider (Shift for bigger steps, Home and End for the limits). You can also drag the border. The width is kept. |
 
 ## Change the window
 
