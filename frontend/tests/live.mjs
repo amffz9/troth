@@ -48,16 +48,16 @@ async function fill(label, text) {
   await page.type(text);
 }
 
-/** Ticks one database in the approval panel, marks it dev and approves it. */
-async function approve(database) {
-  const box = `document.querySelector('.approval input[aria-label=${JSON.stringify("Select " + database)}]')`;
-  await page.waitFor(box, 30000, database + " offered for approval");
-  await page.eval(`${box}.click()`);
-  await page.eval(
-    `(() => { const s = document.querySelector('.approval select[aria-label=${JSON.stringify("Environment for " + database)}]'); s.value = 'dev'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+/** Accepts one database on the page that shows the changed ones. */
+async function accept(database) {
+  const button = `.changed-databases button[aria-label=${JSON.stringify("Accept: " + database)}]`;
+  await page.waitFor(
+    `document.querySelector(${JSON.stringify(button)})`,
+    30000,
+    database + " can be accepted",
   );
-  await pressButton(page, "#approve-selected");
-  await page.waitFor(`!${box}`, 30000, database + " approved");
+  await pressButton(page, button);
+  await page.waitFor(`!document.querySelector(${JSON.stringify(button)})`, 30000, database + " accepted");
 }
 
 /** The column names and types on screen, as "Id int, Total money". */
@@ -76,14 +76,8 @@ async function firstConnection() {
   await page.press("Enter");
   await connected();
 
-  const before = await tree();
-  assert.ok(
-    before.includes("Shop") && !before.includes("Orders"),
-    "before approval only the database may be listed: " + before,
-  );
-  await screenshot("1-approval");
-  await approve("Shop");
-
+  // Nothing else to press: the names are read after connecting.
+  await screenshot("1-connected");
   await page.rowKey("Shop", "Enter", { exact: true });
   await page.waitFor(
     `document.getElementById('tree').textContent.includes('Orders')`,
@@ -115,15 +109,6 @@ async function afterRestart() {
   await screenshot("3-certificate");
   await pressButton(page, "#accept-certificate");
   await connected();
-  // A server that has just started may need a moment before it can be verified.
-  for (
-    let attempt = 0;
-    attempt < 50 && /CANNOT VERIFY/.test(await page.findRow("Shop", { exact: true }));
-    attempt++
-  ) {
-    await command(page, "Read the server list again: throwaway");
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  }
   await command(page, "Load names: Shop on throwaway");
   await openRow(page, "Orders");
   await command(page, "Refresh dbo.Orders");
@@ -148,24 +133,21 @@ async function afterReplacement() {
   await connected();
 
   await page.waitFor(
-    `/IDENTITY CHANGED/.test(document.getElementById('tree').textContent)`,
+    `/DIFFERENT DATABASE/.test(document.getElementById('tree').textContent)`,
     30000,
-    "IDENTITY CHANGED in the explorer",
+    "DIFFERENT DATABASE in the explorer",
   );
   await screenshot("4-replaced");
   const everything = await page.text("body");
-  assert.ok(
-    !everything.includes(expected.onlyOnReplacement),
-    "a table of the unapproved server is on screen",
-  );
-  await approve("Shop");
+  assert.ok(!everything.includes(expected.onlyOnReplacement), "a table of the new server is on screen");
+  await accept("Shop");
   await command(page, "Load names: Shop on throwaway");
   await page.waitFor(
     `document.getElementById('tree').textContent.includes(${JSON.stringify(expected.onlyOnReplacement)})`,
     30000,
-    "the approved server's own table",
+    "the new server's own table",
   );
-  await screenshot("5-approved-again");
+  await screenshot("5-accepted");
 }
 
 /** Connects until the server answers with its new certificate, then opens the review. */

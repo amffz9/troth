@@ -23,6 +23,15 @@ const (
 // AutoRefreshAllowed is true only for databases explicitly marked dev or staging.
 func (e Environment) AutoRefreshAllowed() bool { return e == EnvDev || e == EnvStaging }
 
+// Valid reports whether the value is one of the known environments.
+func (e Environment) Valid() bool {
+	switch e {
+	case EnvUnset, EnvDev, EnvStaging, EnvLive:
+		return true
+	}
+	return false
+}
+
 type TLSPolicy string
 
 const (
@@ -45,7 +54,9 @@ type Profile struct {
 	// PinnedCert is the hex SHA-256 of the DER leaf certificate (pin-first-use).
 	PinnedCert string `json:"pinnedCert,omitempty"`
 	User       string `json:"user"`
-	Principal  string `json:"principal,omitempty"` // recorded at first approval
+	Principal  string `json:"principal,omitempty"` // written by version 0.1, not used any more
+	// Environment applies to every database without an exception of its own.
+	Environment Environment `json:"environment,omitempty"`
 	// NamedDatabases are added by hand when the login cannot list databases.
 	NamedDatabases []string `json:"namedDatabases,omitempty"`
 }
@@ -89,7 +100,7 @@ type Stamp struct {
 }
 
 // ReadEvidence accompanies every read. The adapter reports it; only the core
-// compares it with the approval and decides whether to publish.
+// compares it with what is remembered and decides whether to publish.
 type ReadEvidence struct {
 	Header        Stamp     `json:"header"`
 	Trailer       Stamp     `json:"trailer"`

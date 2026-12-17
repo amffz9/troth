@@ -84,9 +84,9 @@ type (
 		Profile   m.ProfileID `json:"profile"`
 		Presented string      `json:"presented"`
 	}
-	approveArgs struct {
-		Profile m.ProfileID       `json:"profile"`
-		Items   []api.ApproveItem `json:"items"`
+	acceptDatabasesArgs struct {
+		Profile m.ProfileID      `json:"profile"`
+		Items   []api.AcceptItem `json:"items"`
 	}
 	setEnvironmentArgs struct {
 		Profile     m.ProfileID    `json:"profile"`
@@ -136,12 +136,9 @@ var methods = map[string]method{
 		return b.core.AcceptCertificate(ctx, args.Profile, args.Presented)
 	}),
 
-	// Approval.
-	"approval": takes(func(ctx context.Context, b *Bridge, args profileArgs) (any, error) {
-		return b.core.Approval(ctx, args.Profile)
-	}),
-	"approve": takes(func(ctx context.Context, b *Bridge, args approveArgs) (any, error) {
-		return b.core.Approve(ctx, args.Profile, args.Items)
+	// Databases.
+	"acceptDatabases": takes(func(ctx context.Context, b *Bridge, args acceptDatabasesArgs) (any, error) {
+		return b.core.AcceptDatabases(ctx, args.Profile, args.Items)
 	}),
 	"setEnvironment": takes(func(ctx context.Context, b *Bridge, args setEnvironmentArgs) (any, error) {
 		if args.Environment == nil {

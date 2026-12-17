@@ -5,13 +5,10 @@
 import { useLayoutEffect, useState } from "preact/hooks";
 import { invoke } from "./bridge";
 import type {
-  ApprovalRow,
-  ApprovalView,
   CertificateChange,
   ConnectionView,
   DatabaseView,
   DetailsView,
-  Environment,
   Info,
   NamesView,
   ObjectKey,
@@ -37,22 +34,13 @@ export interface ObjectTab {
   sourceError?: string;
   sourceBusy?: boolean;
 }
-export interface ApprovalTab {
+/** The databases of a connection that are not the ones seen before. Its data is in the connection list. */
+export interface ChangedDatabasesTab {
   id: string;
-  kind: "approval";
+  kind: "changed";
   profile: string;
-  view?: ApprovalView;
   error?: string;
   busy: boolean;
-  /** Selected rows as they were shown when the user selected them, token included. */
-  selected: Map<string, ApprovalRow>;
-  /** Rows whose selection was cleared because their evidence changed. */
-  changedEvidence: Set<string>;
-  /** Environments the user chose for rows, before approving them. */
-  envs: Record<string, Environment>;
-  bulkEnv: Environment;
-  /** Rows whose evidence is unfolded. */
-  evidence: Set<string>;
 }
 export interface ConnectionTab {
   id: string;
@@ -85,7 +73,7 @@ export interface VerifyTab {
   error?: string;
   busy: boolean;
 }
-export type Tab = ObjectTab | ApprovalTab | ConnectionTab | VerifyTab;
+export type Tab = ObjectTab | ChangedDatabasesTab | ConnectionTab | VerifyTab;
 
 export interface DetailsTarget {
   profile: string;
@@ -298,7 +286,7 @@ export function currentTarget(): DetailsTarget | undefined {
         return { profile: tab.profile, db: tab.key.db, key: tab.key };
       case "verify":
         return { profile: tab.profile, db: tab.db };
-      case "approval":
+      case "changed":
         return { profile: tab.profile };
       case "connection":
         return tab.profile ? { profile: tab.profile } : undefined;

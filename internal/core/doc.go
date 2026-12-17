@@ -1,15 +1,15 @@
 // Package core decides what may be shown. It owns connections, the database
-// registry, approvals, units and their publication. It has no SQL: every read
+// registry, what is remembered of each database, units and their publication. It has no SQL: every read
 // goes through model.Conn, and every result passes the gate in gate.go before
 // it can change anything the window sees.
 //
 // # What it guarantees
 //
-//   - A late, mismatched, unapproved or partial read never appears as current
+//   - A late, mismatched or partial read never appears as current
 //     structure. Every read captures a ticket before its I/O and is judged
 //     against the state at the moment it finishes (gate.go, section 5.3).
-//   - A database is read only after its evidence was approved, and only while
-//     the evidence still matches; a different server name alone is shown as a
+//   - A database is read only while its evidence matches what was remembered
+//     when it was first seen; a different server name alone is shown as a
 //     note, not as a changed identity (evidence.go, section 3.2).
 //   - Content that is no longer listed or no longer visible is withheld, not
 //     shown; content dropped under full visibility stays, marked dropped.
@@ -22,7 +22,7 @@
 // # Memory
 //
 // Detail and source units are read when an object is opened, and bounded
-// (Limits.MaxHeldUnits). The name list of each approved database, with the
+// (Limits.MaxHeldUnits). The name list of each database, with the
 // outline of every object, is deliberately not bounded: the tree displays it,
 // and search, completion and every object view need it (see evictLocked in unit.go).
 //
@@ -33,9 +33,10 @@
 //   - gate.go: the publication gate, the heart of the package; evidence.go:
 //     comparing database evidence and checking the stamps of a read.
 //   - profiles.go, connect.go, certificate.go, registry.go, probe.go:
-//     connections, a changed certificate, the server list, matching it to approvals, and readiness.
-//   - approval.go and decide.go: approving a database, and what each state
-//     allows (section 6.2).
+//     connections, a changed certificate, the server list, and readiness.
+//   - remember.go, open.go and decide.go: what is remembered of a database and
+//     accepting another one, what happens after connecting, and what each
+//     state allows (section 6.2).
 //   - unit.go, read.go, validate.go, publish.go: a unit's life, one read from
 //     request to verdict, the checks on its content, and what each verdict
 //     changes.

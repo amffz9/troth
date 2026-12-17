@@ -154,9 +154,9 @@ func TestP4_ReconnectDuringReadDiscards(t *testing.T) {
 	}
 }
 
-// P5: pause a read, change approval or principal, release: discarded.
-func TestP5_ApprovalOrPrincipalChangeDuringReadDiscards(t *testing.T) {
-	t.Run("approval", func(t *testing.T) {
+// P5: pause a read, change the revision or principal, release: discarded.
+func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
+	t.Run("environment", func(t *testing.T) {
 		f := newFixture(t, m.EnvDev)
 		f.loadNames(f.profileID, f.billingID)
 		paused := f.catalog.Pause("names:before-trailer")
@@ -169,7 +169,7 @@ func TestP5_ApprovalOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		paused.Release()
 		receive(t, loading)
 		if contains(currentRows(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
-			t.Fatal("a read from before the approval change was published")
+			t.Fatal("a read from before the change was published")
 		}
 	})
 	t.Run("principal-on-refresh", func(t *testing.T) {
@@ -180,16 +180,11 @@ func TestP5_ApprovalOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 		waitReached(t, paused)
 		f.catalog.SetPrincipal("other")
-		if _, err := f.core.RefreshServer(f.ctx, f.profileID); err != nil {
-			t.Fatal(err)
-		}
+		f.refresh(f.profileID)
 		paused.Release()
 		receive(t, loading)
 		if contains(currentRows(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
 			t.Fatal("a read made under the previous principal was published")
-		}
-		if !f.connectionView(f.profileID).NeedsReview {
-			t.Fatal("a different principal must be shown")
 		}
 	})
 	t.Run("principal-mid-read", func(t *testing.T) {
@@ -213,7 +208,7 @@ func TestP5_ApprovalOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 }
 
 // Review 12: A read paused while a certificate change is found must not publish,
-// even after the certificate is approved through another database.
+// even after the certificate is accepted.
 func TestCertificateChangeDuringReadDiscardsIt(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
@@ -223,12 +218,10 @@ func TestCertificateChangeDuringReadDiscardsIt(t *testing.T) {
 	waitReached(t, reading)
 
 	f.catalog.SetCert("c0ffee-replaced")
-	if _, err := f.core.RefreshServer(f.ctx, f.profileID); err != nil {
-		t.Fatal(err)
-	}
+	f.refresh(f.profileID)
 	reading.Release()
 	receive(t, opened)
-	f.approve(f.profileID, m.EnvDev, "Archive")
+	f.acceptCertificate(f.profileID, f.connectionView(f.profileID))
 
 	view := f.heldObject(f.profileID, orders)
 	if view.Detail != nil {

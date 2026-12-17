@@ -1,0 +1,111 @@
+package core
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"troth/internal/api"
+	"troth/internal/core/fake"
+	m "troth/internal/model"
+)
+
+// manyDatabases is a server with the given number of databases, Db0 onwards,
+// and a connection to it with the given environment.
+func manyDatabases(t *testing.T, count int, environment m.Environment) (*harness, *fake.Server, m.ProfileID) {
+	e := newHarness(t)
+	server := e.server("srv")
+	for i := range count {
+		server.AddDB(fmt.Sprintf("Db%d", i), fmt.Sprintf("g%d", i), "c1").AddTable("dbo", "T", fake.Col{Name: "a", Type: "int"})
+	}
+	profileID := e.profile("p", server)
+	settings := e.connectionView(profileID).Profile
+	settings.Environment = environment
+	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: settings}); err != nil {
+		t.Fatal(err)
+	}
+	return e, server, profileID
+}
+
+// Connecting loads every database's names without being asked, on live too.
+func TestNamesAreLoadedAfterConnecting(t *testing.T) {
+	for _, environment := range []m.Environment{m.EnvDev, m.EnvLive} {
+		e, server, profileID := manyDatabases(t, 5, environment)
+		e.core.loadsNames = true
+
+		e.connect(profileID)
+
+		for _, database := range e.connectionView(profileID).Databases {
+			if database.Names.Mark.Kind != api.MarkRead || len(e.heldNames(profileID, database.ID).Objects) != 1 {
+				t.Errorf("%s, %s: %+v", environment, database.Name, database.Names)
+			}
+		}
+		server.ResetCalls()
+		e.refresh(profileID)
+		if count := countCalls(server, "names"); count != 0 {
+			t.Errorf("%s: %d current lists were read again by a server refresh", environment, count)
+		}
+	}
+}
+
+// Several databases are worked on together, but never more than the limit, and
+// one at a time on live.
+func TestHowManyDatabasesAreOpenedAtOnce(t *testing.T) {
+	for environment, limit := range map[m.Environment]int{m.EnvDev: databasesAtOnce, m.EnvLive: 1, m.EnvUnset: 1} {
+		e, server, profileID := manyDatabases(t, 6, environment)
+		var probes []*fake.Pause
+		for i := range 6 {
+			probes = append(probes, server.Pause(fmt.Sprintf("probe:before@Db%d", i)))
+		}
+
+		if _, err := e.core.Connect(e.ctx, profileID, ""); err != nil {
+			t.Fatal(err)
+		}
+
+		// Connect has returned although no database has answered yet.
+		for _, probe := range probes[:limit] {
+			waitReached(t, probe)
+		}
+		select {
+		case <-probes[limit].Reached():
+			t.Errorf("%q: more than %d databases at once", environment, limit)
+		case <-time.After(50 * time.Millisecond):
+		}
+		for _, probe := range probes {
+			probe.Release()
+		}
+		e.waitOpened(profileID)
+		for _, database := range e.connectionView(profileID).Databases {
+			if database.Availability != api.AvailOnline {
+				t.Errorf("%q: %s was not checked: %s", environment, database.Name, database.Availability)
+			}
+		}
+	}
+}
+
+// A database that does not answer keeps nobody waiting for the others, and
+// disconnecting does not wait for it either.
+func TestASlowDatabaseHoldsNothingUp(t *testing.T) {
+	e, server, profileID := manyDatabases(t, 5, m.EnvDev)
+	e.core.loadsNames = true
+	slow := server.Pause("names:after-header@Db0")
+	defer slow.Release()
+
+	if _, err := e.core.Connect(e.ctx, profileID, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	waitReached(t, slow)
+	waitUntil(t, "the other databases are loaded", func() bool {
+		loaded := 0
+		for _, database := range e.connectionView(profileID).Databases {
+			if database.Names.Mark.Kind == api.MarkRead {
+				loaded++
+			}
+		}
+		return loaded == 4
+	})
+	if err := receive(t, inBackground(func() error { return e.core.Disconnect(e.ctx, profileID) })); err != nil {
+		t.Fatal(err)
+	}
+}

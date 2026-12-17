@@ -11,8 +11,8 @@ import (
 )
 
 // connectionViewLocked shows one connection. Anything the user should look
-// at before trusting it (certificate, principal, server list, a database that
-// is not approved and matching) sets NeedsReview.
+// at (a server list that could not be used, a different database) sets
+// NeedsReview.
 func (c *Core) connectionViewLocked(profile *profileState) api.ConnectionView {
 	view := api.ConnectionView{Profile: config.CloneProfile(profile.settings), Transport: profile.transport, Since: profile.since, Message: profile.message, NeedsPassword: profile.needsPassword,
 		CertificateChange: profile.certificateChangeLocked()}
@@ -24,21 +24,16 @@ func (c *Core) connectionViewLocked(profile *profileState) api.ConnectionView {
 	if profile.message != "" {
 		notes = append(notes, profile.message)
 	}
-	if profile.certProblem != "" {
-		notes = append(notes, profile.certProblem)
-		view.NeedsReview = true
-	}
-	if profile.principalNote != "" {
-		notes = append(notes, profile.principalNote)
-		view.NeedsReview = true
-	}
 	if profile.listProblem != "" {
 		notes = append(notes, profile.listProblem)
 		view.NeedsReview = true
 	}
 	view.Message = strings.Join(notes, "; ")
 	for _, database := range profile.databases {
-		if database.comparison.identity != api.Matching && !neverApprovedSystemDatabase(database) {
+		if leftOut(profile, database) {
+			continue
+		}
+		if database.comparison.identity == api.Changed {
 			view.NeedsReview = true
 		}
 		view.Databases = append(view.Databases, c.databaseViewLocked(profile, database))
@@ -47,34 +42,38 @@ func (c *Core) connectionViewLocked(profile *profileState) api.ConnectionView {
 	return view
 }
 
-// neverApprovedSystemDatabase reports one of SQL Server's own databases that
-// the user has not approved. Most users never will, and asking for a review
-// for as long as that lasts would teach them to ignore the request. The
-// database is still listed as not approved and can still be approved.
-func neverApprovedSystemDatabase(database *databaseState) bool {
-	switch database.name {
-	case "master", "model", "msdb", "tempdb":
-		return database.approval == nil
+// leftOut reports an entry that is not worth a row: one of SQL Server's own
+// databases, or one that is gone and of which nothing is held.
+func leftOut(profile *profileState, database *databaseState) bool {
+	if profile.names(database.name) {
+		return false
 	}
-	return false
+	goneForGood := database.comparison.identity == api.NotListed && len(database.allUnits()) == 0
+	return goneForGood || (database.known == nil && leftOutSystemDatabase(profile, database.name))
 }
 
 // databaseViewLocked shows one database, with the three decisions of section
 // 6.2 and the state of its name list.
 func (c *Core) databaseViewLocked(profile *profileState, database *databaseState) api.DatabaseView {
 	view := api.DatabaseView{
-		ID: database.id, Name: database.name, Environment: database.env(), Identity: database.comparison.identity, Availability: database.availability,
+		ID: database.id, Name: database.name, Environment: profile.environmentOf(database), Opening: database.opening > 0, Identity: database.comparison.identity, Availability: database.availability,
 		EngineState: database.engineState, Coverage: database.coverage,
 		Show: may(api.ActShow, profile, database), Read: may(api.ActRead, profile, database), Search: may(api.ActSearch, profile, database),
+	}
+	if database.known != nil {
+		view.OwnEnvironment = database.known.Environment
+	}
+	if database.comparison.identity == api.Changed {
+		view.Difference = profile.differenceLocked(database)
 	}
 	if database.observed != nil && view.EngineState == "" {
 		view.EngineState = database.observed.State
 	}
 	row, _ := classify(profile, database)
 	switch row {
-	case rowNotApproved:
+	case rowUnknown:
 		view.Names = api.Unit{State: api.UnitNotLoaded, Mark: api.Mark{Kind: api.MarkNone}}
-		view.Counts = "not approved"
+		view.Counts = "not known yet"
 	default:
 		reasons := namesReasons(profile, database)
 		view.Names = unitView(database.names, reasons.stale, reasons.partial)
@@ -88,7 +87,7 @@ func (c *Core) databaseViewLocked(profile *profileState, database *databaseState
 func (c *Core) namesViewLocked(profile *profileState, database *databaseState) api.NamesView {
 	view := api.NamesView{Database: c.databaseViewLocked(profile, database)}
 	decision, _ := classify(profile, database)
-	if decision == rowNotApproved {
+	if decision == rowUnknown {
 		return view // evidence only (section 3.3)
 	}
 	view.History = decision == rowIdentity

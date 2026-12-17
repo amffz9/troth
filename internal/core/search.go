@@ -79,7 +79,7 @@ func (c *Core) searchLists() (lists []searchList, coverageLine string) {
 		coverage.add(label, unit, reasons)
 		lists = append(lists, searchList{names: unit.names, hit: api.SearchHit{
 			Profile: entry.profile.settings.ID, Connection: entry.profile.settings.Label,
-			Database: entry.database.name, Environment: entry.database.env(), Mark: markFor(unit, reasons.stale, reasons.partial),
+			Database: entry.database.name, Environment: entry.profile.environmentOf(entry.database), Mark: markFor(unit, reasons.stale, reasons.partial),
 		}})
 	}
 	return lists, coverage.line(len(entries))
@@ -115,8 +115,8 @@ func notSearchable(profile *profileState, database *databaseState) string {
 	switch row {
 	case rowIdentity:
 		return identityShort(database)
-	case rowNotApproved:
-		return "not approved"
+	case rowUnknown:
+		return "not known yet"
 	}
 	if database.names != nil && database.names.hasData {
 		return ""
@@ -179,9 +179,7 @@ func (coverage *searchCoverage) line(databases int) string {
 func identityShort(database *databaseState) string {
 	switch database.comparison.identity {
 	case api.Changed:
-		return "identity changed"
-	case api.CannotVerify:
-		return "identity cannot be verified"
+		return "a different database"
 	case api.NotListed:
 		return "not listed by the server"
 	}

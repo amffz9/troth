@@ -418,19 +418,19 @@ describe("Names for assistive technology, and the explorer's width", { skip }, (
       `[...document.querySelectorAll(${JSON.stringify(selector + " button")})].map(b => b.getAttribute('aria-label') || b.textContent)`,
     );
 
-  it("no two buttons in the explorer or the approval panel share a name", async () => {
-    await command(page, "Review databases on billing-dev");
-    await page.waitFor(`document.querySelector('.approval tr.arow')`);
-    for (const place of [".explorer", ".approval"]) {
+  it("no two buttons in the explorer or the changed databases share a name", async () => {
+    await command(page, "Review the changed databases on billing-dev");
+    await page.waitFor(`document.querySelector('.difference')`);
+    for (const place of [".explorer", ".changed-databases"]) {
       const names = await buttonNames(place);
-      assert.ok(names.length > 4);
+      assert.ok(names.length > 3);
       assert.deepEqual(
         names.filter((name, i) => names.indexOf(name) !== i),
         [],
         place,
       );
       assert.deepEqual(
-        names.filter((name) => ["Retry", "Review", "Show evidence", "Connect", "Load names"].includes(name)),
+        names.filter((name) => ["Retry", "Review", "Accept", "Connect", "Load names"].includes(name)),
         [],
         place,
       );

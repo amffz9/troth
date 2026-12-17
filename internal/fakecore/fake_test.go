@@ -22,7 +22,7 @@ func newFake() *Fake {
 // TestCoversEveryState checks that the demo data shows every state of section
 // 6 at least once, so the window's tests and screenshots can reach them all.
 func TestCoversEveryState(t *testing.T) {
-	// Set up: walk every connection, database, object and approval row,
+	// Set up: walk every connection, database and object,
 	// noting each state seen.
 	fake := New()
 	fake.Delay = 0
@@ -35,6 +35,9 @@ func TestCoversEveryState(t *testing.T) {
 		if conn.CertificateChange != nil {
 			mark("certificate-change")
 		}
+		if conn.Profile.Environment == m.EnvUnset {
+			mark("env:unset")
+		}
 		if conn.NeedsPassword {
 			mark("needs-password")
 		}
@@ -44,8 +47,11 @@ func TestCoversEveryState(t *testing.T) {
 			mark("coverage:" + string(db.Coverage))
 			mark("names:" + string(db.Names.State))
 			mark("mark:" + string(db.Names.Mark.Kind))
-			if db.Environment == m.EnvUnset {
-				mark("env:unset")
+			if db.OwnEnvironment != m.EnvUnset {
+				mark("env:own")
+			}
+			if db.Difference != nil {
+				mark("difference")
 			}
 			names, err := fake.Names(ctx, conn.Profile.ID, db.ID)
 			if err != nil {
@@ -61,10 +67,6 @@ func TestCoversEveryState(t *testing.T) {
 			if !db.Read.Allow && db.Show.Allow {
 				mark("decision:held")
 			}
-		}
-		approval, _ := fake.Approval(ctx, conn.Profile.ID)
-		for _, row := range approval.Rows {
-			mark("group:" + string(row.Group))
 		}
 	}
 	// Ends and hidden definitions are in object views.
@@ -104,13 +106,12 @@ func TestCoversEveryState(t *testing.T) {
 	want := []string{
 		"transport:disconnected", "transport:connecting", "transport:engine-silent", "transport:login-refused",
 		"transport:connected", "transport:unreachable", "transport:certificate-refused", "certificate-change", "needs-password",
-		"identity:not-approved", "identity:matching", "identity:changed", "identity:cannot-verify", "identity:not-listed",
+		"identity:unknown", "identity:matching", "identity:changed", "identity:not-listed", "difference",
 		"availability:online", "availability:not-ready", "availability:blocked", "availability:unknown",
-		"coverage:full", "coverage:unproven", "env:unset", "history", "decision:held",
+		"coverage:full", "coverage:unproven", "env:unset", "env:own", "history", "decision:held",
 		"names:not-loaded", "names:read", "names:stale",
 		"unit:not-loaded", "unit:loading", "unit:read", "unit:stale", "unit:failed", "unit:no-longer-listed", "unit:dropped",
 		"mark:read", "mark:stale", "mark:partial", "mark:inconsistent",
-		"group:changed", "group:renamed", "group:new", "group:cannot-verify", "group:not-listed", "group:unchanged",
 		"end:resolved", "end:not-accessible", "end:outside-scope", "end:unknown",
 		"hidden-definition", "hidden-default", "hostile:rlo", "hostile:html",
 		"properties", "not-shown",
@@ -122,7 +123,7 @@ func TestCoversEveryState(t *testing.T) {
 	}
 }
 
-// The keyboard walk-through at the core level: connect, approve, load, find, open, follow.
+// The keyboard walk-through at the core level: connect, find, open, follow.
 func TestStagingWalkThrough(t *testing.T) {
 	fake := newFake()
 	ctx := context.Background()
@@ -133,27 +134,12 @@ func TestStagingWalkThrough(t *testing.T) {
 		t.Fatal("connect without a password should ask for one")
 	}
 	connected, err := fake.Connect(ctx, profile, "secret")
-	if err != nil || connected.Transport != api.Connected || !connected.NeedsReview {
+	if err != nil || connected.Transport != api.Connected || connected.NeedsReview || len(connected.Databases) != 2 {
 		t.Fatalf("connect: %+v %v", connected.Transport, err)
 	}
 
-	// Approve every database that can be approved, as staging.
-	approval, _ := fake.Approval(ctx, profile)
-	var items []api.ApproveItem
-	for _, row := range approval.Rows {
-		if row.CanApprove {
-			items = append(items, api.ApproveItem{ID: row.ID, EvidenceToken: row.EvidenceToken, Environment: m.EnvStaging})
-		}
-	}
-	if len(items) != 2 {
-		t.Fatalf("approvable rows: %d", len(items))
-	}
-	if _, err := fake.Approve(ctx, profile, items); err != nil {
-		t.Fatal(err)
-	}
-
-	// Load names, find a table, open it and follow its foreign key.
-	names, err := fake.LoadNames(ctx, profile, items[0].ID)
+	// The names are there. Find a table, open it and follow its foreign key.
+	names, err := fake.Names(ctx, profile, connected.Databases[0].ID)
 	if err != nil || names.Database.Names.State != api.UnitRead {
 		t.Fatalf("names: %v %v", names.Database.Names, err)
 	}
@@ -171,56 +157,6 @@ func TestStagingWalkThrough(t *testing.T) {
 	}
 	if len(target.ReferencedBy) != 1 {
 		t.Fatalf("referenced by: %d", len(target.ReferencedBy))
-	}
-}
-
-// Approval carries the evidence token the panel was shown. If the evidence has
-// moved on since, the core refuses (design §3.3).
-func TestApproveRefusesMovedEvidence(t *testing.T) {
-	// Set up: the approval panel of a connection with a new database.
-	fake := newFake()
-	ctx := context.Background()
-	approval, _ := fake.Approval(ctx, "p-billing")
-
-	// Act and expect: approving it with a different token is refused.
-	for _, row := range approval.Rows {
-		if row.Group == api.GroupNew {
-			if _, err := fake.Approve(ctx, "p-billing", []api.ApproveItem{{ID: row.ID, EvidenceToken: "stale-token"}}); err == nil {
-				t.Fatal("approval with moved evidence accepted")
-			}
-			return
-		}
-	}
-	t.Fatal("no new database in demo")
-}
-
-// A row that cannot be approved says why, where the user is looking (design
-// §2, R8). Rows that can be approved need no reason.
-func TestRowsThatCannotBeApprovedSayWhy(t *testing.T) {
-	// Set up and act: read the approval panel of every demo connection.
-	fake := newFake()
-	ctx := context.Background()
-	checked := 0
-	for _, conn := range fake.Connections(ctx) {
-		approval, err := fake.Approval(ctx, conn.Profile.ID)
-		if err != nil {
-			continue
-		}
-
-		// Expect: every changed, renamed, new, cannot-verify or not-listed row
-		// that cannot be approved carries a reason.
-		for _, row := range approval.Rows {
-			if row.CanApprove || row.Group == api.GroupUnchanged {
-				continue
-			}
-			checked++
-			if strings.TrimSpace(row.Reason) == "" {
-				t.Errorf("%s / %s (%s): cannot be approved and gives no reason", conn.Profile.Label, row.ID, row.Group)
-			}
-		}
-	}
-	if checked == 0 {
-		t.Fatal("the demo data has no row that cannot be approved, so reasons stay unproven")
 	}
 }
 
@@ -299,10 +235,10 @@ func TestDisconnectMakesHeldDataStale(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Expect: names and the table are stale, and the interrupted read is not shown.
+	// Expect: the names were read again, the table is stale, and the interrupted read is not shown.
 	names, _ := fake.Names(ctx, "p-billing", "p-billing/billing")
-	if names.Database.Names.State != api.UnitStale || names.Database.Names.Mark.At == nil {
-		t.Errorf("names after reconnecting: %+v, want stale with the time of the read", names.Database.Names)
+	if names.Database.Names.State != api.UnitRead {
+		t.Errorf("names after reconnecting: %+v, want them read again", names.Database.Names)
 	}
 	view, _ := fake.Object(ctx, "p-billing", orders)
 	if view.Unit.State != api.UnitStale {
@@ -357,7 +293,7 @@ func TestNamesListWhatARealServerLists(t *testing.T) {
 }
 
 // Accepting a new certificate takes exactly the one that was shown, connects
-// nothing and approves nothing: the databases are compared after connecting.
+// nothing and accepts no database: the databases are compared after connecting.
 func TestAcceptCertificate(t *testing.T) {
 	fake := newFake()
 	ctx := context.Background()
@@ -408,30 +344,30 @@ func TestAcceptCertificate(t *testing.T) {
 // The window's tests prove something about the real core only where the demo
 // core does the same. These are places where it once did not.
 
-func TestApproveIsAllOrNothing(t *testing.T) {
+func TestAcceptingIsAllOrNothing(t *testing.T) {
 	fake := newFake()
 	ctx := context.Background()
-	before, _ := fake.Approval(ctx, "p-billing")
-	var items []api.ApproveItem
-	for _, row := range before.Rows {
-		if row.CanApprove {
-			items = append(items, api.ApproveItem{ID: row.ID, EvidenceToken: row.EvidenceToken, Environment: m.EnvDev})
+	billing := fake.Connections(ctx)[0]
+	var items []api.AcceptItem
+	for _, database := range billing.Databases {
+		if database.Difference != nil {
+			items = append(items, api.AcceptItem{ID: database.ID, Token: database.Difference.Token})
 		}
 	}
 	if len(items) < 2 {
-		t.Fatal("the demo needs two databases that can be approved")
+		t.Fatal("the demo needs two databases that changed")
 	}
-	items[1].EvidenceToken = "stale-token"
+	right := items[1].Token
+	items[1].Token = "stale-token"
 
-	after, err := fake.Approve(ctx, "p-billing", items)
+	after, err := fake.AcceptDatabases(ctx, billing.Profile.ID, items)
 
-	if err == nil {
-		t.Fatal("a stale token was accepted")
+	if err == nil || !after.NeedsReview || fake.Connections(ctx)[0].Databases[0].Identity != billing.Databases[0].Identity {
+		t.Fatalf("a stale token was accepted: %v", err)
 	}
-	for _, row := range after.Rows {
-		if row.ID == items[0].ID && !row.CanApprove {
-			t.Fatal("the first database was approved although the second was refused")
-		}
+	items[1].Token = right
+	if after, err = fake.AcceptDatabases(ctx, billing.Profile.ID, items); err != nil || after.NeedsReview {
+		t.Fatalf("accepting both: %v, review %v", err, after.NeedsReview)
 	}
 }
 

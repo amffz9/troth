@@ -15,10 +15,10 @@ func testProfile(profileID m.ProfileID) m.Profile {
 	return m.Profile{ID: profileID, Label: "billing-dev", Colour: "blue", Glyph: "bB", Engine: "sqlserver", Host: "127.0.0.1", Port: 1433, TLSPolicy: m.TLSPinFirstUse, User: "sa"}
 }
 
-func testApproval(profile m.ProfileID, db m.DatabaseID, revision int, guid string) Approval {
+func testDatabase(profile m.ProfileID, db m.DatabaseID, revision int, guid string) KnownDatabase {
 	g := guid
-	return Approval{Profile: profile, DB: db, Revision: revision, Evidence: m.DatabaseEvidence{Name: "Billing", GUID: &g, CreateDate: "2026-12-01T00:00:00.000"},
-		Environment: m.EnvDev, Principal: "sa", ApprovedAt: time.Unix(100, 0).UTC()}
+	return KnownDatabase{Profile: profile, DB: db, Revision: revision, Evidence: m.DatabaseEvidence{Name: "Billing", GUID: &g, CreateDate: "2026-12-01T00:00:00.000"},
+		Environment: m.EnvDev, Principal: "sa", Since: time.Unix(100, 0).UTC()}
 }
 
 func openStore(t *testing.T, dir string) *Store {
@@ -30,11 +30,11 @@ func openStore(t *testing.T, dir string) *Store {
 	return s
 }
 
-func TestProfilesAndApprovalsRoundTrip(t *testing.T) {
+func TestProfilesAndDatabasesRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	store := openStore(t, dir)
 	profile := testProfile("p1")
-	if err := store.Commit(Change{Profile: &profile, Approvals: []Approval{testApproval("p1", "d1", 1, "6f1d")}}); err != nil {
+	if err := store.Commit(Change{Profile: &profile, Databases: []KnownDatabase{testDatabase("p1", "d1", 1, "6f1d")}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -43,14 +43,14 @@ func TestProfilesAndApprovalsRoundTrip(t *testing.T) {
 	if got, ok := reopened.Profile("p1"); !ok || got.Label != "billing-dev" {
 		t.Fatalf("profile not kept: %+v", got)
 	}
-	approvals := reopened.Approvals("p1")
-	if len(approvals) != 1 || *approvals[0].Evidence.GUID != "6f1d" || approvals[0].Revision != 1 {
-		t.Fatalf("approval not kept: %+v", approvals)
+	databases := reopened.Databases("p1")
+	if len(databases) != 1 || *databases[0].Evidence.GUID != "6f1d" || databases[0].Revision != 1 {
+		t.Fatalf("database not kept: %+v", databases)
 	}
 }
 
-// Finding 10: profile and approvals commit together, or not at all.
-func TestProfileAndApprovalsCommitTogether(t *testing.T) {
+// Finding 10: profile and databases commit together, or not at all.
+func TestProfileAndDatabasesCommitTogether(t *testing.T) {
 	dir := t.TempDir()
 	store := openStore(t, dir)
 	profile := testProfile("p1")
@@ -61,15 +61,15 @@ func TestProfileAndApprovalsCommitTogether(t *testing.T) {
 	profile.PinnedCert = "c0ffee"
 	store.failNextWrite = errors.New("disk full")
 
-	err := store.Commit(Change{Profile: &profile, Approvals: []Approval{testApproval("p1", "d1", 1, "g")}})
+	err := store.Commit(Change{Profile: &profile, Databases: []KnownDatabase{testDatabase("p1", "d1", 1, "g")}})
 
 	if err == nil {
 		t.Fatal("the failed write must be reported")
 	}
 	for _, s := range []*Store{store, openStore(t, dir)} {
 		got, _ := s.Profile("p1")
-		if got.PinnedCert != "" || len(s.Approvals("p1")) != 0 {
-			t.Fatalf("a failed commit left part of the change: %+v %+v", got, s.Approvals("p1"))
+		if got.PinnedCert != "" || len(s.Databases("p1")) != 0 {
+			t.Fatalf("a failed commit left part of the change: %+v %+v", got, s.Databases("p1"))
 		}
 	}
 }
@@ -78,7 +78,7 @@ func TestDeleteProfileIsOneWrite(t *testing.T) {
 	dir := t.TempDir()
 	store := openStore(t, dir)
 	profile := testProfile("p1")
-	store.Commit(Change{Profile: &profile, Approvals: []Approval{testApproval("p1", "d1", 1, "g")}})
+	store.Commit(Change{Profile: &profile, Databases: []KnownDatabase{testDatabase("p1", "d1", 1, "g")}})
 	store.failNextWrite = errors.New("disk full")
 
 	if _, err := store.DeleteProfile("p1"); err == nil {
@@ -86,16 +86,16 @@ func TestDeleteProfileIsOneWrite(t *testing.T) {
 	}
 
 	reopened := openStore(t, dir)
-	if _, ok := reopened.Profile("p1"); !ok || len(reopened.Approvals("p1")) != 1 {
-		t.Fatal("a failed delete must leave profile and approvals together")
+	if _, ok := reopened.Profile("p1"); !ok || len(reopened.Databases("p1")) != 1 {
+		t.Fatal("a failed delete must leave profile and databases together")
 	}
 	removed, err := store.DeleteProfile("p1")
 	if err != nil || len(removed) != 1 {
 		t.Fatalf("delete: %v %v", err, removed)
 	}
 	reopened = openStore(t, dir)
-	if _, ok := reopened.Profile("p1"); ok || len(reopened.Approvals("p1")) != 0 {
-		t.Fatal("profile and approvals must go together")
+	if _, ok := reopened.Profile("p1"); ok || len(reopened.Databases("p1")) != 0 {
+		t.Fatal("profile and databases must go together")
 	}
 }
 
@@ -103,7 +103,7 @@ func TestDeleteProfileIsOneWrite(t *testing.T) {
 func TestTornLastLogLineIsKeptAside(t *testing.T) {
 	dir := t.TempDir()
 	store := openStore(t, dir)
-	if err := store.AppendLog(LogEntry{Profile: "p", DB: "d", Action: ActionApprove, Revision: 1}); err != nil {
+	if err := store.AppendLog(LogEntry{Profile: "p", DB: "d", Action: ActionRemember, Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	file, _ := os.OpenFile(filepath.Join(dir, logFile), os.O_APPEND|os.O_WRONLY, 0o600)
@@ -140,7 +140,7 @@ func TestAppendAfterATornLineKeepsTheLogReadable(t *testing.T) {
 	file.WriteString(`{"profile":"p","db":"d","act`)
 	file.Close()
 
-	if err := store.AppendLog(LogEntry{Profile: "p", DB: "d", Action: ActionApprove, Revision: 1}); err != nil {
+	if err := store.AppendLog(LogEntry{Profile: "p", DB: "d", Action: ActionRemember, Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -209,43 +209,43 @@ func TestCorruptErrorDoesNotQuoteContent(t *testing.T) {
 	}
 }
 
-// Finding 39: approvals are validated completely, on load and on write.
-func TestApprovalsValidatedOnWriteAndLoad(t *testing.T) {
+// Finding 39: databases are validated completely, on load and on write.
+func TestDatabasesValidatedOnWriteAndLoad(t *testing.T) {
 	store := openStore(t, t.TempDir())
 	profile := testProfile("p1")
 	store.PutProfile(profile)
-	bad := []Approval{
-		testApproval("nobody", "d1", 1, "g"),
-		func() Approval {
-			approval := testApproval("p1", "d1", 1, "g")
-			approval.Evidence.CreateDate = ""
-			return approval
+	bad := []KnownDatabase{
+		testDatabase("nobody", "d1", 1, "g"),
+		func() KnownDatabase {
+			database := testDatabase("p1", "d1", 1, "g")
+			database.Evidence.CreateDate = ""
+			return database
 		}(),
-		func() Approval { approval := testApproval("p1", "d1", 1, ""); return approval }(),
-		func() Approval {
-			approval := testApproval("p1", "d1", 1, "g")
-			approval.Environment = "prod"
-			return approval
+		func() KnownDatabase { database := testDatabase("p1", "d1", 1, ""); return database }(),
+		func() KnownDatabase {
+			database := testDatabase("p1", "d1", 1, "g")
+			database.Environment = "prod"
+			return database
 		}(),
-		func() Approval {
-			approval := testApproval("p1", "d1", 1, "g")
-			approval.Principal = ""
-			return approval
+		func() KnownDatabase {
+			database := testDatabase("p1", "d1", 1, "g")
+			database.Principal = ""
+			return database
 		}(),
-		testApproval("p1", "d1", 2, "g"),
+		testDatabase("p1", "d1", 2, "g"),
 	}
-	for i, approval := range bad {
-		if err := store.Commit(Change{Approvals: []Approval{approval}}); err == nil {
-			t.Errorf("case %d: an invalid approval was accepted", i)
+	for i, database := range bad {
+		if err := store.Commit(Change{Databases: []KnownDatabase{database}}); err == nil {
+			t.Errorf("case %d: an invalid database was accepted", i)
 		}
 	}
-	if err := store.Commit(Change{Approvals: []Approval{testApproval("p1", "d1", 1, "g"), testApproval("p1", "d1", 1, "g")}}); err == nil {
+	if err := store.Commit(Change{Databases: []KnownDatabase{testDatabase("p1", "d1", 1, "g"), testDatabase("p1", "d1", 1, "g")}}); err == nil {
 		t.Error("a database twice in one change was accepted")
 	}
-	if err := store.Commit(Change{Approvals: []Approval{testApproval("p1", "d1", 1, "g")}}); err != nil {
+	if err := store.Commit(Change{Databases: []KnownDatabase{testDatabase("p1", "d1", 1, "g")}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Commit(Change{Approvals: []Approval{testApproval("p1", "d1", 3, "g")}}); err == nil {
+	if err := store.Commit(Change{Databases: []KnownDatabase{testDatabase("p1", "d1", 3, "g")}}); err == nil {
 		t.Error("a revision that skips one was accepted")
 	}
 
@@ -253,7 +253,7 @@ func TestApprovalsValidatedOnWriteAndLoad(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, stateFile), []byte(`{"version":1,"profiles":[],"approvals":[{"profile":"p","db":"d","revision":1,"evidence":{"name":"","guid":null,"createDate":"","state":"","serverName":""},"environment":"dev","principal":"sa","approvedAt":"2026-01-01T00:00:00Z"}]}`), 0o600)
 	var corrupt *CorruptError
 	if _, err := Open(dir); !errors.As(err, &corrupt) {
-		t.Fatalf("an invalid stored approval must be reported: %v", err)
+		t.Fatalf("an invalid stored database must be reported: %v", err)
 	}
 }
 

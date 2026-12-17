@@ -68,7 +68,6 @@ func TestC3_CaseSensitiveNames(t *testing.T) {
 	database.AddTable("dbo", "orders", fake.Col{Name: "Lower", Type: "int"})
 	profileID := e.profile("case", server)
 	e.connect(profileID)
-	e.approve(profileID, m.EnvDev)
 	databaseID := e.databaseID(profileID, "CaseDB")
 
 	view := e.loadNames(profileID, databaseID)
@@ -228,7 +227,6 @@ func TestC7b_LockTimeoutAndDeadlineAreVisible(t *testing.T) {
 		database.AddTable("dbo", "T", fake.Col{Name: "a", Type: "int"})
 		profileID := e.profile("p", server)
 		e.connect(profileID)
-		e.approve(profileID, m.EnvDev)
 		databaseID := e.databaseID(profileID, "Billing")
 		server.Pause("names:between-passes") // never released: a hang
 		start := time.Now()

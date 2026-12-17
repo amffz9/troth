@@ -38,7 +38,7 @@ func (c *Core) Details(ctx context.Context, profileID m.ProfileID, databaseID m.
 		return *view, fmt.Errorf("no such database under this connection")
 	}
 	view.Title = profile.settings.Label + " > " + database.name
-	addDatabaseFields(view, database)
+	addDatabaseFields(view, profile, database)
 	view.Limits = append(view.Limits, sqlServerLimits...)
 	unit := database.names
 	if key != nil {
@@ -78,24 +78,15 @@ func addConnectionFields(view *api.DetailsView, profile *profileState) {
 	if settings.PinnedCert != "" {
 		addField(view, "Certificate remembered", settings.PinnedCert)
 	}
-	if profile.certProblem != "" {
-		addField(view, "Certificate problem", profile.certProblem)
-	}
-	if settings.Principal != "" {
-		addField(view, "Principal at first approval", settings.Principal)
-	}
-	if profile.principalNote != "" {
-		addField(view, "Principal", profile.principalNote)
-	}
 	if profile.listProblem != "" {
 		addField(view, "Server list", profile.listProblem)
 	}
 	addField(view, "Transport", string(profile.transport)+" since "+profile.since.Format("2006-01-02 15:04:05"))
 }
 
-// addDatabaseFields describes identity, approval, availability and coverage.
+// addDatabaseFields describes identity, availability and coverage.
 // The server name is shown as a note, not as identity evidence (section 3.2).
-func addDatabaseFields(view *api.DetailsView, database *databaseState) {
+func addDatabaseFields(view *api.DetailsView, profile *profileState, database *databaseState) {
 	addField(view, "Database", database.name)
 	addField(view, "Identity", string(database.comparison.identity))
 	if database.comparison.reason != "" {
@@ -108,10 +99,10 @@ func addDatabaseFields(view *api.DetailsView, database *databaseState) {
 		addField(view, "Observed evidence", evidenceText(*database.observed))
 		addField(view, "Evidence strength", strength(database.observed))
 	}
-	if approval := database.approval; approval != nil {
-		addField(view, "Approved evidence", evidenceText(approval.Evidence))
-		addField(view, "Approved", fmt.Sprintf("%s, revision %d, as %s", approval.ApprovedAt.Format("2006-01-02 15:04"), approval.Revision, approval.Principal))
-		addField(view, "Environment", envWord(approval.Environment))
+	if known := database.known; known != nil {
+		addField(view, "Remembered evidence", evidenceText(known.Evidence))
+		addField(view, "Remembered", fmt.Sprintf("since %s, revision %d, as %s", known.Since.Format("2006-01-02 15:04"), known.Revision, known.Principal))
+		addField(view, "Environment", fmt.Sprintf("%s; its own: %s", envWord(profile.environmentOf(database)), exceptionWord(known.Environment)))
 	}
 	addField(view, "Availability", string(database.availability)+" "+database.engineState)
 	if database.coverage == m.CoverageFull {

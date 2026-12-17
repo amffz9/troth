@@ -118,8 +118,8 @@ func TestEndedSessionAffectsOneDatabase(t *testing.T) {
 				if failed.Database.Names.Mark.Kind != api.MarkStale || !strings.Contains(reasonsText(failed.Database.Names.Mark), "closed by the other side") {
 					t.Fatalf("the failed read must be shown: %+v", failed.Database.Names)
 				}
-			} else if _, err := f.core.RefreshServer(f.ctx, f.profileID); err != nil {
-				t.Fatal(err)
+			} else {
+				f.refresh(f.profileID)
 			}
 
 			if connection := f.connectionView(f.profileID); connection.Transport != api.Connected {
@@ -143,7 +143,7 @@ func TestLostConnectionIsOneReason(t *testing.T) {
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, key)
 	f.catalog.Cut()
-	f.core.RefreshServer(f.ctx, f.profileID)
+	f.refresh(f.profileID)
 
 	reasons := f.heldObject(f.profileID, key).Unit.Mark.Reasons
 
@@ -152,16 +152,21 @@ func TestLostConnectionIsOneReason(t *testing.T) {
 	}
 }
 
-// SQL Server's own databases do not ask for a review until one was approved.
-func TestSystemDatabasesDoNotAskForReview(t *testing.T) {
+// SQL Server's own databases are left out, unless the user named one.
+func TestSystemDatabasesAreLeftOut(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.catalog.AddDB("msdb", "aaaa0000-0000-0000-0000-000000000001", "2026-12-01T10:00:00.000")
-	if view, _ := f.core.RefreshServer(f.ctx, f.profileID); view.NeedsReview {
-		t.Fatal("an unapproved system database must not ask for a review")
+	if view := f.refresh(f.profileID); len(view.Databases) != 2 || view.NeedsReview {
+		t.Fatalf("msdb must not be shown: %+v", view.Databases)
 	}
-	f.catalog.AddDB("Shop", "aaaa0000-0000-0000-0000-000000000002", "2026-12-01T10:00:00.000")
-	if view, _ := f.core.RefreshServer(f.ctx, f.profileID); !view.NeedsReview {
-		t.Fatal("a new database of the user's must ask for a review")
+	settings := f.connectionView(f.profileID).Profile
+	settings.NamedDatabases = []string{"msdb"}
+	if _, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: settings}); err != nil {
+		t.Fatal(err)
+	}
+	f.refresh(f.profileID)
+	if database := f.databaseView(f.profileID, f.databaseID(f.profileID, "msdb")); !database.Read.Allow {
+		t.Fatalf("msdb was named by hand: %+v", database)
 	}
 }
 
@@ -195,9 +200,7 @@ func TestPrincipalChangeMakesHeldStructureStale(t *testing.T) {
 	f.openObject(f.profileID, orders)
 
 	f.catalog.SetPrincipal("app")
-	if _, err := f.core.RefreshServer(f.ctx, f.profileID); err != nil {
-		t.Fatal(err)
-	}
+	f.refresh(f.profileID)
 
 	names := f.databaseView(f.profileID, f.billingID).Names.Mark
 	if names.Kind != api.MarkStale || !strings.Contains(reasonsText(names), "principal changed") {
@@ -225,7 +228,7 @@ func TestStaleSurvivesSuccessfulProbe(t *testing.T) {
 	remove()
 
 	f.catalog.SetPrincipal("sa")
-	f.core.RefreshServer(f.ctx, f.profileID)
+	f.refresh(f.profileID)
 
 	if databaseView := f.databaseView(f.profileID, f.billingID); databaseView.Availability != api.AvailOnline {
 		t.Fatalf("setup: the probe succeeds: %+v", databaseView)
@@ -259,7 +262,7 @@ func TestDuplicateServerRowsAreNotUsed(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.catalog.AddDB("Billing", "77770000-0000-0000-0000-000000000007", "2026-12-02T10:00:00.000")
 
-	view, _ := f.core.RefreshServer(f.ctx, f.profileID)
+	view := f.refresh(f.profileID)
 
 	if len(view.Databases) != 2 || !strings.Contains(view.Message, "twice") || !view.NeedsReview {
 		t.Fatalf("the list is refused and the registry unchanged: %d databases, %q", len(view.Databases), view.Message)
@@ -315,7 +318,6 @@ func TestM1_IdenticalNamesNeverMixed(t *testing.T) {
 		database.AddTable("dbo", "Orders", fake.Col{Name: col, Type: "int"})
 		profileID := e.profile(fmt.Sprintf("p%d", i), server)
 		e.connect(profileID)
-		e.approve(profileID, m.EnvDev)
 		sides = append(sides, side{server, profileID, e.databaseID(profileID, "Billing"), col})
 	}
 	for _, end := range sides {
@@ -343,7 +345,6 @@ func TestM2_OneConnectionFailingLeavesTheOther(t *testing.T) {
 		server.AddDB("Billing", fmt.Sprintf("g%d", i), "c1").AddTable("dbo", "T", fake.Col{Name: "a", Type: "int"})
 		profileID := e.profile(fmt.Sprintf("p%d", i), server)
 		e.connect(profileID)
-		e.approve(profileID, m.EnvDev)
 		profileIDs, servers = append(profileIDs, profileID), append(servers, server)
 	}
 	e.loadNames(profileIDs[0], e.databaseID(profileIDs[0], "Billing"))
@@ -370,7 +371,6 @@ func TestM3_SwappedContainersBothReportChanged(t *testing.T) {
 		server.AddDB("Billing", fmt.Sprintf("g%d", i), "c1")
 		profileID := e.profile(fmt.Sprintf("p%d", i), server)
 		e.connect(profileID)
-		e.approve(profileID, m.EnvDev)
 		profileIDs, servers = append(profileIDs, profileID), append(servers, server)
 	}
 	firstPort, secondPort := e.port(profileIDs[0]), e.port(profileIDs[1])
@@ -402,7 +402,6 @@ func TestM4_TwoConnectionsRefreshedTogether(t *testing.T) {
 		}
 		profileIDs[i] = e.profile(name, server)
 		e.connect(profileIDs[i])
-		e.approve(profileIDs[i], m.EnvDev)
 		dbIDs[i] = e.databaseID(profileIDs[i], "Shop")
 	}
 

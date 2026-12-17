@@ -13,7 +13,7 @@ import (
 	m "troth/internal/model"
 )
 
-// Store keeps the state document and the approval log. Safe for concurrent use.
+// Store keeps the state document and the log. Safe for concurrent use.
 type Store struct {
 	mu       sync.Mutex
 	dir      string
@@ -93,14 +93,14 @@ func (s *Store) Profile(profileID m.ProfileID) (m.Profile, bool) {
 	return m.Profile{}, false
 }
 
-// Approvals returns copies of the approvals under one profile.
-func (s *Store) Approvals(profile m.ProfileID) []Approval {
+// Databases returns copies of what is remembered under one profile.
+func (s *Store) Databases(profile m.ProfileID) []KnownDatabase {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []Approval
-	for _, approval := range s.state.Approvals {
-		if approval.Profile == profile {
-			out = append(out, CloneApproval(approval))
+	var out []KnownDatabase
+	for _, known := range s.state.Databases {
+		if known.Profile == profile {
+			out = append(out, CloneDatabase(known))
 		}
 	}
 	return out
@@ -111,23 +111,23 @@ func (s *Store) PutProfile(profile m.Profile) error {
 	return s.Commit(Change{Profile: &profile})
 }
 
-// DeleteProfile removes a profile and its approvals in one write, and returns
-// the approvals that were removed so the caller can log them after the commit.
-func (s *Store) DeleteProfile(profileID m.ProfileID) ([]Approval, error) {
+// DeleteProfile removes a profile and its databases in one write, and returns
+// the databases that were removed so the caller can log them after the commit.
+func (s *Store) DeleteProfile(profileID m.ProfileID) ([]KnownDatabase, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := stateDocument{Version: formatVersion}
-	var removed []Approval
+	var removed []KnownDatabase
 	for _, profile := range s.state.Profiles {
 		if profile.ID != profileID {
 			next.Profiles = append(next.Profiles, profile)
 		}
 	}
-	for _, approval := range s.state.Approvals {
-		if approval.Profile == profileID {
-			removed = append(removed, CloneApproval(approval))
+	for _, known := range s.state.Databases {
+		if known.Profile == profileID {
+			removed = append(removed, CloneDatabase(known))
 		} else {
-			next.Approvals = append(next.Approvals, approval)
+			next.Databases = append(next.Databases, known)
 		}
 	}
 	if err := s.writeStateLocked(next); err != nil {
@@ -136,40 +136,40 @@ func (s *Store) DeleteProfile(profileID m.ProfileID) ([]Approval, error) {
 	return removed, nil
 }
 
-// Change is one committed step: an optional profile and any approvals.
+// Change is one committed step: an optional profile and any databases.
 type Change struct {
 	Profile   *m.Profile
-	Approvals []Approval
+	Databases []KnownDatabase
 }
 
 // Commit applies a change as one atomic replacement of the state document.
-// Each approval's Revision must be one more than the stored one (1 when new).
+// Each database's Revision must be one more than the stored one (1 when new).
 // Nothing changes, in memory or on disk, if validation or the write fails.
 func (s *Store) Commit(change Change) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := stateDocument{Version: formatVersion}
 	next.Profiles = append(next.Profiles, s.state.Profiles...)
-	next.Approvals = append(next.Approvals, s.state.Approvals...)
+	next.Databases = append(next.Databases, s.state.Databases...)
 	if change.Profile != nil {
 		next.Profiles = replaceProfile(next.Profiles, CloneProfile(*change.Profile))
 	}
 	seen := map[m.DatabaseID]bool{}
-	for _, approval := range change.Approvals {
-		if seen[approval.DB] {
-			return fmt.Errorf("config: database %s appears twice in one change", approval.DB)
+	for _, known := range change.Databases {
+		if seen[known.DB] {
+			return fmt.Errorf("config: database %s appears twice in one change", known.DB)
 		}
-		seen[approval.DB] = true
+		seen[known.DB] = true
 		previous := 0
-		for _, current := range s.state.Approvals {
-			if current.DB == approval.DB {
+		for _, current := range s.state.Databases {
+			if current.DB == known.DB {
 				previous = current.Revision
 			}
 		}
-		if approval.Revision != previous+1 {
-			return fmt.Errorf("config: approval revision for %s must be %d, not %d", approval.DB, previous+1, approval.Revision)
+		if known.Revision != previous+1 {
+			return fmt.Errorf("config: the revision of database %s must be %d, not %d", known.DB, previous+1, known.Revision)
 		}
-		next.Approvals = replaceApproval(next.Approvals, CloneApproval(approval))
+		next.Databases = replaceDatabase(next.Databases, CloneDatabase(known))
 	}
 	if err := validateState(next); err != nil {
 		return fmt.Errorf("config: %w", err)
@@ -187,14 +187,14 @@ func replaceProfile(list []m.Profile, profile m.Profile) []m.Profile {
 	return append(list, profile)
 }
 
-func replaceApproval(list []Approval, approval Approval) []Approval {
+func replaceDatabase(list []KnownDatabase, known KnownDatabase) []KnownDatabase {
 	for i := range list {
-		if list[i].DB == approval.DB {
-			list[i] = approval
+		if list[i].DB == known.DB {
+			list[i] = known
 			return list
 		}
 	}
-	return append(list, approval)
+	return append(list, known)
 }
 
 func (s *Store) writeStateLocked(next stateDocument) error {
@@ -214,25 +214,28 @@ func (s *Store) writeStateLocked(next stateDocument) error {
 }
 
 type stateDocument struct {
-	Version   int         `json:"version"`
-	Profiles  []m.Profile `json:"profiles"`
-	Approvals []Approval  `json:"approvals"`
+	Version   int             `json:"version"`
+	Profiles  []m.Profile     `json:"profiles"`
+	Databases []KnownDatabase `json:"approvals"` // the name in the file is version 0.1's
 }
 
-// Approval is the stored approval of one database under one profile.
-type Approval struct {
-	Profile     m.ProfileID        `json:"profile"`
-	DB          m.DatabaseID       `json:"db"`
-	Revision    int                `json:"revision"`
-	Evidence    m.DatabaseEvidence `json:"evidence"`
-	Environment m.Environment      `json:"environment"`
-	Principal   string             `json:"principal"`
-	ApprovedAt  time.Time          `json:"approvedAt"`
+// KnownDatabase is what is remembered of one database under one profile. The
+// names in the file are those of version 0.1, which called this an approval.
+type KnownDatabase struct {
+	Profile  m.ProfileID        `json:"profile"`
+	DB       m.DatabaseID       `json:"db"`
+	Revision int                `json:"revision"`
+	Evidence m.DatabaseEvidence `json:"evidence"`
+	// Environment is this database's exception. Empty means that the
+	// connection's environment applies.
+	Environment m.Environment `json:"environment"`
+	Principal   string        `json:"principal"`
+	Since       time.Time     `json:"approvedAt"`
 }
 
 const (
 	formatVersion = 1
-	stateFile     = "state.json"    // profiles and approvals, replaced as one document
+	stateFile     = "state.json"    // profiles and databases, replaced as one document
 	logFile       = "approvals.log" // append-only, one JSON object per line
 	tornPrefix    = "approvals.log.torn-"
 )

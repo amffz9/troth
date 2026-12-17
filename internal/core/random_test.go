@@ -15,7 +15,7 @@ import (
 
 // TestRandomInterleavings interleaves refreshes, opens, moves (between schemas
 // and, impossibly for SQL Server, between databases), drops, database swaps,
-// reconnects, approval changes, cuts and injected failures, some of them while
+// reconnects, replaced databases, cuts and injected failures, some of them while
 // a read is paused at a named point. After every step it asserts that no
 // object is shown under a database or schema the fake did not have it in at
 // some moment covered by the read that is shown.
@@ -54,7 +54,7 @@ func runRandom(t *testing.T, seed int64, steps int) {
 	}
 	w.pid = e.profile("p", w.srv)
 	e.connect(w.pid)
-	e.approve(w.pid, m.EnvDev)
+	e.setEnvironment(w.pid, m.EnvDev)
 	defer func() {
 		if t.Failed() {
 			t.Logf("seed %d steps:\n%s", seed, joinLines(w.log))
@@ -80,7 +80,7 @@ func joinLines(s []string) string {
 
 func (w *world) note(f string, a ...any) { w.log = append(w.log, fmt.Sprintf(f, a...)) }
 
-func (w *world) approvedDBs() []m.DatabaseID {
+func (w *world) knownDBs() []m.DatabaseID {
 	var out []m.DatabaseID
 	for _, databaseView := range w.connectionView(w.pid).Databases {
 		out = append(out, databaseView.ID)
@@ -90,7 +90,7 @@ func (w *world) approvedDBs() []m.DatabaseID {
 }
 
 func (w *world) pickDB() m.DatabaseID {
-	ids := w.approvedDBs()
+	ids := w.knownDBs()
 	if len(ids) == 0 {
 		return ""
 	}
@@ -215,16 +215,15 @@ func (w *world) step(t *testing.T) {
 	case 8:
 		w.interfere()
 	case 9:
-		approvals, _ := w.core.Approval(w.ctx, w.pid)
-		var items []api.ApproveItem
-		for _, row := range approvals.Rows {
-			if row.CanApprove {
-				items = append(items, api.ApproveItem{ID: row.ID, EvidenceToken: row.EvidenceToken, Environment: m.EnvDev})
+		var items []api.AcceptItem
+		for _, database := range w.connectionView(w.pid).Databases {
+			if database.Difference != nil {
+				items = append(items, api.AcceptItem{ID: database.ID, Token: database.Difference.Token})
 			}
 		}
 		if len(items) > 0 {
-			w.note("approve %d", len(items))
-			w.core.Approve(w.ctx, w.pid, items)
+			w.note("accept %d", len(items))
+			w.core.AcceptDatabases(w.ctx, w.pid, items)
 		} else {
 			w.note("connect")
 			w.core.Connect(w.ctx, w.pid, "")
@@ -281,10 +280,10 @@ func (w *world) check(t *testing.T) {
 	}
 	var all []shown
 	for _, database := range profile.databases {
-		if database.approval == nil || database.approval.Evidence.GUID == nil {
+		if database.known == nil || database.known.Evidence.GUID == nil {
 			continue
 		}
-		guid := *database.approval.Evidence.GUID
+		guid := *database.known.Evidence.GUID
 		if unit := database.names; unit != nil && unit.hasData {
 			seen := map[m.ObjectKey]bool{}
 			for _, object := range unit.names.Objects {
@@ -322,10 +321,10 @@ func (w *world) check(t *testing.T) {
 	// Every view the window could ask for must also be consistent with this.
 	for _, databaseView := range w.connectionView(w.pid).Databases {
 		view, _ := w.core.Names(w.ctx, w.pid, databaseView.ID)
-		if databaseView.Identity == api.NotApproved && len(view.Objects) > 0 {
-			t.Errorf("structure shown for an unapproved database")
+		if databaseView.Identity == api.Unknown && len(view.Objects) > 0 {
+			t.Errorf("structure shown for an unknown database")
 		}
-		if (databaseView.Identity == api.Changed || databaseView.Identity == api.CannotVerify || databaseView.Identity == api.NotListed) && len(view.Objects) > 0 && !view.History {
+		if (databaseView.Identity == api.Changed || databaseView.Identity == api.NotListed) && len(view.Objects) > 0 && !view.History {
 			t.Errorf("structure of a database with identity %s not labelled as history", databaseView.Identity)
 		}
 	}

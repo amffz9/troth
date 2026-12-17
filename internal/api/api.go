@@ -35,11 +35,10 @@ const (
 type IdentityState string
 
 const (
-	NotApproved  IdentityState = "not-approved"
-	Matching     IdentityState = "matching"
-	Changed      IdentityState = "changed"
-	CannotVerify IdentityState = "cannot-verify"
-	NotListed    IdentityState = "not-listed"
+	Unknown   IdentityState = "unknown"    // nothing usable was seen of it yet
+	Matching  IdentityState = "matching"   // the database seen before
+	Changed   IdentityState = "changed"    // a different database than before; waits for the user
+	NotListed IdentityState = "not-listed" // seen before, not on the server's list now
 )
 
 type UnitState string
@@ -92,18 +91,41 @@ type Unit struct {
 }
 
 type DatabaseView struct {
-	ID           m.DatabaseID  `json:"id"`
-	Name         string        `json:"name"`
-	Environment  m.Environment `json:"environment"`
-	Identity     IdentityState `json:"identity"`
-	Availability Availability  `json:"availability"`
-	EngineState  string        `json:"engineState"` // engine's own word
-	Coverage     m.Coverage    `json:"coverage"`
-	Names        Unit          `json:"names"`
-	Counts       string        `json:"counts"` // ready-made honest wording
-	Show         Decision      `json:"show"`
-	Read         Decision      `json:"read"`
-	Search       Decision      `json:"search"`
+	ID             m.DatabaseID  `json:"id"`
+	Name           string        `json:"name"`
+	Environment    m.Environment `json:"environment"`    // the one that applies
+	OwnEnvironment m.Environment `json:"ownEnvironment"` // its exception to the connection's, or empty
+	Identity       IdentityState `json:"identity"`
+	// Opening is set from connecting until the database was checked and its
+	// names were read; with many databases it waits its turn.
+	Opening      bool         `json:"opening"`
+	Availability Availability `json:"availability"`
+	EngineState  string       `json:"engineState"` // engine's own word
+	Coverage     m.Coverage   `json:"coverage"`
+	Names        Unit         `json:"names"`
+	Counts       string       `json:"counts"` // ready-made honest wording
+	Show         Decision     `json:"show"`
+	Read         Decision     `json:"read"`
+	Search       Decision     `json:"search"`
+	// Difference is set while the database is Changed and the one that answers
+	// now can be accepted. AcceptDatabases settles it.
+	Difference *DatabaseDifference `json:"difference"`
+}
+
+// DatabaseDifference compares the database remembered under a name with the
+// one that answers under it now.
+type DatabaseDifference struct {
+	Before      m.DatabaseEvidence `json:"before"`
+	BeforeSince time.Time          `json:"beforeSince"` // when Before was first seen here
+	Now         m.DatabaseEvidence `json:"now"`
+	Differences []string           `json:"differences"`
+	// Token must be sent back; accepting is refused if the evidence moved on.
+	Token string `json:"token"`
+}
+
+type AcceptItem struct {
+	ID    m.DatabaseID `json:"id"`
+	Token string       `json:"token"`
 }
 
 type ConnectionView struct {
@@ -116,7 +138,7 @@ type ConnectionView struct {
 	CertificateChange *CertificateChange `json:"certificateChange"`
 	Server            *m.ServerInfo      `json:"server"`
 	NeedsPassword     bool               `json:"needsPassword"`
-	NeedsReview       bool               `json:"needsReview"` // something awaits the approval panel
+	NeedsReview       bool               `json:"needsReview"` // a database changed, or the server list could not be used
 	Databases         []DatabaseView     `json:"databases"`
 }
 
@@ -130,44 +152,6 @@ type ProfileInput struct {
 	Profile      m.Profile `json:"profile"`
 	Password     string    `json:"password"` // empty keeps the stored one
 	SavePassword bool      `json:"savePassword"`
-}
-
-type ApprovalGroup string
-
-const (
-	GroupChanged      ApprovalGroup = "changed"
-	GroupRenamed      ApprovalGroup = "renamed"
-	GroupNew          ApprovalGroup = "new"
-	GroupCannotVerify ApprovalGroup = "cannot-verify"
-	GroupNotListed    ApprovalGroup = "not-listed"
-	GroupUnchanged    ApprovalGroup = "unchanged"
-)
-
-type ApprovalRow struct {
-	ID          m.DatabaseID        `json:"id"`
-	Group       ApprovalGroup       `json:"group"`
-	Approved    *m.DatabaseEvidence `json:"approved"` // nil when never approved
-	Observed    *m.DatabaseEvidence `json:"observed"` // nil when not listed
-	Differences []string            `json:"differences"`
-	Strength    string              `json:"strength"`
-	Environment m.Environment       `json:"environment"`
-	CanApprove  bool                `json:"canApprove"`
-	Reason      string              `json:"reason,omitempty"` // why it cannot be approved, or what approving means
-	// EvidenceToken must be sent back; approval is refused if the evidence moved on.
-	EvidenceToken string     `json:"evidenceToken"`
-	ApprovedAt    *time.Time `json:"approvedAt,omitempty"`
-}
-
-type ApprovalView struct {
-	Profile   m.ProfileID   `json:"profile"`
-	Principal string        `json:"principal"`
-	Rows      []ApprovalRow `json:"rows"`
-}
-
-type ApproveItem struct {
-	ID            m.DatabaseID  `json:"id"`
-	EvidenceToken string        `json:"evidenceToken"`
-	Environment   m.Environment `json:"environment"`
 }
 
 type ObjectRow struct {
@@ -265,6 +249,8 @@ type Core interface {
 	Connections(ctx context.Context) []ConnectionView
 	SaveConnection(ctx context.Context, in ProfileInput) (ConnectionView, error)
 	DeleteConnection(ctx context.Context, id m.ProfileID) error
+	// Connect returns once the server has answered. Its databases are then
+	// checked and loaded in the background, and events say when each is there.
 	Connect(ctx context.Context, id m.ProfileID, password string) (ConnectionView, error)
 	Disconnect(ctx context.Context, id m.ProfileID) error
 	RefreshServer(ctx context.Context, id m.ProfileID) (ConnectionView, error)
@@ -273,8 +259,10 @@ type Core interface {
 	// presented another one since. It does not connect.
 	AcceptCertificate(ctx context.Context, id m.ProfileID, presented string) (ConnectionView, error)
 
-	Approval(ctx context.Context, id m.ProfileID) (ApprovalView, error)
-	Approve(ctx context.Context, id m.ProfileID, items []ApproveItem) (ApprovalView, error)
+	// AcceptDatabases makes the databases that answer now the remembered ones.
+	// What was held of the earlier ones is dropped. All items or none.
+	AcceptDatabases(ctx context.Context, id m.ProfileID, items []AcceptItem) (ConnectionView, error)
+	// SetEnvironment sets one database's exception; empty removes it.
 	SetEnvironment(ctx context.Context, id m.ProfileID, db m.DatabaseID, env m.Environment) error
 
 	Names(ctx context.Context, id m.ProfileID, db m.DatabaseID) (NamesView, error)     // held view, no I/O
@@ -291,7 +279,7 @@ type Core interface {
 	Verify(ctx context.Context, id m.ProfileID, db m.DatabaseID) (VerifyView, error)
 
 	// Warnings lists problems with the program's own files that the user should
-	// know about, such as a damaged last line in the approval log.
+	// know about, such as a damaged last line in the log.
 	Warnings(ctx context.Context) []string
 
 	// Subscribe calls fn for every event until cancel is called. fn must not call

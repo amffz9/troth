@@ -10,14 +10,13 @@ export type Transport =
   | "connected"
   | "unreachable";
 export type Availability = "unknown" | "online" | "not-ready" | "blocked";
-export type IdentityState = "not-approved" | "matching" | "changed" | "cannot-verify" | "not-listed";
+export type IdentityState = "unknown" | "matching" | "changed" | "not-listed";
 export type UnitState =
   "not-loaded" | "loading" | "read" | "stale" | "failed" | "no-longer-listed" | "dropped";
 export type MarkKind = "" | "read" | "stale" | "partial" | "inconsistent";
 export type Environment = "" | "dev" | "staging" | "live";
 export type Coverage = "unproven" | "full";
 export type TLSPolicy = "verify" | "pin-first-use" | "trust-unverified";
-export type ApprovalGroup = "changed" | "renamed" | "new" | "cannot-verify" | "not-listed" | "unchanged";
 export type EndState = "resolved" | "not-accessible" | "outside-scope" | "missing" | "unknown";
 export type DefinitionState = "absent" | "present" | "hidden";
 export type PartKind = "column" | "expression" | "not-accessible";
@@ -50,7 +49,8 @@ export interface Profile {
   tlsPolicy: TLSPolicy;
   pinnedCert?: string;
   user: string;
-  principal?: string;
+  /** What its databases are, unless one has its own. Empty counts as live. */
+  environment?: Environment;
   namedDatabases?: string[] | null;
 }
 
@@ -70,7 +70,11 @@ export interface DatabaseView {
   id: string;
   name: string;
   environment: Environment;
+  /** Its exception to the connection's environment, or empty. */
+  ownEnvironment: Environment;
   identity: IdentityState;
+  /** From connecting until it was checked and its names were read. */
+  opening: boolean;
   availability: Availability;
   engineState: string;
   coverage: Coverage;
@@ -79,6 +83,8 @@ export interface DatabaseView {
   show: Decision;
   read: Decision;
   search: Decision;
+  /** Set while another database than before answers and can be accepted. */
+  difference: DatabaseDifference | null;
 }
 
 /** Both certificates of a change that waits for the user, by their hex SHA-256. */
@@ -113,29 +119,13 @@ export interface DatabaseEvidence {
   serverName: string;
 }
 
-export interface ApprovalRow {
-  id: string;
-  group: ApprovalGroup;
-  approved: DatabaseEvidence | null;
-  observed: DatabaseEvidence | null;
+export interface DatabaseDifference {
+  before: DatabaseEvidence;
+  beforeSince: string;
+  now: DatabaseEvidence;
   differences: string[] | null;
-  strength: string;
-  environment: Environment;
-  canApprove: boolean;
-  /** Why the row cannot be approved, or what approving it means; shown as given. */
-  reason?: string;
-  evidenceToken: string;
-  approvedAt?: string;
-}
-export interface ApprovalView {
-  profile: string;
-  principal: string;
-  rows: ApprovalRow[] | null;
-}
-export interface ApproveItem {
-  id: string;
-  evidenceToken: string;
-  environment: Environment;
+  /** Sent back when accepting, so that only what was shown is accepted. */
+  token: string;
 }
 
 export interface ObjectKey {

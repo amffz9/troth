@@ -11,11 +11,11 @@ import (
 // The gate as a pure function: every rule, in order.
 func TestGateRules(t *testing.T) {
 	obj := m.Object{Key: m.ObjectKey{DB: "d", Class: m.ClassTable, ID: "1", Created: "c"}, Schema: "dbo", Name: "Orders"}
-	base := ticket{unit: unitRef{kind: kindDetail, key: obj.Key}, seq: 5, session: 1, approval: 2, principal: "sa", epoch: 9, expect: &obj}
+	base := ticket{unit: unitRef{kind: kindDetail, key: obj.Key}, seq: 5, session: 1, revision: 2, principal: "sa", epoch: 9, expect: &obj}
 	lookup := func(object m.Object) func(m.ObjectKey) (m.Object, bool) {
 		return func(key m.ObjectKey) (m.Object, bool) { return object, key == object.Key }
 	}
-	now := gateNow{session: 1, approval: 2, principal: "sa", epoch: 9, lastFinished: 4, lookup: lookup(obj)}
+	now := gateNow{session: 1, revision: 2, principal: "sa", epoch: 9, lastFinished: 4, lookup: lookup(obj)}
 	moved := obj
 	moved.Schema = "sales"
 	other := obj
@@ -28,7 +28,7 @@ func TestGateRules(t *testing.T) {
 		{"publish", func(*ticket, *gateNow, *outcome) {}, vPublish},
 		{"cancelled", func(_ *ticket, now *gateNow, _ *outcome) { now.cancelled = true }, vDiscard},
 		{"session", func(_ *ticket, now *gateNow, _ *outcome) { now.session = 2 }, vDiscard},
-		{"approval", func(_ *ticket, now *gateNow, _ *outcome) { now.approval = 3 }, vDiscard},
+		{"revision", func(_ *ticket, now *gateNow, _ *outcome) { now.revision = 3 }, vDiscard},
 		{"principal", func(_ *ticket, now *gateNow, _ *outcome) { now.principal = "x" }, vDiscard},
 		{"epoch", func(_ *ticket, now *gateNow, _ *outcome) { now.epoch = 10 }, vDiscard},
 		{"later-finished-success", func(_ *ticket, now *gateNow, _ *outcome) { now.lastFinished = 6 }, vDiscard},
@@ -84,7 +84,7 @@ func TestCheckStamps(t *testing.T) {
 		{"header-trailer-session", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.SessionID = 8 }), problemInvalid, ""},
 		{"wrong-database", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Header.Evidence.Name = "Archive" }), problemIdentity, api.Changed},
 		{"identity-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Evidence.GUID = &otherGUID }), problemIdentity, api.Changed},
-		{"guid-hidden-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Evidence.GUID = nil }), problemIdentity, api.CannotVerify},
+		{"guid-hidden-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Evidence.GUID = nil }), problemInvalid, ""},
 		{"principal-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Principal = "x" }), problemPrincipal, ""},
 		{"state-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Coverage = m.CoverageUnproven }), problemInvalid, ""},
 		{"no-evidence", m.ReadEvidence{PassesMatched: true}, problemInvalid, ""},

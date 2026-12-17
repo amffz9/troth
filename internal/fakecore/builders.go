@@ -21,17 +21,17 @@ func (f *Fake) addConn(p m.Profile, t api.Transport, since time.Time, msg string
 	return c
 }
 
-// addDB adds an approved, matching, online database unless changed afterwards.
-func (c *fakeConnection) addDB(id, name string, env m.Environment, cov m.Coverage, approvedAt time.Time) *fakeDatabase {
+// addDB adds a known, matching, online database unless changed afterwards. Its
+// environment is the connection's.
+func (c *fakeConnection) addDB(id, name string, cov m.Coverage, knownSince time.Time) *fakeDatabase {
 	evidence := evidenceOf(name, fmt.Sprintf("%08x-1d2e-4f00-9a1b-%012x", len(c.dbs)+0x6f1d0000, len(name)*7919), "2026-12-01T09:14:03.120", "ONLINE", c.serverName())
 	db := &fakeDatabase{
-		id: m.DatabaseID(string(c.profile.ID) + "/" + id), name: name, env: env,
-		identity: api.Matching, group: api.GroupUnchanged, availability: api.AvailOnline, engineState: "ONLINE",
-		coverage: cov, approved: evidence, observed: evidence, strength: "strong: GUID, name and creation date",
-		approvedAt: timeAt(approvedAt), revision: 1, nextObjID: 245575913 + len(c.dbs)*100000,
+		id: m.DatabaseID(string(c.profile.ID) + "/" + id), name: name,
+		identity: api.Matching, availability: api.AvailOnline, engineState: "ONLINE",
+		coverage: cov, known: evidence, observed: evidence, strength: "strong: GUID, name and creation date",
+		knownSince: knownSince, revision: 1, nextObjID: 245575913 + len(c.dbs)*100000,
 		names: api.Unit{State: api.UnitNotLoaded},
 	}
-	db.token = "tok-" + string(db.id) + "-1"
 	c.dbs = append(c.dbs, db)
 	return db
 }

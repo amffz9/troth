@@ -50,7 +50,7 @@ func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchVi
 					mark = api.Mark{Kind: api.MarkStale, At: object.mark.At, Reasons: []string{search.Reason}}
 				}
 				hit := api.SearchHit{Profile: conn.profile.ID, Connection: conn.profile.Label,
-					Database: db.name, Environment: db.env, Object: object.obj, Mark: mark}
+					Database: db.name, Environment: environmentOf(conn, db), Object: object.obj, Mark: mark}
 				if needle != "" {
 					columnHits = append(columnHits, columnsFound(object, hit, needle)...)
 				}
@@ -108,12 +108,10 @@ func columnsFound(object *fakeObject, hit api.SearchHit, needle string) []api.Se
 // wordFor names why a database is left out of search, for the coverage line.
 func wordFor(db *fakeDatabase) string {
 	switch db.identity {
-	case api.NotApproved:
-		return "not approved"
+	case api.Unknown:
+		return "not known yet"
 	case api.Changed:
-		return "identity changed"
-	case api.CannotVerify:
-		return "cannot verify"
+		return "a different database"
 	case api.NotListed:
 		return "not listed"
 	}

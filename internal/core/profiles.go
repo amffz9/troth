@@ -31,8 +31,8 @@ func (c *Core) Connections(ctx context.Context) []api.ConnectionView {
 	return views
 }
 
-// SaveConnection validates and stores a profile. The core owns Principal and
-// PinnedCert: values sent in are ignored and the stored ones kept.
+// SaveConnection validates and stores a profile. The core owns PinnedCert: a
+// value sent in is ignored and the stored one kept.
 func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.ConnectionView, error) {
 	settings, err := normaliseProfile(in.Profile)
 	if err != nil {
@@ -58,7 +58,6 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	profile, existed := c.profiles[settings.ID]
 	routeChanged, otherAddress, otherAccount := false, false, false
 	if existed {
-		settings.Principal = profile.settings.Principal
 		settings.PinnedCert = ""
 		if settings.TLSPolicy == m.TLSPinFirstUse {
 			settings.PinnedCert = profile.settings.PinnedCert
@@ -70,7 +69,6 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 			settings.PinnedCert = "" // it was the other server's
 		}
 	} else {
-		settings.Principal = ""
 		settings.PinnedCert = ""
 	}
 	if err := c.store.PutProfile(settings); err != nil {
@@ -80,6 +78,12 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	if !existed {
 		profile = newProfState(settings, c.clock.Now())
 		c.profiles[settings.ID] = profile
+	}
+	if profile.settings.Environment != settings.Environment {
+		// An automatic read in flight may not be allowed any more.
+		for _, database := range profile.databases {
+			database.invalidateLocked()
+		}
 	}
 	profile.settings = settings
 	// A route change ends the current session, also while a connection is
@@ -142,6 +146,10 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 	if settings.TLSName == "" && net.ParseIP(host) == nil {
 		settings.TLSName = host
 	}
+	if !settings.Environment.Valid() {
+		return settings, fmt.Errorf("unknown environment %q", settings.Environment)
+	}
+	settings.Principal = "" // version 0.1 stored it
 	settings.NamedDatabases = cloneStrings(settings.NamedDatabases)
 	return settings, nil
 }
@@ -208,8 +216,8 @@ func (c *Core) dropStructureLocked(profile *profileState) {
 	}
 }
 
-// DeleteConnection disconnects, removes the profile, its approvals and its
-// stored password. The profile and its approvals go in one write; the
+// DeleteConnection disconnects, removes the profile, its databases and its
+// stored password. The profile and its databases go in one write; the
 // removals are logged after it.
 func (c *Core) DeleteConnection(ctx context.Context, profileID m.ProfileID) error {
 	if err := c.enter(); err != nil {
@@ -249,16 +257,16 @@ func (c *Core) DeleteConnection(ctx context.Context, profileID m.ProfileID) erro
 	return nil
 }
 
-// logRemovals writes one "remove" entry per deleted approval, with the
-// evidence it had approved.
-func (c *Core) logRemovals(profileID m.ProfileID, removed []config.Approval, principal string, now time.Time) {
+// logRemovals writes one "remove" entry per database, with the
+// evidence that was remembered.
+func (c *Core) logRemovals(profileID m.ProfileID, removed []config.KnownDatabase, principal string, now time.Time) {
 	var entries []config.LogEntry
-	for _, approval := range removed {
-		old := config.CloneEvidence(approval.Evidence)
-		entries = append(entries, config.LogEntry{At: now, Profile: profileID, DB: approval.DB, Action: config.ActionRemove, Revision: approval.Revision,
-			Principal: principal, OldEvidence: &old, OldEnvironment: approval.Environment})
+	for _, known := range removed {
+		old := config.CloneEvidence(known.Evidence)
+		entries = append(entries, config.LogEntry{At: now, Profile: profileID, DB: known.DB, Action: config.ActionRemove, Revision: known.Revision,
+			Principal: principal, OldEvidence: &old, OldEnvironment: known.Environment})
 	}
 	if len(entries) > 0 {
-		c.appendLog("A connection's approvals were removed", entries...)
+		c.appendLog("A connection was removed", entries...)
 	}
 }

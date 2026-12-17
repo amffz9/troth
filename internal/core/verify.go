@@ -25,7 +25,7 @@ var verifyTitles = [...]string{
 	"V3 Each name resolved by the server returns the listed key",
 	"V4 Columns of tables and views against INFORMATION_SCHEMA: name, position and type",
 	"V5 Each loaded unit against a fresh read",
-	"V6 The database evidence, principal and certificate against the approval",
+	"V6 The database evidence, principal and certificate against what is remembered",
 }
 
 // Verify compares held units with reads in a new session. It reports
@@ -66,7 +66,7 @@ func (c *Core) Verify(ctx context.Context, profileID m.ProfileID, databaseID m.D
 	sessionTrusted := c.verifyEvidence(ctx, conn, capture, &results[checkV6])
 	if !sessionTrusted {
 		for check := checkV1; check <= checkV5; check++ {
-			results[check].skip("the new session's evidence did not match the approval (V6), so nothing read in it is compared")
+			results[check].skip("the new session's evidence shows another database (V6), so nothing read in it is compared")
 		}
 		c.actOnOtherEvidence(ctx, profile, database, capture, results[checkV6].differs)
 		return results.view(capture.ref.Name, c.clock.Now()), nil
@@ -81,10 +81,10 @@ func (c *Core) Verify(ctx context.Context, profileID m.ProfileID, databaseID m.D
 }
 
 // actOnOtherEvidence makes V6's differences count outside the Verify view too.
-// Something else than what was approved may be answering, so everything held is
+// Something else than what is remembered may be answering, so everything held is
 // stale at once. Then the server list is read again: if the core's own
-// connection finds the same, the database becomes "identity changed" in the
-// usual way, with the new evidence to review.
+// connection finds the same, the database becomes "changed" in the usual
+// way, with the new evidence to accept.
 func (c *Core) actOnOtherEvidence(ctx context.Context, profile *profileState, database *databaseState, capture verifyCapture, differences []string) {
 	if len(differences) == 0 {
 		return
@@ -102,9 +102,9 @@ func (c *Core) actOnOtherEvidence(ctx context.Context, profile *profileState, da
 }
 
 // stillVerifiedLocked reports whether the database is still the one Verify
-// captured: same approval, same principal, and nothing found invalid since.
+// captured: same revision, same principal, and nothing found invalid since.
 func (c *Core) stillVerifiedLocked(profile *profileState, database *databaseState, capture verifyCapture) bool {
-	return profile.databases[database.id] == database && database.approvalRev() == capture.approval &&
+	return profile.databases[database.id] == database && database.knownRevision() == capture.revision &&
 		database.validity == capture.validity && profile.principal() == capture.principal
 }
 
@@ -198,12 +198,12 @@ func (c *Core) runVerifyChecks(ctx context.Context, conn m.Conn, capture verifyC
 // verifyCapture is everything Verify takes from the core before its I/O.
 type verifyCapture struct {
 	seq        uint64
-	approval   int
+	revision   int
 	validity   uint64
 	principal  string
 	profile    m.Profile
 	password   string
-	approved   m.DatabaseEvidence
+	known      m.DatabaseEvidence
 	ref        m.DatabaseRef
 	connCert   string // certificate seen by the core's own connection
 	names      *m.NamesAndEdges
@@ -224,8 +224,8 @@ type checkedUnit struct {
 func (c *Core) captureForVerifyLocked(profile *profileState, database *databaseState) verifyCapture {
 	database.verifySeq++
 	capture := verifyCapture{
-		seq: database.verifySeq, approval: database.approvalRev(), validity: database.validity, principal: profile.principal(),
-		profile: config.CloneProfile(profile.settings), password: profile.password, approved: config.CloneEvidence(database.approval.Evidence),
+		seq: database.verifySeq, revision: database.knownRevision(), validity: database.validity, principal: profile.principal(),
+		profile: config.CloneProfile(profile.settings), password: profile.password, known: config.CloneEvidence(database.known.Evidence),
 		ref: database.ref(profile.settings.ID), details: map[m.ObjectKey]m.ObjectDetail{}, detailUnit: map[m.ObjectKey]checkedUnit{},
 		sources: map[m.ObjectKey]m.SourceText{}, sourceUnit: map[m.ObjectKey]checkedUnit{},
 	}
@@ -322,9 +322,9 @@ func (c *Core) applyVerifyLocked(profile *profileState, database *databaseState,
 }
 
 // acceptFresh applies the normal acceptance rules to a fresh read: the stamps
-// must match the approval and each other, and the two passes must match.
+// must show the remembered database and match each other, and the two passes must match.
 func acceptFresh(readEvidence m.ReadEvidence, capture verifyCapture) string {
-	if problem := checkStamps(readEvidence, &capture.approved, capture.ref, capture.principal); problem != nil {
+	if problem := checkStamps(readEvidence, &capture.known, capture.ref, capture.principal); problem != nil {
 		return problem.reason
 	}
 	if !readEvidence.PassesMatched {

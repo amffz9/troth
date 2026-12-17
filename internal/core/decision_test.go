@@ -20,7 +20,7 @@ func TestDecisionRow1_IdentityChanged(t *testing.T) {
 	if databaseView.Show.Allow || databaseView.Read.Allow || databaseView.Search.Allow {
 		t.Fatalf("row 1 refuses all three: %+v", databaseView)
 	}
-	if !strings.Contains(databaseView.Show.Reason, "history view") || !strings.Contains(databaseView.Read.Reason, "verified or approved") || !strings.Contains(databaseView.Search.Reason, "Excluded") {
+	if !strings.Contains(databaseView.Show.Reason, "history view") || !strings.Contains(databaseView.Read.Reason, "until you accept it") || !strings.Contains(databaseView.Search.Reason, "Excluded") {
 		t.Fatalf("row 1 reasons: %+v", databaseView)
 	}
 	if view := f.heldNames(f.profileID, f.billingID); !view.History {
@@ -28,15 +28,23 @@ func TestDecisionRow1_IdentityChanged(t *testing.T) {
 	}
 }
 
-func TestDecisionRow2_NotApproved(t *testing.T) {
+func TestDecisionRow2_Unknown(t *testing.T) {
 	e := newHarness(t)
 	server := e.server("srv")
-	server.AddDB("Shop", "g", "c")
+	database := server.AddDB("Shop", "g", "") // without a creation date its evidence is incomplete
+	database.AddTable("dbo", "Secret", fake.Col{Name: "a", Type: "int"})
 	profileID := e.profile("p", server)
 	e.connect(profileID)
-	databaseView := e.databaseView(profileID, e.databaseID(profileID, "Shop"))
-	if databaseView.Show.Allow || databaseView.Read.Allow || databaseView.Search.Allow || !strings.Contains(databaseView.Show.Reason, "evidence") || !strings.Contains(databaseView.Search.Reason, "Excluded") {
-		t.Fatalf("row 2: %+v", databaseView)
+	databaseID := e.databaseID(profileID, "Shop")
+	view := e.databaseView(profileID, databaseID)
+	if view.Show.Allow || view.Read.Allow || view.Search.Allow || !strings.Contains(view.Show.Reason, "incomplete evidence") || !strings.Contains(view.Search.Reason, "Excluded") {
+		t.Fatalf("row 2: %+v", view)
+	}
+	if names := e.loadNames(profileID, databaseID); len(names.Objects) != 0 || countCalls(server, "names") != 0 {
+		t.Fatalf("nothing may be read from it: %+v", names.Objects)
+	}
+	if search := e.core.Search(e.ctx, "Secret", 0); len(search.Hits) != 0 || !strings.Contains(search.Coverage, "Shop (not known yet)") {
+		t.Fatalf("search must leave it out and say so: %+v", search)
 	}
 }
 
@@ -65,17 +73,14 @@ func TestDecisionRow3_NotConnected(t *testing.T) {
 }
 
 func TestDecisionRow4_NotReady(t *testing.T) {
-	// A database approved without a GUID (medium strength), so that its
-	// identity stays matching while it is not online.
 	f := newFixture(t, m.EnvDev)
 	legacy := f.catalog.AddDB("Legacy", "", "2026-11-01T00:00:00.000")
 	legacy.AddTable("dbo", "Old", fake.Col{Name: "a", Type: "int"})
-	f.core.RefreshServer(f.ctx, f.profileID)
-	f.approve(f.profileID, m.EnvDev, "Legacy")
+	f.refresh(f.profileID)
 	lID := f.databaseID(f.profileID, "Legacy")
 	f.loadNames(f.profileID, lID)
 	legacy.SetState("RECOVERING")
-	f.core.RefreshServer(f.ctx, f.profileID)
+	f.refresh(f.profileID)
 	databaseView := f.databaseView(f.profileID, lID)
 	if databaseView.Identity != api.Matching || databaseView.Availability != api.AvailNotReady || databaseView.EngineState != "RECOVERING" {
 		t.Fatalf("row 4 state: %+v", databaseView)
@@ -115,7 +120,7 @@ func TestDecisionRow5_CatalogBlocked(t *testing.T) {
 	}
 }
 
-func TestDecisionRow6_ConnectedApprovedOnline(t *testing.T) {
+func TestDecisionRow6_ConnectedAndOnline(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
 	databaseView := f.databaseView(f.profileID, f.billingID)
@@ -124,14 +129,14 @@ func TestDecisionRow6_ConnectedApprovedOnline(t *testing.T) {
 	}
 }
 
-// An approved GUID that is NULL because the database is not online: the
-// identity cannot be verified (row 1 wins), and the engine's word is shown.
-func TestNotOnlineWithApprovedGUIDIsCannotVerifyWithEngineWord(t *testing.T) {
+// The GUID is NULL while a database is not online. Its name and creation date
+// still match, so what is wrong is the engine's state, in the engine's word.
+func TestNotOnlineWithAKnownGUID(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.billing.SetState("RESTORING")
-	f.core.RefreshServer(f.ctx, f.profileID)
+	f.refresh(f.profileID)
 	databaseView := f.databaseView(f.profileID, f.billingID)
-	if databaseView.Identity != api.CannotVerify || databaseView.Availability != api.AvailNotReady || databaseView.EngineState != "RESTORING" || !strings.Contains(databaseView.Read.Reason, "RESTORING") {
+	if databaseView.Identity != api.Matching || databaseView.Availability != api.AvailNotReady || databaseView.EngineState != "RESTORING" || !strings.Contains(databaseView.Read.Reason, "RESTORING") {
 		t.Fatalf("%+v", databaseView)
 	}
 }
@@ -148,29 +153,27 @@ func TestF9_BlockedAndChangedIdentityIdentityWins(t *testing.T) {
 		t.Fatalf("setup: blocked expected, got %s", databaseView.Availability)
 	}
 	f.billing.Recreate("6f1d-new", "2026-12-16T00:00:00.000")
-	if _, err := f.core.RefreshServer(f.ctx, f.profileID); err != nil {
-		t.Fatal(err)
-	}
+	f.refresh(f.profileID)
 	databaseView := f.databaseView(f.profileID, f.billingID)
 	if databaseView.Identity != api.Changed || databaseView.Availability != api.AvailBlocked {
 		t.Fatalf("both facts are kept: %+v", databaseView)
 	}
 	for _, decision := range []api.Decision{databaseView.Show, databaseView.Read, databaseView.Search} {
-		if decision.Allow || !strings.Contains(decision.Reason, "Identity changed") {
+		if decision.Allow || !strings.Contains(decision.Reason, "Different database") {
 			t.Fatalf("identity must win: %+v", decision)
 		}
 	}
 	if !f.connectionView(f.profileID).NeedsReview {
 		t.Fatal("connection must ask for review")
 	}
-	if view := f.heldNames(f.profileID, f.billingID); !view.History || !strings.Contains(view.Database.Show.Reason, "Identity changed") {
+	if view := f.heldNames(f.profileID, f.billingID); !view.History || !strings.Contains(view.Database.Show.Reason, "Different database") {
 		t.Fatal("names: history only, identity reason")
 	}
-	if objectView := f.heldObject(f.profileID, key); !objectView.History || objectView.Unit.Mark.Kind != api.MarkStale || !strings.Contains(strings.Join(objectView.Unit.Mark.Reasons, " "), "Identity changed") {
+	if objectView := f.heldObject(f.profileID, key); !objectView.History || objectView.Unit.Mark.Kind != api.MarkStale || !strings.Contains(strings.Join(objectView.Unit.Mark.Reasons, " "), "Different database") {
 		t.Fatalf("object: history only with the identity reason: %+v", objectView.Unit)
 	}
 	search := f.core.Search(f.ctx, "Orders", 0)
-	if len(search.Hits) != 0 || !strings.Contains(search.Coverage, "Billing (identity changed)") {
+	if len(search.Hits) != 0 || !strings.Contains(search.Coverage, "Billing (a different database)") {
 		t.Fatalf("search: excluded and said so: %+v", search)
 	}
 	if view, _ := f.core.Source(f.ctx, f.profileID, key); view.Unit.Mark.Kind != api.MarkStale && view.Definition.State == m.DefPresent {

@@ -2,7 +2,6 @@ package endtoend
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,7 +100,7 @@ func (troth *tool) addConnection(label string, port int, user, password string) 
 	view, err := troth.core.SaveConnection(testContext(troth.t), api.ProfileInput{
 		Profile: model.Profile{
 			Label: label, Colour: "teal", Glyph: label, Engine: "sqlserver",
-			Host: "127.0.0.1", Port: port, TLSPolicy: model.TLSPinFirstUse, User: user,
+			Host: "127.0.0.1", Port: port, Environment: model.EnvDev, TLSPolicy: model.TLSPinFirstUse, User: user,
 		},
 		Password: password, SavePassword: true,
 	})
@@ -111,7 +110,8 @@ func (troth *tool) addConnection(label string, port int, user, password string) 
 	return view.Profile.ID
 }
 
-// connect fails the test unless the server answered.
+// connect fails the test unless the server answered, and returns when every
+// database was checked and its names were read.
 func (troth *tool) connect(profile model.ProfileID) api.ConnectionView {
 	troth.t.Helper()
 	view, err := troth.core.Connect(testContext(troth.t), profile, "")
@@ -121,7 +121,36 @@ func (troth *tool) connect(profile model.ProfileID) api.ConnectionView {
 	if view.Transport != api.Connected {
 		troth.t.Fatalf("connect: transport %s (%s)", view.Transport, view.Message)
 	}
-	return view
+	return troth.waitOpened(profile)
+}
+
+// waitOpened waits until no database is being checked or read for the first time.
+func (troth *tool) waitOpened(profile model.ProfileID) api.ConnectionView {
+	troth.t.Helper()
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		connection := troth.connection(profile)
+		waiting := false
+		for _, database := range connection.Databases {
+			waiting = waiting || database.Opening
+		}
+		if !waiting {
+			return connection
+		}
+		if time.Now().After(deadline) {
+			troth.t.Fatalf("the databases are still being opened: %+v", connection.Databases)
+		}
+	}
+}
+
+func (troth *tool) connection(profile model.ProfileID) api.ConnectionView {
+	troth.t.Helper()
+	for _, connection := range troth.core.Connections(testContext(troth.t)) {
+		if connection.Profile.ID == profile {
+			return connection
+		}
+	}
+	troth.t.Fatalf("no connection %s", profile)
+	return api.ConnectionView{}
 }
 
 // reconnect connects to a server that was restarted or replaced. SQL Server
@@ -145,69 +174,36 @@ func (troth *tool) reconnect(profile model.ProfileID) api.ConnectionView {
 
 func (troth *tool) refresh(profile model.ProfileID) api.ConnectionView {
 	troth.t.Helper()
-	view, err := troth.core.RefreshServer(testContext(troth.t), profile)
-	if err != nil {
+	if _, err := troth.core.RefreshServer(testContext(troth.t), profile); err != nil {
 		troth.t.Fatalf("refresh server: %v", err)
 	}
-	return view
+	return troth.waitOpened(profile)
 }
 
-// approvalRows returns the approval panel's rows, keyed "group/database".
-func (troth *tool) approvalRows(profile model.ProfileID) map[string]api.ApprovalRow {
+// accept accepts the databases that now answer under these names, in one action.
+func (troth *tool) accept(profile model.ProfileID, names ...string) {
 	troth.t.Helper()
-	view, err := troth.core.Approval(testContext(troth.t), profile)
-	if err != nil {
-		troth.t.Fatalf("approval: %v", err)
-	}
-	rows := map[string]api.ApprovalRow{}
-	for _, row := range view.Rows {
-		evidence := row.Observed
-		if evidence == nil {
-			evidence = row.Approved
-		}
-		rows[fmt.Sprintf("%s/%s", row.Group, evidence.Name)] = row
-	}
-	return rows
-}
-
-// approve approves the named databases as dev, in one action.
-func (troth *tool) approve(profile model.ProfileID, names ...string) {
-	troth.t.Helper()
-	ctx := testContext(troth.t)
-	view, err := troth.core.Approval(ctx, profile)
-	if err != nil {
-		troth.t.Fatalf("approval: %v", err)
-	}
-	var items []api.ApproveItem
+	var items []api.AcceptItem
 	for _, name := range names {
-		offered := false
-		for _, row := range view.Rows {
-			if row.Observed != nil && row.Observed.Name == name && row.CanApprove {
-				items = append(items, api.ApproveItem{ID: row.ID, EvidenceToken: row.EvidenceToken, Environment: model.EnvDev})
-				offered = true
-			}
+		database := troth.database(profile, name)
+		if database.Difference == nil {
+			troth.t.Fatalf("%s cannot be accepted: identity %s", name, database.Identity)
 		}
-		if !offered {
-			troth.t.Fatalf("%s is not offered for approval: %+v", name, view.Rows)
-		}
+		items = append(items, api.AcceptItem{ID: database.ID, Token: database.Difference.Token})
 	}
-	if _, err := troth.core.Approve(ctx, profile, items); err != nil {
-		troth.t.Fatalf("approve: %v", err)
+	if _, err := troth.core.AcceptDatabases(testContext(troth.t), profile, items); err != nil {
+		troth.t.Fatalf("accept: %v", err)
 	}
+	troth.waitOpened(profile)
 }
 
 // database returns the one database shown with this name.
 func (troth *tool) database(profile model.ProfileID, name string) api.DatabaseView {
 	troth.t.Helper()
 	var found []api.DatabaseView
-	for _, connection := range troth.core.Connections(testContext(troth.t)) {
-		if connection.Profile.ID != profile {
-			continue
-		}
-		for _, database := range connection.Databases {
-			if database.Name == name {
-				found = append(found, database)
-			}
+	for _, database := range troth.connection(profile).Databases {
+		if database.Name == name {
+			found = append(found, database)
 		}
 	}
 	if len(found) != 1 {
@@ -298,12 +294,4 @@ func columns(view api.ObjectView) string {
 		list = append(list, column.Name+" "+column.Type)
 	}
 	return strings.Join(list, ", ")
-}
-
-func keysOf(rows map[string]api.ApprovalRow) []string {
-	var keys []string
-	for key := range rows {
-		keys = append(keys, key)
-	}
-	return keys
 }

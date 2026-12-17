@@ -56,9 +56,11 @@ describe(
     it("row 1, identity changed: tree word, refusal reason as given, history label", async () => {
       const ledgerNames = (await page.core("names", { profile: "p-billing", database: "p-billing/ledger" }))
         .value;
-      assert.ok((await rowText(page, "Ledger")).includes("⚠IDENTITY CHANGED"));
+      assert.ok((await rowText(page, "Ledger")).includes("⚠DIFFERENT DATABASE"));
       await page.rowKey("Ledger", "Enter", { exact: true });
-      await page.waitFor(`document.getElementById('tree').textContent.includes('HISTORY: earlier data')`);
+      await page.waitFor(
+        `document.getElementById('tree').textContent.includes('HISTORY: read from the database')`,
+      );
       assert.ok(
         (await page.text("#tree")).includes(ledgerNames.database.show.reason),
         "show reason not shown as given",
@@ -72,35 +74,31 @@ describe(
       assert.match(await header(page), /⚠STALE/);
     });
 
-    it("row 1, cannot verify: tree word", async () => {
-      assert.ok((await rowText(page, "Reports")).includes("⚠CANNOT VERIFY"));
-    });
-
     it("row 1 and row 2 in search: excluded, and the coverage line says so even with no results", async () => {
       await openSearch(page, "Entries");
       const paletteText = await page.text(".palette");
       assert.ok(paletteText.includes("No results."), "expected no results");
       const coverage = await page.text(".palette .coverage");
-      assert.match(coverage, /Ledger on billing-dev \(identity changed\)/);
-      assert.match(coverage, /Shop on billing-dev \(not approved\)/);
+      assert.match(coverage, /Ledger on billing-dev \(a different database\)/);
+      assert.match(coverage, /Shop on billing-dev \(not known yet\)/);
       await closePalette(page);
     });
 
-    it("row 2, not approved: evidence only, with the core's reason and no structure", async () => {
+    it("row 2, unknown: the core's reason and no structure", async () => {
       const shopNames = (await page.core("names", { profile: "p-billing", database: "p-billing/shop" }))
         .value;
-      assert.ok((await rowText(page, "Shop")).includes("◇NOT APPROVED"));
+      assert.ok((await rowText(page, "Shop")).includes("?NOT KNOWN YET"));
       await page.rowKey("Shop", "Enter", { exact: true });
       await page.waitFor(
         `document.getElementById('tree').textContent.includes(${JSON.stringify(shopNames.database.show.reason)})`,
       );
-      assert.equal(shopNames.objects, null, "core must not send names for an unapproved database");
+      assert.equal(shopNames.objects, null, "core must not send names for an unknown database");
       const rowsAfterShop = await page.eval(
         `(() => { const rows = [...document.querySelectorAll('.trow')]; const i = rows.findIndex(r => r.querySelector('.name')?.textContent === 'Shop'); return rows[i + 1]?.className + '|' + rows[i + 2]?.className; })()`,
       );
       assert.ok(
         !rowsAfterShop.includes("k-schema") && !rowsAfterShop.includes("k-obj"),
-        "structure shown for an unapproved database: " + rowsAfterShop,
+        "structure shown for an unknown database: " + rowsAfterShop,
       );
     });
 
@@ -138,7 +136,7 @@ describe(
       );
     });
 
-    it("row 6, connected, approved, online: read time and the core's counts; context bar shows label, database, environment", async () => {
+    it("row 6, connected and online: read time and the core's counts; context bar shows label, database, environment", async () => {
       const billingNames = (await page.core("names", { profile: "p-billing", database: "p-billing/billing" }))
         .value;
       const row = await rowText(page, "Billing");
@@ -379,7 +377,7 @@ describe(
   },
 );
 
-describe("U2: keyboard only: connect, approve, find a table, open it, follow a foreign key", { skip }, () => {
+describe("U2: keyboard only: connect, find a table, open it, follow a foreign key", { skip }, () => {
   let started, page;
   before(async () => {
     started = await session();
@@ -421,47 +419,23 @@ describe("U2: keyboard only: connect, approve, find a table, open it, follow a f
     await focusIsVisible("on the password field");
     await page.type("secret");
     await page.press("Enter");
-    await page.waitFor(`document.querySelectorAll('.approval tr.arow').length === 2`, 6000, "approval panel");
-
-    // Approve: select the new databases, give them an environment, approve.
-    await tabTo("selall-new");
-    await page.press("Enter");
+    // Expect: nothing to settle; the new databases and their names are there.
     await page.waitFor(
-      `[...document.querySelectorAll('.approval input[type=checkbox]')].filter(c => c.checked).length === 2`,
-    );
-
-    await tabTo("bulk-env");
-    await page.press("ArrowDown");
-    await page.press("ArrowDown");
-    assert.equal(await page.eval(`document.getElementById('bulk-env').value`), "staging");
-    await tabTo("bulk-apply");
-    await page.press("Enter");
-    await tabTo("approve-selected", true);
-    await page.press("Enter");
-    await page.waitFor(
-      `document.querySelector('.approval')?.textContent.includes('UNCHANGED (2)')`,
+      `/●\\s*CONNECTED/.test([...document.querySelectorAll('.trow')].find(r => r.textContent.includes('staging-copy')).textContent)`,
       6000,
-      "approved",
+      "connected",
     );
-    // Expect: the core now holds both as matching, with the environment chosen.
-    const connections = (await page.core("connections")).value;
-    const staging = connections.find((c) => c.profile.id === "p-staging");
+    const staging = (await page.core("connections")).value.find((c) => c.profile.id === "p-staging");
     assert.deepEqual(
-      staging.databases.map((d) => [d.identity, d.environment]),
+      staging.databases.map((d) => [d.name, d.identity, d.names.state]),
       [
-        ["matching", "staging"],
-        ["matching", "staging"],
+        ["Crm", "matching", "read"],
+        ["Ops", "matching", "read"],
       ],
     );
+    assert.equal(await page.eval(`document.querySelectorAll('.changed-databases').length`), 0);
 
-    // Find and open: load names, search, open the hit.
-    await command(page, "Load names: Crm on staging-copy");
-    await page.waitFor(
-      `document.getElementById('tree').textContent.includes('Contacts')`,
-      6000,
-      "names loaded",
-    );
-
+    // Find and open: search, open the hit.
     await openSearch(page, "Contacts");
     const hit = await page.text(".palette .hits li.sel");
     assert.ok(hit.includes("staging-copy") && hit.includes("Crm"), hit);
@@ -706,18 +680,6 @@ describe("Layout: places are named in full and nothing that tells two things apa
     const text = await panel(page);
     for (const want of ["UQ_Orders_Number", "a table this login cannot see", "WHERE ([ClosedAt] IS NULL)"])
       assert.ok(text.includes(want), want);
-  });
-
-  it("an approval row that cannot be approved shows the core's reason", async () => {
-    const view = (await page.core("approval", { profile: "p-billing" })).value;
-    const reports = view.rows.find((r) => r.group === "cannot-verify");
-    assert.ok(!reports.canApprove && reports.reason);
-    await command(page, "Review databases on billing-dev");
-    await page.waitFor(
-      `document.querySelector('.approval')?.textContent.includes(${JSON.stringify(reports.reason)})`,
-      5000,
-      "reason shown",
-    );
   });
 });
 

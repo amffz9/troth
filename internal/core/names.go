@@ -83,19 +83,24 @@ func (c *Core) displayedKeys(database *databaseState) []m.ObjectKey {
 
 // origin says who asked for a read. Automatic reads run only on dev and
 // staging, and recheck that under the lock just before their I/O (section 5.4,
-// review 17).
+// review 17). The first load after connecting is allowed everywhere.
 type origin int
 
 const (
 	byUser origin = iota + 1
 	automatic
+	afterConnecting
 )
 
 // readAllowedLocked says whether a read may go ahead now. A user's read may
 // first retry readiness (rows 4 and 5); an automatic one never does.
 func (c *Core) readAllowedLocked(ctx context.Context, profile *profileState, database *databaseState, from origin) bool {
-	if from == automatic {
+	switch from {
+	case automatic:
 		return automaticReadAllowedLocked(profile, database)
+	case afterConnecting:
+		row, _ := classify(profile, database)
+		return row == rowOK
 	}
 	return c.readyForReadLocked(ctx, profile, database)
 }
@@ -105,7 +110,7 @@ func (c *Core) readAllowedLocked(ctx context.Context, profile *profileState, dat
 // a readiness retry.
 func automaticReadAllowedLocked(profile *profileState, database *databaseState) bool {
 	row, _ := classify(profile, database)
-	return database.env().AutoRefreshAllowed() && row == rowOK
+	return profile.environmentOf(database).AutoRefreshAllowed() && row == rowOK
 }
 
 // readyForReadLocked applies the decision for reading. Rows 4 and 5 allow a
@@ -135,32 +140,24 @@ func (c *Core) FocusGained(ctx context.Context) {
 		return
 	}
 	now := c.clock.Now()
-	type job struct {
-		profile  m.ProfileID
-		database m.DatabaseID
-	}
-	var jobs []job
-	for _, profile := range c.profiles {
-		for _, database := range profile.databases {
+	before, after := c.beforeAutoRead, c.afterAutoRead
+	for profileID, profile := range c.profiles {
+		var due []m.DatabaseID
+		for databaseID, database := range profile.databases {
 			if c.dueForAutoRefreshLocked(profile, database, now) {
-				jobs = append(jobs, job{profile.settings.ID, database.id})
+				due = append(due, databaseID)
 			}
 		}
-	}
-	before, after := c.beforeAutoRead, c.afterAutoRead
-	for _, queued := range jobs {
-		c.wg.Add(1)
-		go func(queued job) {
-			defer c.wg.Done()
+		c.inBackgroundLocked(profile.atOnce(), due, func(databaseID m.DatabaseID) {
 			if before != nil {
 				before()
 			}
 			// loadNames rechecks the environment under the lock before any I/O.
-			c.loadNames(c.root, queued.profile, queued.database, automatic, false, true)
+			c.loadNames(c.root, profileID, databaseID, automatic, false, true)
 			if after != nil {
 				after()
 			}
-		}(queued)
+		})
 	}
 	c.mu.Unlock()
 }

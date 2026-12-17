@@ -18,7 +18,7 @@ const shortKind: Record<string, string> = {
   trigger: "TRG",
   "db-trigger": "DB TRG",
   constraint: "CONS",
-  approval: "DATABASES",
+  changed: "CHANGED",
   connection: "CONNECTION",
   verify: "VERIFY",
 };
@@ -133,7 +133,7 @@ function tabPlace(tab: Tab): TabPlace {
       };
     case "verify":
       return { profile: connection?.profile, database: findDatabase(tab.db) };
-    case "approval":
+    case "changed":
       return { profile: connection?.profile };
     case "connection":
       return tab.profile ? { profile: connection?.profile } : { subject: "New connection" };

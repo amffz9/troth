@@ -10,13 +10,6 @@ import (
 // Review 8: Changing a returned view changes nothing in the core.
 func TestReturnedViewsShareNothing(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
-	row := approvalRow(t, f.harness, f.profileID, "Billing")
-	*row.Approved.GUID = "tampered"
-	*row.Observed.GUID = "tampered"
-	if again := approvalRow(t, f.harness, f.profileID, "Billing"); *again.Approved.GUID == "tampered" || *again.Observed.GUID == "tampered" {
-		t.Fatal("an approval row shares the core's evidence")
-	}
-
 	profile := f.connectionView(f.profileID).Profile
 	profile.NamedDatabases = []string{"Extra"}
 	saved, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: profile})
@@ -36,6 +29,18 @@ func TestReturnedViewsShareNothing(t *testing.T) {
 	again := f.heldObject(f.profileID, orders)
 	if again.Detail.Columns[0].Name == "tampered" || again.ForeignKeys[0].From.Columns[0] == "tampered" {
 		t.Fatal("an object view shares the core's structure")
+	}
+}
+
+// What is offered to be accepted is a copy.
+func TestReturnedDifferenceIsACopy(t *testing.T) {
+	f := newFixture(t, m.EnvDev)
+	f.replaceBilling()
+	f.refresh(f.profileID)
+	shown := f.databaseView(f.profileID, f.billingID).Difference
+	*shown.Before.GUID, *shown.Now.GUID = "tampered", "tampered"
+	if again := f.databaseView(f.profileID, f.billingID).Difference; *again.Before.GUID == "tampered" || *again.Now.GUID == "tampered" {
+		t.Fatal("a database view shares the core's evidence")
 	}
 }
 

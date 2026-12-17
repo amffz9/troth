@@ -38,7 +38,7 @@ export async function acceptCertificate(tab: ConnectionTab) {
     profile: tab.profile,
     presented: shown.presented,
   });
-  // Accepting writes the approval log; a failed write shows only as a warning.
+  // Accepting writes the log; a failed write shows only as a warning.
   await Promise.all([refetchConnections(), refetchWarnings()]);
   tab.busy = false;
   tab.error = reply.error;

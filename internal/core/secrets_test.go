@@ -27,7 +27,6 @@ func TestPasswordNotStoredInConfig(t *testing.T) {
 	if _, found, _ := e.creds.Get(view.Profile.ID); found {
 		t.Fatal("not saved means not in the credential store")
 	}
-	e.approve(view.Profile.ID, m.EnvDev)
 	assertNoSecretInDir(t, e.configDir, "Planted-Secret-77")
 	// Wrong password: login refused, with no invented cause.
 	secondServer := fake.NewServer(e.clock, "s2", "sa", "right")

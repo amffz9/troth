@@ -69,12 +69,8 @@ func (r *recorder) AcceptCertificate(_ context.Context, id m.ProfileID, presente
 	return labelled("AcceptCertificate"), r.note("AcceptCertificate", id, presented)
 }
 
-func (r *recorder) Approval(_ context.Context, id m.ProfileID) (api.ApprovalView, error) {
-	return api.ApprovalView{Principal: "Approval"}, r.note("Approval", id)
-}
-
-func (r *recorder) Approve(_ context.Context, id m.ProfileID, items []api.ApproveItem) (api.ApprovalView, error) {
-	return api.ApprovalView{Principal: "Approve"}, r.note("Approve", id, items)
+func (r *recorder) AcceptDatabases(_ context.Context, id m.ProfileID, items []api.AcceptItem) (api.ConnectionView, error) {
+	return labelled("AcceptDatabases"), r.note("AcceptDatabases", id, items)
 }
 
 func (r *recorder) SetEnvironment(_ context.Context, id m.ProfileID, db m.DatabaseID, env m.Environment) error {

@@ -7,11 +7,11 @@ import { hhmm, vis } from "./text";
 import type { ConnectionView, DatabaseView } from "./types";
 import { Btn, Chip, Env, Id, OutdatedBanner, StateWord, T, TLSBadge, UnitWord } from "./ui";
 import { VList } from "./vlist";
-import { availabilityWord, classWord, connectionWord, counted, identityWord } from "./words";
+import { availabilityWord, classWord, connectionWord, counted, identityWord, openingWord } from "./words";
 import { connect, editConnection, newConnection } from "./connectionActions";
 import { reviewCertificate } from "./certificateActions";
 import { expandDb, loadNames, toggle } from "./nameActions";
-import { openApproval } from "./approvalActions";
+import { openChangedDatabases } from "./databaseActions";
 import { openFound } from "./lookupActions";
 import { dbNote, flatten, nameColumnWidths, rowReasons, schemaTitle, type Row } from "./treerows";
 
@@ -232,6 +232,7 @@ function RowView(props: { row: Row; selected: boolean; appState: State }) {
       const retry =
         rowDatabase.read.allow &&
         rowDatabase.show.allow &&
+        !rowDatabase.opening &&
         (rowDatabase.availability !== "online" ||
           rowDatabase.names.state === "stale" ||
           rowDatabase.names.state === "failed");
@@ -254,14 +255,12 @@ function RowView(props: { row: Row; selected: boolean; appState: State }) {
             <T text={dbNote(rowDatabase)} tip />
           </span>
           <span class="acts">
-            {(rowDatabase.identity === "not-approved" ||
-              rowDatabase.identity === "changed" ||
-              rowDatabase.identity === "cannot-verify") && (
+            {rowDatabase.identity === "changed" && (
               <Btn
                 tab={-1}
                 cls="small warn"
                 about={place}
-                onClick={() => void openApproval(row.c.profile.id)}
+                onClick={() => openChangedDatabases(row.c.profile.id)}
               >
                 Review
               </Btn>
@@ -374,7 +373,12 @@ function ConnectionActions(props: { connection: ConnectionView }) {
   return (
     <>
       {connection.needsReview && (
-        <Btn tab={-1} cls="small warn" about={`databases on ${label}`} onClick={() => void openApproval(id)}>
+        <Btn
+          tab={-1}
+          cls="small warn"
+          about={`changed databases on ${label}`}
+          onClick={() => openChangedDatabases(id)}
+        >
           Review
         </Btn>
       )}
@@ -416,6 +420,8 @@ export function activateRow(row: Row) {
 
 function dbState(database: DatabaseView, view: string) {
   if (database.identity !== "matching") return <StateWord word={identityWord[database.identity]} />;
+  if (database.opening && (database.availability === "unknown" || database.names.state === "not-loaded"))
+    return <StateWord word={openingWord} />;
   if (database.availability !== "online") {
     return (
       <>

@@ -12,7 +12,7 @@ import (
 // narrower view of the catalog. Whatever brings it, nothing held may go on
 // looking current. These were found by reviewing how the parts join.
 
-// replaceBilling puts another, empty database behind the approved name and
+// replaceBilling puts another, empty database behind the name and
 // leaves the core to find out.
 func (f *fixture) replaceBilling() {
 	f.billing.Recreate("6f1d0000-0000-0000-0000-0000000000ff", "2026-12-15T08:00:00.000")
@@ -83,9 +83,7 @@ func TestNarrowerVisibilityMakesEarlierReadsStale(t *testing.T) {
 	f.catalog.SetSysadmin(false)
 	f.billing.SetCoverage(m.CoverageUnproven)
 
-	if _, err := f.core.RefreshServer(f.ctx, f.profileID); err != nil {
-		t.Fatal(err)
-	}
+	f.refresh(f.profileID)
 
 	requireNothingLooksCurrent(t, f, customers)
 	if reasons := reasonsText(f.heldObject(f.profileID, customers).Unit.Mark); !strings.Contains(reasons, "see less") {
@@ -115,16 +113,14 @@ func TestHeldSourceFollowsItsDatabase(t *testing.T) {
 	}
 
 	f.replaceBilling()
-	if _, err := f.core.RefreshServer(f.ctx, f.profileID); err != nil {
-		t.Fatal(err)
-	}
+	f.refresh(f.profileID)
 	if held := f.heldObject(f.profileID, key).Source; held == nil || held.Unit.Mark.Kind != api.MarkStale {
 		t.Fatalf("the source of the replaced database must be stale: %+v", held)
 	}
 
-	f.approve(f.profileID, m.EnvDev, "Billing")
+	f.accept(f.profileID, "Billing")
 	if held := f.heldObject(f.profileID, key).Source; held != nil {
-		t.Fatalf("the replaced database's source is shown under the new approval: %+v", held)
+		t.Fatalf("the replaced database's source is shown under the new one: %+v", held)
 	}
 }
 

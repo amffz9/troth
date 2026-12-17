@@ -50,12 +50,8 @@ func noteFinishedLocked(inFlight *flight) {
 // unverifiable database. Reads in flight are invalidated and everything held
 // is stale until the evidence is reviewed (rule R1).
 func (c *Core) identityFailedLocked(profile *profileState, database *databaseState, unit *unitState, identity api.IdentityState, reason string) {
-	group := api.GroupChanged
-	if identity == api.CannotVerify {
-		group = api.GroupCannotVerify
-	}
-	database.comparison = evidenceComparison{identity: identity, group: group, diffs: []string{reason}, canApprove: false,
-		reason: reason + "; refresh the server list to review the evidence"}
+	database.comparison = evidenceComparison{identity: identity, diffs: []string{reason},
+		reason: reason + "; refresh the server to see which database it is"}
 	database.invalidateLocked()
 	c.staleDBLocked(profile, database, "Identity check failed during a read: "+reason)
 	c.failUnitLocked(unit, reason, false)

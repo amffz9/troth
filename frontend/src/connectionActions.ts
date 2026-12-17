@@ -12,7 +12,7 @@ import {
   notify,
   state,
 } from "./store";
-import { openApproval } from "./approvalActions";
+import { openChangedDatabases } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
 import { freeSwatch } from "./connectionSwatch";
 import { forgetConnection, refetchConnections, refetchWarnings } from "./heldViews";
@@ -31,7 +31,7 @@ export async function connect(profileId: string, password = ""): Promise<Reply<C
   if (reply.value) state.expanded.add(connNode(profileId));
   changed();
   if (conn(profileId)?.certificateChange) reviewCertificate(profileId);
-  else if (reply.value?.needsReview) await openApproval(profileId);
+  else if (reply.value?.needsReview) openChangedDatabases(profileId);
   return reply;
 }
 

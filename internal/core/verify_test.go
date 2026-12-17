@@ -60,11 +60,11 @@ func TestC11_VerifyAgreesAndCatchesPlantedError(t *testing.T) {
 	if verifyView.Checks[2].Outcome != outDiffers || verifyView.Checks[4].Outcome != outDiffers {
 		t.Fatalf("V3 and V5 must find the rename: %+v", verifyView.Checks)
 	}
-	// V6: evidence against approval.
-	f.billing.SetGUIDVisible(false)
+	// V6: evidence against what is remembered.
+	f.billing.Recreate("another", "2026-12-16T09:00:00.000")
 	verifyView, _ = f.core.Verify(f.ctx, f.profileID, f.billingID)
 	if verifyView.Checks[5].Outcome != outDiffers {
-		t.Fatalf("V6 must report hidden evidence: %+v", verifyView.Checks[5])
+		t.Fatalf("V6 must report another database: %+v", verifyView.Checks[5])
 	}
 }
 

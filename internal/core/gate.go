@@ -44,7 +44,7 @@ type ticket struct {
 	unit          unitRef
 	seq           uint64 // per unit, increasing
 	session       uint64 // connection session number
-	approval      int    // approval revision of the database
+	revision      int    // of what is remembered of the database
 	principal     string // principal of the connection when requested
 	namesRevision uint64 // name-list revision when requested
 	validity      uint64 // the database's validity generation when requested
@@ -57,7 +57,7 @@ type ticket struct {
 // gateNow is the current state, read under the core lock when a read ends.
 type gateNow struct {
 	session      uint64
-	approval     int
+	revision     int
 	principal    string
 	validity     uint64
 	epoch        uint64
@@ -70,7 +70,7 @@ type gateNow struct {
 type problemKind int
 
 const (
-	problemIdentity  problemKind = iota + 1 // evidence disagrees with the approval
+	problemIdentity  problemKind = iota + 1 // the evidence shows another database
 	problemPrincipal                        // the principal changed or differs
 	problemInvalid                          // header and trailer disagree in another way
 )
@@ -117,8 +117,8 @@ func (gate) judge(captured ticket, now gateNow, result outcome) (verdict, string
 		return vDiscard, "the request was cancelled"
 	case captured.session != now.session:
 		return vDiscard, "the connection was replaced during the read"
-	case captured.approval != now.approval:
-		return vDiscard, "the approval changed during the read"
+	case captured.revision != now.revision:
+		return vDiscard, "what is remembered of the database, or its environment, changed during the read"
 	case captured.principal != now.principal:
 		return vDiscard, "the login's principal changed during the read"
 	case captured.validity != now.validity:
@@ -133,7 +133,7 @@ func (gate) judge(captured ticket, now gateNow, result outcome) (verdict, string
 	if result.err != nil {
 		return vFail, result.err.Error()
 	}
-	// R1: the evidence must be the approved database, the same session throughout.
+	// R1: the evidence must be the remembered database, the same session throughout.
 	if problem := result.evidence; problem != nil {
 		switch problem.kind {
 		case problemIdentity:

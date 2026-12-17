@@ -10,10 +10,11 @@ func CloneProfile(profile m.Profile) m.Profile {
 	return profile
 }
 
-// CloneApproval copies an approval, including its evidence pointer.
-func CloneApproval(approval Approval) Approval {
-	approval.Evidence = CloneEvidence(approval.Evidence)
-	return approval
+// CloneDatabase copies what is remembered of a database, including its
+// evidence pointer.
+func CloneDatabase(known KnownDatabase) KnownDatabase {
+	known.Evidence = CloneEvidence(known.Evidence)
+	return known
 }
 
 // CloneEvidence copies evidence, including the GUID pointer.

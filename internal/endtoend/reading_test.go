@@ -24,7 +24,6 @@ func TestChangedTablesAfterRefresh(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Moves", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "E2E_Moves")
 	before := troth.readNames(profile, "E2E_Moves")
 	moved := objectIn(t, before, "dbo.Moved").Object.Key
 	renamed := objectIn(t, before, "dbo.Renamed").Object.Key
@@ -98,7 +97,6 @@ func TestC11Verify(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Verify", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "E2E_Verify")
 	troth.readObject(profile, troth.readNames(profile, "E2E_Verify"), "dbo.Orders")
 	database := troth.database(profile, "E2E_Verify").ID
 
@@ -148,7 +146,6 @@ func TestC20RevokedAccess(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Reader", server.Port, "e2e_reader", password)
 	troth.connect(profile)
-	troth.approve(profile, "E2E_Revoke")
 	before := troth.readObject(profile, troth.readNames(profile, "E2E_Revoke"), "dbo.Parent")
 	if len(before.ReferencedBy) != 2 || !strings.Contains(before.ReferencedByWording, "visible to this login") {
 		t.Errorf("before: %d references, worded %q", len(before.ReferencedBy), before.ReferencedByWording)
@@ -180,7 +177,6 @@ func TestF3RestoringDatabase(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("F3", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "F3_Stuck", "F3_Fine")
 
 	run(t, server, "master",
 		"ALTER DATABASE F3_Stuck SET RECOVERY FULL",
@@ -194,8 +190,8 @@ func TestF3RestoringDatabase(t *testing.T) {
 		t.Errorf("stuck: %s %q, read %+v", stuck.Availability, stuck.EngineState, stuck.Read)
 	}
 	names, err := troth.core.LoadNames(testContext(t), profile, stuck.ID) // a retry is allowed, and fails visibly
-	if err != nil || names.Database.Names.State == api.UnitRead || len(names.Objects) > 0 {
-		t.Errorf("stuck names: %v, state %s, %d objects", err, names.Database.Names.State, len(names.Objects))
+	if err != nil || names.Database.Names.Mark.Kind != api.MarkStale {
+		t.Errorf("stuck names: %v, state %s, mark %s; want the earlier ones, stale", err, names.Database.Names.State, names.Database.Names.Mark.Kind)
 	}
 	troth.readNames(profile, "F3_Fine")
 }
@@ -208,7 +204,6 @@ func TestF1StartingServer(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("F1", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "Shop")
 	if err := server.Stop(testContext(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +217,7 @@ func TestF1StartingServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		troth.waitOpened(profile)
 		database := troth.database(profile, "Shop")
 		if view.Transport == api.Connected && database.Availability == api.AvailOnline {
 			break
@@ -266,7 +262,6 @@ func TestM2OtherConnectionUnaffected(t *testing.T) {
 	badProfile := troth.addConnection("Bad", bad.Port, "sa", bad.Password)
 	for _, profile := range []model.ProfileID{goodProfile, badProfile} {
 		troth.connect(profile)
-		troth.approve(profile, "M2")
 		troth.readNames(profile, "M2")
 	}
 	badDatabase := troth.database(badProfile, "M2").ID
@@ -286,8 +281,8 @@ func TestM2OtherConnectionUnaffected(t *testing.T) {
 		t.Errorf("the healthy connection took %v", took)
 	}
 
-	if view := <-badResult; view.Database.Names.State == api.UnitRead {
-		t.Error("the paused server's names are shown as read")
+	if view := <-badResult; view.Database.Names.Mark.Kind == api.MarkRead {
+		t.Error("the paused server's names are shown as current")
 	}
 }
 
@@ -306,7 +301,6 @@ func TestM4ReadsTogether(t *testing.T) {
 	var readers sync.WaitGroup
 	for profile, expected := range want {
 		troth.connect(profile)
-		troth.approve(profile, "Same")
 		names := troth.readNames(profile, "Same")
 		key := objectIn(t, names, "dbo.Orders").Object.Key
 		for range 4 {
@@ -339,7 +333,6 @@ func TestX3SecretsStayOutOfFiles(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("X3", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "E2E_Secret")
 	key := objectIn(t, troth.readNames(profile, "E2E_Secret"), "dbo.Hidden").Object.Key
 	source, err := troth.core.Source(testContext(t), profile, key)
 	if err != nil || !strings.Contains(source.Definition.Text, inDefinition) {
@@ -383,7 +376,6 @@ func TestDatabaseWithItsOwnTrigger(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Trigger", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "E2E_Trigger")
 
 	names := troth.readNames(profile, "E2E_Trigger")
 
@@ -407,7 +399,6 @@ func TestOneDatabaseClosedToTheLogin(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Closed", server.Port, "e2e_closed", password)
 	troth.connect(profile)
-	troth.approve(profile, "E2E_Closed", "E2E_Open")
 	troth.readNames(profile, "E2E_Closed")
 	troth.readNames(profile, "E2E_Open")
 

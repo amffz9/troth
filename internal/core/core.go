@@ -52,6 +52,7 @@ type Core struct {
 	closeDone      chan struct{} // closed when the first Close has finished
 	beforeAutoRead func()        // test hook: runs before a queued automatic read starts
 	afterAutoRead  func()        // test hook: runs when a queued automatic read has returned
+	loadsNames     bool          // names are loaded after connecting; off in tests of single reads
 }
 
 var _ api.Core = (*Core)(nil)
@@ -76,6 +77,7 @@ func New(adapter m.Adapter, creds Credentials, store *config.Store, clock Clock,
 		stop:        stop,
 		profiles:    map[m.ProfileID]*profileState{},
 		subscribers: map[int]func(api.Event){},
+		loadsNames:  true,
 
 		wake:         make(chan struct{}, 1),
 		stopDispatch: make(chan struct{}),
@@ -137,7 +139,16 @@ func (c *Core) Warnings(ctx context.Context) []string {
 	return append(warnings, c.warnings...)
 }
 
-// appendLog writes entries to the approval log after their change was
+// logInBackgroundLocked writes entries to the log for a caller that holds c.mu.
+func (c *Core) logInBackgroundLocked(change string, entries ...config.LogEntry) {
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		c.appendLog(change, entries...)
+	}()
+}
+
+// appendLog writes entries to the log after their change was
 // committed. The change stands whatever happens here, so a failure is not
 // returned to the caller as an error; it is kept for Warnings (review 11).
 func (c *Core) appendLog(change string, entries ...config.LogEntry) {
@@ -145,7 +156,7 @@ func (c *Core) appendLog(change string, entries ...config.LogEntry) {
 	if err == nil {
 		return
 	}
-	warning := fmt.Sprintf("%s at %s, but the approval log could not be written (%v). The change stands; the log does not record it.",
+	warning := fmt.Sprintf("%s at %s, but the log could not be written (%v). The change stands; the log does not record it.",
 		change, timeText(c.clock.Now()), err)
 	c.mu.Lock()
 	c.warnings = append(c.warnings, warning)

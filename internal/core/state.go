@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -20,12 +21,10 @@ type profileState struct {
 	message       string
 	needsPassword bool
 	server        *m.ServerInfo
-	certProblem   string
 	refusedCert   string // the certificate last refused in place of the remembered one
-	principalNote string
 	listProblem   string // why the last server list was not used
 	databases     map[m.DatabaseID]*databaseState
-	operationMu   sync.Mutex // serialises connect, refresh and approve
+	operationMu   sync.Mutex // serialises connect, refresh and accept
 
 	// Server reads are ordered like unit reads: a result is discarded when a
 	// later server read has already finished (review 24).
@@ -47,8 +46,9 @@ func (profile *profileState) principal() string {
 // dbState is one registry entry.
 type databaseState struct {
 	id                  m.DatabaseID
-	name                string // name sessions are opened in
-	approval            *config.Approval
+	name                string                // name sessions are opened in
+	opening             int                   // how often it waits for, or is in, openDatabasesLocked
+	known               *config.KnownDatabase // what is remembered of it; nil before the first sight
 	observed            *m.DatabaseEvidence
 	comparison          evidenceComparison
 	availability        api.Availability
@@ -78,22 +78,29 @@ type databaseState struct {
 
 func newDBState(databaseID m.DatabaseID, name string) *databaseState {
 	return &databaseState{id: databaseID, name: name, availability: api.AvailUnknown, coverage: m.CoverageUnproven,
-		comparison: evidenceComparison{identity: api.NotApproved, group: api.GroupNew}, details: map[m.ObjectKey]*unitState{},
+		comparison: evidenceComparison{identity: api.Unknown}, details: map[m.ObjectKey]*unitState{},
 		sources: map[m.ObjectKey]*unitState{}, displayed: map[m.ObjectKey]bool{}}
 }
 
-func (database *databaseState) approvalRev() int {
-	if database.approval == nil {
+func (database *databaseState) knownRevision() int {
+	if database.known == nil {
 		return 0
 	}
-	return database.approval.Revision
+	return database.known.Revision
 }
 
-func (database *databaseState) env() m.Environment {
-	if database.approval == nil {
-		return m.EnvUnset
+// environmentOf returns the environment that applies to a database: its own
+// exception, or else the connection's.
+func (profile *profileState) environmentOf(database *databaseState) m.Environment {
+	if database.known != nil && database.known.Environment != m.EnvUnset {
+		return database.known.Environment
 	}
-	return database.approval.Environment
+	return profile.settings.Environment
+}
+
+// names reports whether the user named this database in the settings.
+func (profile *profileState) names(databaseName string) bool {
+	return slices.Contains(profile.settings.NamedDatabases, databaseName)
 }
 
 func (database *databaseState) ref(profileID m.ProfileID) m.DatabaseRef {

@@ -1,10 +1,10 @@
 // Held views: everything on screen that the core holds in memory and answers
 // without reading a database. These are the connection list, the names of each
-// expanded database, the view of each open object, each approval panel, the
+// expanded database, the view of each open object, the
 // details panel and the program's warnings.
 //
 // This module is the only one that writes them into the window's state. Actions
-// (connect, load names, open an object, approve...) use their own reply for
+// (connect, load names, open an object...) use their own reply for
 // its error and for what to do next, and then ask here for a fresh fetch. The
 // rules, which keep old content from looking current:
 //
@@ -23,7 +23,6 @@
 import { invokeHeld, type Reply } from "./bridge";
 import { qualifiedName } from "./text";
 import type {
-  ApprovalView,
   ConnectionView,
   CoreEvent,
   DetailsView,
@@ -36,7 +35,6 @@ import {
   changed,
   conn,
   dbKey,
-  type ApprovalTab,
   type DetailsTarget,
   isOpen,
   isUnconfirmed,
@@ -46,7 +44,6 @@ import {
   state,
   targetId,
 } from "./store";
-import { dropChangedSelections } from "./approvalSelection";
 
 // ---- fetching one view -------------------------------------------------------
 
@@ -221,19 +218,6 @@ function objectView(tab: ObjectTab): HeldView<ObjectView> {
   };
 }
 
-function approvalView(tab: ApprovalTab): HeldView<ApprovalView> {
-  return {
-    id: tab.id,
-    holder: tab,
-    wanted: () => isOpen(tab),
-    ask: () => invokeHeld<ApprovalView>("approval", { profile: tab.profile }),
-    accept: (view) => {
-      tab.view = view;
-      dropChangedSelections(tab);
-    },
-  };
-}
-
 function detailsView(target: DetailsTarget): HeldView<DetailsView> {
   return {
     id: DETAILS,
@@ -258,11 +242,10 @@ export const connectionsUnconfirmed = () => isUnconfirmed(CONNECTIONS);
 
 export const refetchConnections = () => refetch(connectionsView);
 export const refetchObject = (tab: ObjectTab) => refetch(objectView(tab));
-export const refetchApproval = (tab: ApprovalTab) => refetch(approvalView(tab));
 
 /**
  * The core reports a failed write to its own files only in the warnings, and
- * sends no event for it. So every action that writes such a file (approve,
+ * sends no event for it. So every action that writes such a file (accept a database,
  * set an environment, delete a connection) asks for them afterwards.
  */
 export const refetchWarnings = () => refetch(warningsView);
@@ -311,7 +294,7 @@ function concerns(event: CoreEvent, profileId: string, db?: string, key?: string
   return !(event.key && key && keyId(event.key) !== key);
 }
 
-/** Fetches the names, object, approval and details views whose place matches. */
+/** Fetches the names, object and details views whose place matches. */
 function refetchWhere(matches: (profileId: string, db?: string, key?: string) => boolean): Promise<void>[] {
   const fetches: Promise<void>[] = [];
   for (const wanted of namesWanted) {
@@ -321,7 +304,6 @@ function refetchWhere(matches: (profileId: string, db?: string, key?: string) =>
   for (const tab of state.tabs) {
     if (tab.kind === "object" && matches(tab.profile, tab.key.db, keyId(tab.key)))
       fetches.push(refetchObject(tab));
-    if (tab.kind === "approval" && matches(tab.profile)) fetches.push(refetchApproval(tab));
   }
   const target = state.detailsOpen ? state.details?.target : undefined;
   if (target && matches(target.profile, target.db, target.key && keyId(target.key)))

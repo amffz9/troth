@@ -29,7 +29,7 @@ import {
 import { CONNECTIONS, connectionsUnconfirmed, namesId } from "./heldViews";
 import { loadNames } from "./nameActions";
 import { objectsToList } from "./tableParts";
-import { openApproval } from "./approvalActions";
+import { openChangedDatabases } from "./databaseActions";
 
 export type Row =
   | { kind: "conn"; node: string; depth: 0; c: ConnectionView }
@@ -113,12 +113,11 @@ export function flatten(appState: State): Row[] {
       }
       if (!namesView) continue;
       if (!d.show.allow) {
-        const review = d.identity !== "matching" && d.identity !== "not-listed";
         rows.push({
           ...info("refused"),
           text: d.show.reason ?? "",
           tone: "warn",
-          run: review ? () => void openApproval(profileId) : undefined,
+          run: d.identity === "changed" ? () => openChangedDatabases(profileId) : undefined,
           runLabel: "Review",
           runAbout: place,
         });
@@ -127,7 +126,7 @@ export function flatten(appState: State): Row[] {
       if (namesView.history)
         rows.push({
           ...info("history"),
-          text: "HISTORY: earlier data, read before the identity changed. Not current.",
+          text: "HISTORY: read from the database seen before. Not current.",
           tone: "bad",
         });
       if (d.names.error) rows.push({ ...info("error"), text: d.names.error, tone: "bad" });

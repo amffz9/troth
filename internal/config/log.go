@@ -16,15 +16,17 @@ import (
 
 // Log actions.
 const (
-	ActionApprove     = "approve"
+	ActionApprove     = "approve"  // written by version 0.1
+	ActionRemember    = "remember" // seen for the first time, or a small change followed by itself
+	ActionAccept      = "accept"   // the user accepted a different database
 	ActionEnvironment = "environment"
 	ActionPinCert     = "pin-certificate"
 	ActionRemove      = "remove"
 )
 
-// LogEntry is one line of the approval log, written after the change it
-// records has been committed. It holds the complete old and new values, so an
-// approval can be reconstructed from the log alone. It never holds a password
+// LogEntry is one line of the log, written after the change it
+// records has been committed. It holds the complete old and new values, so
+// every decision can be reconstructed from the log alone. It never holds a password
 // and never server message text.
 type LogEntry struct {
 	At             time.Time           `json:"at"`
@@ -42,7 +44,7 @@ type LogEntry struct {
 	Differences    []string            `json:"differences,omitempty"`
 }
 
-// AppendLog adds entries to the approval log, one line each, flushed.
+// AppendLog adds entries to the log, one line each, flushed.
 func (s *Store) AppendLog(entries ...LogEntry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -65,20 +67,20 @@ func (s *Store) AppendLog(entries ...LogEntry) error {
 	}
 	file, err := os.OpenFile(filepath.Join(s.dir, logFile), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
-		return fmt.Errorf("config: the approval log could not be opened (%T)", err)
+		return fmt.Errorf("config: the log could not be opened (%T)", err)
 	}
 	if _, err := file.Write(lines.Bytes()); err != nil {
 		file.Close()
-		return fmt.Errorf("config: the approval log could not be written (%T)", err)
+		return fmt.Errorf("config: the log could not be written (%T)", err)
 	}
 	if err := file.Sync(); err != nil {
 		file.Close()
-		return fmt.Errorf("config: the approval log could not be flushed (%T)", err)
+		return fmt.Errorf("config: the log could not be flushed (%T)", err)
 	}
 	return file.Close()
 }
 
-// Log reads the whole approval log.
+// Log reads the whole log.
 func (s *Store) Log() ([]LogEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -137,6 +139,6 @@ func (s *Store) recoverLog() error {
 	if err := writeAtomic(path, data[:torn]); err != nil {
 		return &CorruptError{File: logFile, Detail: "an incomplete last line could not be removed", Err: err}
 	}
-	s.warnings = append(s.warnings, fmt.Sprintf("The approval log ended with an incomplete line, probably from an interrupted write. It was moved to %s; the approvals themselves are unaffected.", aside))
+	s.warnings = append(s.warnings, fmt.Sprintf("The log ended with an incomplete line, probably from an interrupted write. It was moved to %s; the settings themselves are unaffected.", aside))
 	return nil
 }

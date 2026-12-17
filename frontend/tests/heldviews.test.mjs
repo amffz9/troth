@@ -289,11 +289,11 @@ describe("Held views: closing and deleting", { skip }, () => {
   });
 
   it("deleting a connection closes its tabs and drops its names, selection and details", async () => {
-    // Set up: an object, the approval panel and the form of billing-dev, with details open.
+    // Set up: an object, the changed databases and the form of billing-dev, with details open.
     await expandBilling(page);
     await openRow(page, "Customers");
-    await command(page, "Review databases on billing-dev");
-    await page.waitFor(`document.querySelector('.approval tr.arow')`);
+    await command(page, "Review the changed databases on billing-dev");
+    await page.waitFor(`document.querySelector('.difference')`);
     await page.press("i", ["Ctrl"]);
     await page.waitFor(`document.querySelector('.details .field')`);
     await command(page, "Edit connection billing-dev");
@@ -301,10 +301,7 @@ describe("Held views: closing and deleting", { skip }, () => {
     assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 3);
     // Act: delete it from its form.
     const warningsBefore = (await wire.calls("warnings")).length;
-    await wire.change(
-      "warnings",
-      `(reply) => ({ ...reply, value: ["The approval log could not be written."] })`,
-    );
+    await wire.change("warnings", `(reply) => ({ ...reply, value: ["The log could not be written."] })`);
     await pressButton(page, ".connform .afoot button", "Delete");
     await pressButton(page, ".connform .afoot button", "Confirm");
     // Expect: nothing of it is left on screen.
@@ -314,7 +311,7 @@ describe("Held views: closing and deleting", { skip }, () => {
     assert.equal(await page.eval(`document.querySelectorAll('.details .field').length`), 0);
     // Expect: a failed log write, which sends no event, is still shown.
     await page.waitFor(
-      `document.querySelector('.warnings')?.textContent.includes('approval log could not be written')`,
+      `document.querySelector('.warnings')?.textContent.includes('log could not be written')`,
       3000,
       "warning shown",
     );
@@ -323,8 +320,8 @@ describe("Held views: closing and deleting", { skip }, () => {
 
   it("a connection deleted elsewhere takes its tabs along too", async () => {
     await page.rowKey("live-main", "Enter");
-    await command(page, "Review databases on live-main");
-    await page.waitFor(`document.querySelector('.approval tr.arow')`);
+    await command(page, "Edit connection live-main");
+    await page.waitFor(`document.querySelector('.connform')`);
     await page.core("deleteConnection", { profile: "p-live" });
     await page.waitFor(`!document.querySelector('.tabs .tab')`, 5000, "tabs closed");
     assert.ok(!(await page.text("#tree")).includes("live-main"));
@@ -356,7 +353,7 @@ describe("Held views: source text", { skip }, () => {
       "stale source",
     );
     assert.ok((await page.text(".source pre.code")).includes("CREATE VIEW"));
-    // Act: the core holds no source any more, as after another database was approved here.
+    // Act: the core holds no source any more, as after another database was accepted here.
     await wire.change("object", `(reply) => { reply.value.source = null; return reply; }`);
     await page.core("setEnvironment", { ...BILLING, environment: "dev" });
     // Expect: the text of the earlier database is gone, and nothing was read of its own accord.
@@ -390,79 +387,60 @@ describe("Held views: source text", { skip }, () => {
   });
 });
 
-describe("Held views: approval evidence", { skip }, () => {
+describe("A database that is another one than before", { skip }, () => {
   let page, wire;
   eachFresh((s) => ({ page, wire } = s));
 
-  const shopBox = `document.querySelector('.approval input[aria-label="Select Shop"]')`;
+  const acceptLedger = ".changed-databases button[aria-label='Accept: Ledger']";
+  const ledger = async () =>
+    (await page.core("connections")).value[0].databases.find((database) => database.name === "Ledger");
 
-  it("evidence that changes under a selection clears it and says so; only the token seen is ever sent", async () => {
-    await command(page, "Review databases on billing-dev");
-    await page.waitFor(shopBox, 5000, "Shop can be approved");
-    await page.eval(`${shopBox}.focus()`);
-    await page.press(" ");
-    await page.waitFor(`${shopBox}.checked`);
-    // Act: the core now has other evidence for Shop; any event makes the window fetch it.
+  it("shows both databases, and accepting sends exactly the evidence on screen", async () => {
+    await command(page, "Review the changed databases on billing-dev");
+    const { difference } = await ledger();
+    const text = await page.text(".difference[aria-label='Ledger']");
+    for (const value of [difference.before.guid, difference.now.guid, difference.now.serverName])
+      assert.ok(text.includes(value), value);
+    // Act: the window is shown other evidence than the core has.
     await wire.change(
-      "approval",
-      `(reply) => { const row = reply.value.rows.find(r => r.observed?.name === "Shop"); row.evidenceToken = "newer-token"; return reply; }`,
+      "connections",
+      `(reply) => { reply.value[0].databases.find(d => d.name === "Ledger").difference.token = "older"; return reply; }`,
     );
-    await page.core("setEnvironment", { ...BILLING, environment: "staging" });
-    // Expect: unselected, with the reason; approving now sends nothing.
-    await page.waitFor(`document.querySelector('.changed-evidence')`, 5000, "changed-evidence notice");
-    assert.equal(await page.eval(`${shopBox}.checked`), false);
-    assert.match(await page.text(".changed-evidence"), /Look at the evidence again/);
-    await pressButton(page, "#approve-selected");
-    assert.equal((await wire.calls("approve")).length, 0);
-    // Act: select it again, having looked, and approve.
-    await page.eval(`${shopBox}.focus()`);
-    await page.press(" ");
-    await page.waitFor(`!document.querySelector('.changed-evidence')`);
-    await pressButton(page, "#approve-selected");
-    await page.waitFor(`window.__wire.calls.some(c => c.method === "approve")`, 3000);
-    assert.equal((await wire.calls("approve"))[0].items[0].evidenceToken, "newer-token");
+    await pressButton(page, ".explorer-head button", "Refresh");
+    await pause(300);
+    await pressButton(page, acceptLedger);
+    // Expect: refused, and said so.
+    await page.waitFor(
+      `document.querySelector('.changed-databases [role=alert]')?.textContent.includes('changed since it was shown')`,
+    );
+    assert.equal((await wire.calls("acceptDatabases"))[0].items[0].token, "older");
+    assert.equal((await ledger()).identity, "changed");
   });
 
-  it("warnings are fetched after approving and after setting an environment", async () => {
-    await wire.unchange("approval");
-    for (const [action, act] of [
-      [
-        "approve",
-        async () => {
-          await pressButton(page, ".explorer-head button", "Refresh");
-          await page.core("setEnvironment", { ...BILLING, environment: "dev" }); // brings the true tokens back
-          await pause(500);
-          await page.eval(`(() => { const b = ${shopBox}; if (b && !b.checked) b.click(); })()`);
-          await pressButton(page, "#approve-selected");
-        },
-      ],
-      ["setEnvironment", () => command(page, "Set environment of Billing on billing-dev to staging")],
-    ]) {
-      await pause(500);
-      const callsBefore = (await wire.calls(action)).length;
-      await page.eval(`window.__wire.calls.push({ method: "marker " + ${JSON.stringify(action)} })`);
-      await act();
-      await page.waitFor(
-        `window.__wire.calls.filter(c => c.method === ${JSON.stringify(action)}).length > ${callsBefore}`,
-        3000,
-        action + " sent",
-      );
-      await page.waitFor(
-        `(() => { const all = window.__wire.calls.map(c => c.method); const sent = all.lastIndexOf(${JSON.stringify(action)}); return all.indexOf("warnings", sent) > sent; })()`,
-        3000,
-        "warnings fetched after " + action,
-      );
-    }
+  it("accepting makes it readable, and the warnings are fetched for the log", async () => {
+    await wire.unchange("connections");
+    await pressButton(page, ".explorer-head button", "Refresh");
+    await pause(300);
+    const warningsBefore = (await wire.calls("warnings")).length;
+    await pressButton(page, acceptLedger);
+    await page.waitFor(`!document.querySelector(${JSON.stringify(acceptLedger)})`, 5000, "Ledger accepted");
+    assert.equal((await ledger()).identity, "matching");
+    await pause(300);
+    assert.ok((await wire.calls("warnings")).length > warningsBefore);
   });
 
-  it("the evidence names the server it came from", async () => {
-    await command(page, "Review databases on billing-dev");
-    await pressButton(page, ".approval button[aria-label='Show evidence: Billing']");
-    const server = (await page.core("approval", { profile: "p-billing" })).value.rows.find(
-      (r) => r.observed?.name === "Billing",
-    ).observed.serverName;
-    assert.ok(server);
-    assert.ok((await page.text(".evidence")).includes("server " + server), await page.text(".evidence"));
+  it("a database can have another environment than its connection, and go back", async () => {
+    const environment = async () => {
+      const { value } = await page.core("connections");
+      const billing = value[0].databases.find((database) => database.name === "Billing");
+      return [billing.environment, billing.ownEnvironment];
+    };
+    await command(page, "Set environment of Billing on billing-dev to staging");
+    await pause(300);
+    assert.deepEqual(await environment(), ["staging", "staging"]);
+    await command(page, "Set environment of Billing on billing-dev to the connection's");
+    await pause(300);
+    assert.deepEqual(await environment(), ["dev", ""]);
   });
 });
 

@@ -38,17 +38,6 @@ async function warningScreens(shot) {
   await shot("21-no-contact");
   await wire.offline(false);
   await b.waitFor(`!document.querySelector('.lost-contact')`);
-
-  await command(b, "Review databases on billing-dev");
-  await b.waitFor(`document.querySelector('.approval input[aria-label="Select Shop"]')`);
-  await b.eval(`document.querySelector('.approval input[aria-label="Select Shop"]').click()`);
-  await wire.change(
-    "approval",
-    `(reply) => { reply.value.rows.find(r => r.observed?.name === "Shop").evidenceToken = "newer"; return reply; }`,
-  );
-  await b.core("setEnvironment", { profile: "p-billing", database: "p-billing/billing", environment: "dev" });
-  await b.waitFor(`document.querySelector('.changed-evidence')`);
-  await shot("22-evidence-changed");
 }
 
 const out = process.argv[2] || "screens";
@@ -105,10 +94,10 @@ try {
 
     await b.press("p", ["Ctrl", "Shift"]);
     await b.waitFor(`document.activeElement && document.activeElement.id === 'palette-input'`);
-    await b.type("review databases on billing");
+    await b.type("review the changed databases on billing");
     await b.press("Enter");
-    await b.waitFor(`document.querySelector('.approval tr.arow')`);
-    await shot("04-approval");
+    await b.waitFor(`document.querySelector('.difference')`);
+    await shot("04-changed-databases");
 
     await openSearch(b, "gpj");
     const n = await b.eval(

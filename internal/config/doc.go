@@ -1,11 +1,12 @@
 // Package config keeps the program's own files in one folder: the profiles
-// and approvals in state.json, and the approval log in approvals.log.
+// and what is remembered of each database in state.json, and a log of every
+// change to them in approvals.log (the name is version 0.1's).
 //
 // What it guarantees:
 //
-//   - Profiles and approvals change together: one document, replaced
+//   - Profiles and databases change together: one document, replaced
 //     atomically by writing a new file, flushing it and renaming it over the
-//     old one. An approval's revision advances by exactly one.
+//     old one. A database's revision advances by exactly one.
 //   - Every document is validated when written and when opened. Evidence must
 //     have a name and a creation date, and a GUID that is present is never
 //     empty.

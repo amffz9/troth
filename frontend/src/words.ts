@@ -1,7 +1,6 @@
 // The display vocabulary: one word and one glyph for every state the core
 // reports. Colour (the tone) is extra; the word is always shown.
 import type {
-  ApprovalGroup,
   Availability,
   ConnectionView,
   EndState,
@@ -50,9 +49,8 @@ export function connectionWord(
 
 export const identityWord: Record<IdentityState, Word> = {
   matching: { glyph: "", word: "", tone: "quiet" },
-  "not-approved": { glyph: "◇", word: "NOT APPROVED", tone: "warn" },
-  changed: { glyph: "⚠", word: "IDENTITY CHANGED", tone: "bad" },
-  "cannot-verify": { glyph: "⚠", word: "CANNOT VERIFY", tone: "bad" },
+  unknown: { glyph: "?", word: "NOT KNOWN YET", tone: "warn" },
+  changed: { glyph: "⚠", word: "DIFFERENT DATABASE", tone: "bad" },
   "not-listed": { glyph: "?", word: "NOT LISTED", tone: "warn" },
 };
 
@@ -62,6 +60,9 @@ export const availabilityWord: Record<Availability, Word> = {
   blocked: { glyph: "⚠", word: "BLOCKED", tone: "bad" },
   unknown: { glyph: "?", word: "AVAILABILITY UNKNOWN", tone: "warn" },
 };
+
+/** A database that is being checked, or waits for its turn, after connecting. */
+export const openingWord: Word = { glyph: "◌", word: "checking", tone: "info" };
 
 export const unitWord: Record<UnitState, Word> = {
   "not-loaded": { glyph: "·", word: "not loaded", tone: "quiet" },
@@ -140,23 +141,6 @@ export const counted = (count: number, one: string) => `${count} ${one}${count =
 export function retryText(attempt: number | undefined): string {
   return attempt && attempt > 1 ? `catalog changing, retry ${attempt - 1}` : "";
 }
-
-export const groupWord: Record<ApprovalGroup, string> = {
-  changed: "CHANGED",
-  renamed: "RENAMED",
-  new: "NEW",
-  "cannot-verify": "CANNOT VERIFY",
-  "not-listed": "NOT LISTED",
-  unchanged: "UNCHANGED",
-};
-export const groupOrder: ApprovalGroup[] = [
-  "changed",
-  "renamed",
-  "new",
-  "cannot-verify",
-  "not-listed",
-  "unchanged",
-];
 
 /** Section 4.3: each end of a foreign key has exactly one state. */
 export const endWord: Record<Exclude<EndState, "resolved">, string> = {

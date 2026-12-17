@@ -85,7 +85,7 @@ const serverInfoSQL = `SELECT
   CAST(IS_SRVROLEMEMBER('sysadmin') AS int) AS is_sysadmin`
 
 // databasesSQL returns one row per database the login can list, with the
-// evidence used for approval (§3.2).
+// evidence used for a database's identity (§3.2).
 const databasesSQL = `SELECT
   CAST(d.name AS nvarchar(128)) AS name,
   CONVERT(nchar(36), r.database_guid) AS database_guid,

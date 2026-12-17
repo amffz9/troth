@@ -9,8 +9,8 @@ import (
 type decisionRow int
 
 const (
-	rowIdentity     decisionRow = 1 // identity changed, cannot verify or not listed
-	rowNotApproved  decisionRow = 2
+	rowIdentity     decisionRow = 1 // identity changed or not listed
+	rowUnknown      decisionRow = 2
 	rowNotConnected decisionRow = 3
 	rowNotReady     decisionRow = 4
 	rowBlocked      decisionRow = 5
@@ -20,13 +20,11 @@ const (
 // classify finds the row for a database. Identity always wins.
 func classify(profile *profileState, database *databaseState) (decisionRow, string) {
 	switch database.comparison.identity {
-	case api.Changed, api.CannotVerify, api.NotListed:
+	case api.Changed, api.NotListed:
 		return rowIdentity, identityWords(database)
-	case api.NotApproved:
-		return rowNotApproved, "Not approved."
 	}
-	if database.approval == nil {
-		return rowNotApproved, "Not approved."
+	if database.comparison.identity == api.Unknown || database.known == nil {
+		return rowUnknown, "Nothing is known of this database: " + database.comparison.reason + "."
 	}
 	if profile.transport != api.Connected || profile.conn == nil {
 		reason := "Not connected"
@@ -63,11 +61,10 @@ func classify(profile *profileState, database *databaseState) (decisionRow, stri
 
 // identityWords is the sentence shown for an identity problem.
 func identityWords(database *databaseState) string {
-	reason := map[api.IdentityState]string{
-		api.Changed:      "Identity changed",
-		api.CannotVerify: "Identity cannot be verified",
-		api.NotListed:    "Not listed by the server",
-	}[database.comparison.identity]
+	reason := "Not listed by the server"
+	if database.comparison.identity == api.Changed {
+		reason = "Different database"
+	}
 	if database.comparison.reason != "" {
 		reason += ": " + database.comparison.reason
 	}
@@ -84,18 +81,18 @@ func may(action api.Action, profile *profileState, database *databaseState) api.
 		case api.ActShow:
 			return api.Decision{Allow: false, Reason: why + " Earlier data is shown only in the history view."}
 		case api.ActRead:
-			return api.Decision{Allow: false, Reason: why + " Reading is refused until the database is verified or approved."}
+			return api.Decision{Allow: false, Reason: why + " " + whenReadable(database)}
 		default:
 			return api.Decision{Allow: false, Reason: "Excluded from search. " + why}
 		}
-	case rowNotApproved:
+	case rowUnknown:
 		switch action {
 		case api.ActShow:
-			return api.Decision{Allow: false, Reason: "Not approved: only its evidence is shown."}
+			return api.Decision{Allow: false, Reason: why}
 		case api.ActRead:
-			return api.Decision{Allow: false, Reason: "Not approved: reading is refused until it is approved."}
+			return api.Decision{Allow: false, Reason: why}
 		default:
-			return api.Decision{Allow: false, Reason: "Excluded from search: not approved."}
+			return api.Decision{Allow: false, Reason: "Excluded from search. " + why}
 		}
 	case rowNotConnected:
 		switch action {
@@ -150,4 +147,12 @@ func staleForRow(profile *profileState, database *databaseState) []string {
 		return []string{why}
 	}
 	return nil
+}
+
+// whenReadable says what has to happen before a database of row 1 is read.
+func whenReadable(database *databaseState) string {
+	if database.comparison.identity == api.NotListed {
+		return "Nothing is read from it until the server lists it again."
+	}
+	return "Nothing is read from it until you accept it."
 }

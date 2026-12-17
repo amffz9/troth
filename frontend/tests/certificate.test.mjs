@@ -106,9 +106,9 @@ describe("A changed server certificate", { skip }, () => {
     );
     await pressButton(page, "#accept-certificate");
     await page.waitFor(
-      `document.querySelector('.approval')?.textContent.includes('Metrics')`,
+      `document.querySelector('.changed-databases')?.textContent.includes('Metrics')`,
       5000,
-      "approval panel of the new container",
+      "the changed database of the new container",
     );
     assert.deepEqual((await wire.calls("acceptCertificate")).at(-1), {
       profile: "p-restarted",
@@ -116,8 +116,8 @@ describe("A changed server certificate", { skip }, () => {
     });
     assert.equal((await wire.calls("connect")).length, 1);
     assert.match(await page.findRow("restarted-dev"), /●CONNECTED/);
-    assert.match(await page.text(".approval"), /CHANGED \(1\)/);
-    // Expect: the approvals themselves did not move.
+    assert.match(await page.text(".changed-databases"), /1 database on this server/);
+    // Expect: Tickets itself did not change.
     const databases = (await page.core("connections")).value.find(
       (c) => c.profile.id === "p-restarted",
     ).databases;

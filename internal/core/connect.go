@@ -9,7 +9,8 @@ import (
 	m "troth/internal/model"
 )
 
-// Connect opens the connection, reads the server unit and probes readiness.
+// Connect opens the connection and reads the server unit. The databases are
+// then checked and loaded in the background (open.go).
 func (c *Core) Connect(ctx context.Context, profileID m.ProfileID, password string) (api.ConnectionView, error) {
 	if err := c.enter(); err != nil {
 		return api.ConnectionView{}, err
@@ -72,7 +73,7 @@ func (c *Core) Connect(ctx context.Context, profileID m.ProfileID, password stri
 	profile.conn = conn
 	c.mu.Unlock()
 
-	c.serverRead(ctx, profile, opened.session)
+	c.readServerAndOpen(ctx, profile, opened.session)
 
 	c.mu.Lock()
 	view := c.connectionViewLocked(profile)
@@ -209,27 +210,23 @@ func (c *Core) RefreshServer(ctx context.Context, profileID m.ProfileID) (api.Co
 	}
 	session := profile.session
 	c.mu.Unlock()
-	c.serverRead(ctx, profile, session)
+	c.readServerAndOpen(ctx, profile, session)
 	c.mu.Lock()
 	view := c.connectionViewLocked(profile)
 	c.mu.Unlock()
 	return view, nil
 }
 
-// serverRead reads the server unit, updates the registry and probes every
-// approved, matching database.
-func (c *Core) serverRead(ctx context.Context, profile *profileState, session uint64) {
-	unlisted, answered := c.serverUnit(ctx, profile, session)
-	if !answered {
+// readServerAndOpen reads the server unit and, if the server answered, starts
+// checking and loading its databases.
+func (c *Core) readServerAndOpen(ctx context.Context, profile *profileState, session uint64) {
+	if !c.serverUnit(ctx, profile, session) {
 		return
 	}
-	// Databases named by hand that the login could not list: their evidence
-	// comes from a session opened in them.
-	for _, databaseID := range unlisted {
-		c.probeEvidence(ctx, profile, session, databaseID)
-	}
-	if aSessionEnded := c.probeAll(ctx, profile, session); aSessionEnded {
-		c.serverUnit(ctx, profile, session)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if profile.session == session {
+		c.openAllLocked(profile)
 	}
 }
 
@@ -242,29 +239,31 @@ func (c *Core) serverRead(ctx context.Context, profile *profileState, session ui
 func (c *Core) afterSessionEnded(profile *profileState, session uint64, databaseID m.DatabaseID) {
 	ctx, cancel := c.opCtx(context.Background())
 	defer cancel()
-	if _, answered := c.serverUnit(ctx, profile, session); answered {
+	if answered := c.serverUnit(ctx, profile, session); answered {
 		c.probe(ctx, profile, session, databaseID, true)
 	}
 }
 
-// serverUnit reads the server unit and updates the registry. It returns the
-// databases named by hand that the server did not list, and whether the server
-// answered in this session. Results from a replaced session change nothing.
-func (c *Core) serverUnit(ctx context.Context, profile *profileState, session uint64) (unlisted []m.DatabaseID, answered bool) {
+// serverUnit reads the server unit and updates the registry. It returns
+// whether the server answered in this session. Results from a replaced session
+// change nothing.
+func (c *Core) serverUnit(ctx context.Context, profile *profileState, session uint64) (answered bool) {
 	c.mu.Lock()
 	conn := profile.conn
 	if profile.session != session || conn == nil {
 		c.mu.Unlock()
-		return nil, false
+		return false
 	}
 	profile.serverSeq++
-	seq := profile.serverSeq
+	seq, settings := profile.serverSeq, profile.settings
 	c.mu.Unlock()
 
 	callCtx, cancel := c.callCtx(ctx)
 	info, observations, err := conn.Server(callCtx)
 	if err != nil {
 		err = c.normalise(callCtx, err)
+	} else {
+		err = pinnedCertProblem(settings, info.CertSHA256)
 	}
 	cancel()
 
@@ -274,7 +273,7 @@ func (c *Core) serverUnit(ctx context.Context, profile *profileState, session ui
 	supersededByLaterRead := seq < profile.serverFinished
 	if profile.session != session || supersededByLaterRead {
 		c.mu.Unlock()
-		return nil, false
+		return false
 	}
 	profile.serverFinished = seq
 	if err != nil {
@@ -283,7 +282,7 @@ func (c *Core) serverUnit(ctx context.Context, profile *profileState, session ui
 		if toClose != nil {
 			toClose.Close()
 		}
-		return nil, false
+		return false
 	}
 	defer c.mu.Unlock()
 	c.acceptServerInfoLocked(profile, info)
@@ -291,19 +290,18 @@ func (c *Core) serverUnit(ctx context.Context, profile *profileState, session ui
 		// Review 44: a list that names a database twice is not used at all.
 		profile.listProblem = problem
 		c.emitLocked(profile.settings.ID, "", nil)
-		return nil, true
+		return true
 	}
 	profile.listProblem = ""
-	unlisted = c.updateRegistryLocked(profile, observations, info.ServerName)
+	c.updateRegistryLocked(profile, observations, info.ServerName)
 	c.emitLocked(profile.settings.ID, "", nil)
-	return unlisted, true
+	return true
 }
 
 // acceptServerInfoLocked records what the server said about itself and
-// reacts to a changed certificate or principal.
+// reacts to a changed principal.
 func (c *Core) acceptServerInfoLocked(profile *profileState, info m.ServerInfo) {
 	previousPrincipal := profile.principal()
-	previousCertProblem := profile.certProblem
 	profile.server = &info
 	if profile.transport != api.Connected {
 		profile.since = c.clock.Now()
@@ -311,18 +309,6 @@ func (c *Core) acceptServerInfoLocked(profile *profileState, info m.ServerInfo) 
 	profile.transport = api.Connected
 	profile.message = ""
 
-	profile.certProblem = pinnedCertProblem(profile.settings, info.CertSHA256)
-	newCertProblem := profile.certProblem != "" && profile.certProblem != previousCertProblem
-	if newCertProblem {
-		for _, database := range profile.databases {
-			database.invalidateLocked()
-		}
-	}
-
-	profile.principalNote = ""
-	if profile.settings.Principal != "" && info.Principal != profile.settings.Principal {
-		profile.principalNote = fmt.Sprintf("connected as %s; approvals were made as %s; visibility is probed again", info.Principal, profile.settings.Principal)
-	}
 	principalChanged := previousPrincipal != "" && previousPrincipal != info.Principal
 	if principalChanged {
 		// What was visible to the old principal says nothing about the new
@@ -336,35 +322,28 @@ func (c *Core) acceptServerInfoLocked(profile *profileState, info m.ServerInfo) 
 	}
 }
 
-// pinnedCertProblem says why a remembered certificate no longer matches, or
-// "" when none is remembered or it matches (section 3.1).
-func pinnedCertProblem(settings m.Profile, certificate string) string {
+// pinnedCertProblem returns an error when the session saw another certificate
+// than the remembered one (section 3.1). The adapter refuses such a server
+// before the login is sent; this makes sure of it.
+func pinnedCertProblem(settings m.Profile, certificate string) error {
 	pinned := settings.TLSPolicy == m.TLSPinFirstUse && settings.PinnedCert != ""
 	if !pinned || certificate == settings.PinnedCert {
-		return ""
+		return nil
 	}
-	if certificate == "" {
-		certificate = "not reported"
-	}
-	return fmt.Sprintf("the server's certificate changed (remembered %s, now %s); review before use", short(settings.PinnedCert), short(certificate))
+	return &m.Error{Kind: m.ErrTLS, PresentedCert: certificate,
+		Message: fmt.Sprintf("the server's certificate changed (remembered %s, now %s)", short(settings.PinnedCert), short(orNone(certificate)))}
 }
 
-// duplicateObservation says why a server list cannot be used, or "" when
-// every name and every GUID appears once.
+// duplicateObservation says why a server list cannot be used, or "" when every
+// name appears once. Two databases may share a GUID: copying a database's files
+// and attaching them does that.
 func duplicateObservation(observations []m.DatabaseEvidence) string {
 	names := map[string]bool{}
-	guids := map[string]bool{}
 	for _, evidence := range observations {
 		if names[evidence.Name] {
 			return fmt.Sprintf("the server list named database %q twice, so it was not used", evidence.Name)
 		}
 		names[evidence.Name] = true
-		if evidence.GUID != nil {
-			if guids[*evidence.GUID] {
-				return fmt.Sprintf("the server list gave GUID %s to two databases, so it was not used", short(*evidence.GUID))
-			}
-			guids[*evidence.GUID] = true
-		}
 	}
 	return ""
 }

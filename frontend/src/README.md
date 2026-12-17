@@ -16,7 +16,7 @@ differs from the committed files.
 - `store.ts` holds the state. Whoever changes it calls `changed()`, which
   redraws once for all changes made together.
 - `heldViews.ts` owns what the core holds in memory and the window shows: the
-  connection list, names, open objects, approval panels, details and warnings.
+  connection list, names, open objects, details and warnings.
   It is the only module that writes them. The rules that keep old content from
   looking current are at its top.
 - The `*Actions.ts` modules ask the core to do something. They use the reply for
@@ -47,8 +47,8 @@ Actions, one subject each:
 8. `certificateActions.ts`: accepting a changed server certificate.
 9. `nameActions.ts`: expanding a database and loading its names.
 10. `objectActions.ts`: opening an object and its source.
-11. `approvalSelection.ts`, then `approvalActions.ts`: which evidence the user
-    selected, then approving it and setting environments.
+11. `databaseActions.ts`: accepting a database that became another one, and
+    setting environments.
 12. `lookupActions.ts`: verify, details and search.
 
 Words and text safety:
@@ -72,7 +72,7 @@ The window, from the outside in:
     element id.
 21. `tabs.tsx`: the tab strip.
 22. `objectview.tsx`, `structure.tsx` and `sourceview.tsx`: an open object.
-23. `approval.tsx`: the approval panel.
+23. `changeddatabases.tsx`: the databases that are not the ones seen before.
 24. `connectionform.tsx`, `certificatepanel.tsx` and `verify.tsx`: the other
     tabs.
 25. `details.tsx`: the details panel.

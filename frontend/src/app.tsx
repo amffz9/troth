@@ -2,7 +2,7 @@
 // line (design §7). Each part reads the shared state and draws it.
 import { useEffect } from "preact/hooks";
 import { ObjectPanel } from "./objectview";
-import { ApprovalPanel } from "./approval";
+import { ChangedDatabasesPanel } from "./changeddatabases";
 import { ConnectionPanel } from "./connectionform";
 import { VerifyPanel } from "./verify";
 import { CommandPalette, SearchPalette, openPalette } from "./palettes";
@@ -177,7 +177,7 @@ function Panel(props: { appState: State }) {
     >
       {!tab && <Welcome appState={props.appState} />}
       {tab?.kind === "object" && <ObjectPanel tab={tab} />}
-      {tab?.kind === "approval" && <ApprovalPanel tab={tab} />}
+      {tab?.kind === "changed" && <ChangedDatabasesPanel tab={tab} />}
       {tab?.kind === "connection" && <ConnectionPanel tab={tab} />}
       {tab?.kind === "verify" && <VerifyPanel tab={tab} />}
     </div>

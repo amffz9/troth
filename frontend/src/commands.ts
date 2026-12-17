@@ -6,7 +6,7 @@ import { connect, disconnect, editConnection, newConnection, refreshServer } fro
 import { openDetails, openDetailsOf, openDetailsOfTab, openVerify } from "./lookupActions";
 import { loadNames } from "./nameActions";
 import { openObject, readObject, showSource, showStructure } from "./objectActions";
-import { openApproval, setEnvironment } from "./approvalActions";
+import { openChangedDatabases, setEnvironment } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
 import { refetchConnections } from "./heldViews";
 import { qualifiedName } from "./text";
@@ -67,8 +67,8 @@ export function commands(appState: State): Command[] {
     const name =
       t.kind === "object"
         ? t.title + (formerName(t) ? ` (was ${formerName(t)})` : "")
-        : t.kind === "approval"
-          ? `Databases on ${appState.conns.find((connection) => connection.profile.id === t.profile)?.profile.label ?? ""}`
+        : t.kind === "changed"
+          ? `Changed databases on ${appState.conns.find((connection) => connection.profile.id === t.profile)?.profile.label ?? ""}`
           : t.kind === "verify"
             ? "Verify"
             : "Connection";
@@ -82,6 +82,12 @@ export function commands(appState: State): Command[] {
         id: "cert-" + profileId,
         title: `Review the changed certificate of ${connectionLabel}`,
         run: () => reviewCertificate(profileId),
+      });
+    if (connection.needsReview)
+      out.push({
+        id: "ch-" + profileId,
+        title: `Review the changed databases on ${connectionLabel}`,
+        run: () => openChangedDatabases(profileId),
       });
     if (connection.transport !== "connected")
       out.push({
@@ -100,11 +106,6 @@ export function commands(appState: State): Command[] {
         id: "r-" + profileId,
         title: `Read the server list again: ${connectionLabel}`,
         run: () => void refreshServer(profileId),
-      },
-      {
-        id: "a-" + profileId,
-        title: `Review databases on ${connectionLabel}`,
-        run: () => void openApproval(profileId),
       },
       {
         id: "e-" + profileId,
@@ -144,10 +145,10 @@ export function commands(appState: State): Command[] {
         },
       );
       for (const e of ["dev", "staging", "live", ""] as Environment[]) {
-        if (e !== database.environment)
+        if (e !== database.ownEnvironment)
           out.push({
             id: `env-${profileId}-${database.id}-${e}`,
-            title: `Set environment of ${databaseTitle} to ${e || "unset (treated as live)"}`,
+            title: `Set environment of ${databaseTitle} to ${e || "the connection's"}`,
             run: () => void setEnvironment(profileId, database.id, e),
           });
       }

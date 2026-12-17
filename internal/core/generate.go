@@ -38,7 +38,7 @@ func (c *Core) generatedSource(ctx context.Context, profileID m.ProfileID, key m
 // generatedViewLocked shows DDL generated from the held detail. No I/O.
 func (c *Core) generatedViewLocked(profile *profileState, database *databaseState, key m.ObjectKey) api.SourceView {
 	row, why := classify(profile, database)
-	if row == rowNotApproved {
+	if row == rowUnknown {
 		return api.SourceView{Unit: api.Unit{State: api.UnitNotLoaded, Error: why}, Generated: true}
 	}
 	unit := database.details[key]

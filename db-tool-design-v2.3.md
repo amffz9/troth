@@ -13,14 +13,14 @@ Date: 2026-12-16. Status: stage 1 is built. The later stages are not.
 
 | Area | v2.2 | v2.3 |
 |---|---|---|
-| Identity | One pin per connection profile | One approval per database, under a connection (§3) |
+| Identity | One pin per connection profile | Remembered per database, under a connection (§3) |
 | Consistency on SQL Server | `modify_date` before and after the read | The content is read twice and compared; `modify_date` is only a hint (§5.2) |
 | Late results | Desired outcome stated, no rule | One publication rule per database (§5.3) |
 | Missing objects | Absent from a refresh means dropped | "No longer listed", unless full visibility is proven (§4.2) |
 | Foreign keys | Every end must be in the name list, or the read fails | Five end states; an unresolved end never fails the list (§4.3) |
 | Object keys | One id per object | Typed keys by catalog class and parent (§4.1) |
 | Permissions to act | Spread over several tables that disagree | One decision function in the core (§6) |
-| Unapproved databases | Structure readable while unpinned | Evidence only, until approved (§3.3) |
+| Databases that became another one | Structure readable while unpinned | Nothing is read until the user accepts it (§3.3) |
 | Addresses | IP literals only | DNS names allowed for remote servers (§3.1) |
 | Environment | Per connection | Per database; unset counts as live (§3.2) |
 | Platforms | Windows | Windows required; macOS and Linux kept possible from the start (§8.1) |
@@ -41,10 +41,10 @@ From the user [R]:
 - Read-only comes first.
 - MCP is off by default and not wanted while connected to a live source.
 
-Decided on 2026-12-16. Where they differ from the sections below, they win:
+Decided on 2026-12-16. Where they differ from the sections below, they win. Test rows B1 to B4 and U2 below are written for this:
 
 - **The purpose comes first: an object is never filed under the wrong database, and never listed twice.** In the tool that prompted this one, tables of one database appeared under another on the same server. So a check of the server alone is not enough: the database that answered is checked on every read.
-- **No approval step** (not yet built). After connecting, every database the login can open loads by itself, live ones included. Each database's identity is remembered, and only a difference is reported. The environment stays, set on the connection with exceptions per database; not set counts as live. Live is not refreshed by itself after the first load.
+- **No approval step** (built, §3.2 and §3.3). After connecting, every database the login can open loads by itself, live ones included. Each database's identity is remembered, and only a difference is reported. The environment stays, set on the connection with exceptions per database; not set counts as live. Live is not refreshed by itself after the first load.
 - **What is useful at once is loaded at once:** schemas, objects, columns with types, keys, foreign keys, indexes and parameters, read once for the whole database (built, §4.4). Everything else is read when it is opened, twice and compared as in §5.2.
 - **Levels differ per engine** (not yet built). SQL Server and PostgreSQL have connection, database, schema, object. In MySQL and MariaDB database and schema are the same thing, and one connection reads them all, so each row's own schema name says where it belongs, never the question that was asked. SQLite has file and object, plus attached files. The adapter declares its levels; the core and the window do not assume them.
 - **Each engine gets its own way to a consistent read.** SQL Server does not version its metadata, so a transaction does not help there. PostgreSQL and SQLite (WAL) can use a transaction. MySQL is to be tested.
@@ -59,7 +59,7 @@ Recommended by both reviews and adopted as defaults, which the user can change:
 
 ## 1. Stage 1 scope
 
-**Delivers:** connections, database approval, the tree, the object view (columns, indexes, keys, constraints, foreign keys in both directions, triggers), source and generated DDL, search over names, the details panel, and Verify.
+**Delivers:** connections, the tree, the object view (columns, indexes, keys, constraints, foreign keys in both directions, triggers), source and generated DDL, search over names, the details panel, and Verify.
 
 **Engines:** SQL Server 2019 and 2022, and the Azure SQL Edge container as a dev target, with SQL logins.
 
@@ -75,7 +75,7 @@ Recommended by both reviews and adopted as defaults, which the user can change:
 
 | # | Rule |
 |---|---|
-| R1 | A result is accepted only from the approved database it was requested from. The evidence comes from the same session and batch as the data. |
+| R1 | A result is accepted only from the database it was requested from. The evidence comes from the same session and batch as the data. |
 | R2 | A unit is replaced whole or not at all. Nothing is merged row by row. |
 | R3 | A superseded result, **success or failure**, changes nothing. |
 | R4 | One node per identity. A duplicate key in a result is an error that names the query. |
@@ -86,7 +86,7 @@ Recommended by both reviews and adopted as defaults, which the user can change:
 
 ---
 
-## 3. Connections and database approval
+## 3. Connections and databases
 
 ### 3.1 Connection profile
 
@@ -98,9 +98,10 @@ A profile is a **route and a credential reference**. It is never evidence of whi
 | Label, colour, glyph | Required; no two profiles share a colour and glyph pair |
 | Address | An IP literal for local containers, or a DNS name for remote servers. `localhost` is refused with `127.0.0.1` offered, because another listener on the other address family can answer it. |
 | TLS name | The name the certificate is checked against. Defaults to the DNS name. |
-| TLS policy | Always encrypted. By default the certificate is remembered on first use, wherever the server is, because servers with a self-signed or expired certificate have to work without more settings [R]. The first connection is therefore not protected against another server in between; verifying is the setting for that. If a remembered certificate no longer matches, the login is not sent; both certificates are shown and the user accepts the new one in one action. Accepting says nothing about the databases, which are compared with their approvals as always. Measured: SQL Server without a certificate of its own makes a new one at every start, so a restarted container asks once. Trusting an unverified certificate is an explicit choice with a permanent badge. The adapter always sets both driver options and never relies on defaults. |
+| TLS policy | Always encrypted. By default the certificate is remembered on first use, wherever the server is, because servers with a self-signed or expired certificate have to work without more settings [R]. The first connection is therefore not protected against another server in between; verifying is the setting for that. If a remembered certificate no longer matches, the login is not sent; both certificates are shown and the user accepts the new one in one action. Accepting says nothing about the databases, which are compared with what is remembered of them as always. Measured: SQL Server without a certificate of its own makes a new one at every start, so a restarted container asks once. Trusting an unverified certificate is an explicit choice with a permanent badge. The adapter always sets both driver options and never relies on defaults. |
 | Login | Reference into the operating system's credential store (§8.1), or asked for each session. Connection strings never appear in logs or errors. |
-| Expected principal | Recorded at first approval. A different principal on reconnect is shown and forces visibility to be probed again. |
+| Environment | dev, staging, live, or not set. Not set counts as live. It applies to every database of the connection that has none of its own. |
+| Principal | Read from the server on every connect. If it changes, what is held becomes stale and visibility is probed again. |
 
 **Azure cloud service (later).** Use the server's full name, `<server>.database.windows.net`. Microsoft says to always use it in connection strings, and that logins made directly to a private IP address or to the `privatelink` name fail [V]. The peer address is shown as information and is never part of identity, because a gateway sits in between. A changed leaf certificate is not an alarm when the chain and the name verify.
 
@@ -108,7 +109,7 @@ A profile is a **route and a credential reference**. It is never evidence of whi
 
 The core keeps a registry of databases under each profile. It is refreshed on connect and on an explicit server refresh. If the login cannot list databases, one can be named by hand.
 
-Each entry holds: an internal id, the parent profile, the observed evidence with its strength, the approval revision, and an **environment: dev, staging, live, or unset. Unset counts as live.** Staging follows the dev rules everywhere except MCP, which needs dev.
+Each entry holds: an internal id, the parent profile, the observed evidence with its strength, the remembered evidence with its revision, and optionally an **environment of its own** (dev, staging or live) in place of the connection's. Staging follows the dev rules everywhere except MCP, which needs dev.
 
 | Platform | Equality evidence, per database | Strength |
 |---|---|---|
@@ -119,35 +120,49 @@ Each entry holds: an internal id, the parent profile, the observed evidence with
 Facts this rests on:
 
 - `database_guid` is NULL while a database is offline or will not start. Seeing its row needs ownership or a server-level permission, and its page does not list Azure SQL Database [V].
-- `create_date` changes when a database is renamed on SQL Server, but not on Azure [V]. A new name with the same GUID is therefore reported as "renamed", and still needs approval.
+- `create_date` changes when a database is renamed on SQL Server, but not on Azure [V]. A new name with the same GUID is therefore a renamed database, and the entry follows it: what was read under the old name is dropped, and the new name is remembered. If two databases have that GUID, as after attaching a copy of the files, neither is followed.
 - `physical_database_name` on Azure changes with the service level or a restore [V], so it is information only.
 - A cloned data volume can be indistinguishable from the original [E]. The details panel says so permanently.
 - The session id is compared only between the start and end of one read. It is never stored.
 
-A weaker observation never replaces a stronger approval. If the GUID was approved and is now hidden, the state is **cannot verify**, not "unchanged".
+**First sight is remembered without a question.** When a server lists a database that nothing is remembered of, its evidence is stored and logged, together with the server's certificate on the first connection. If it cannot be stored, the database is not read, because a later change could not be noticed. SQL Server's own databases (`master`, `model`, `msdb`, `tempdb`) are left out unless the user names them.
 
-### 3.3 The approval panel
+**From then on every read is compared with it:**
 
-One panel per server covers first contact, reconnects and refreshes. It groups databases so that recreating a dev container takes one action instead of one per database.
+| GUID | Name | Creation date | Result |
+|---|---|---|---|
+| Both visible, equal | Equal | Any | The same database |
+| Both visible, different | Equal | Any | Another database |
+| Hidden now or before | Equal | Equal | The same database, with a note |
+| Hidden now or before | Equal | Different | Another database |
+
+A weaker observation never replaces a stronger one: a GUID that was seen stays remembered while it is hidden, and one that becomes visible is added.
+
+### 3.3 A database that became another one
+
+Nothing is read from it, and what was read before is shown only as history, until the user accepts it. One page per connection shows every such database, so that recreating a dev container takes one action instead of one per database.
 
 ```
-+-- Databases on billing-dev   127.0.0.1:1433   login sa --------------------------------------------+
-| CHANGED (2)      [x] Billing    GUID 6f1d.. -> 51aa..   created 2026-12-01 -> 2026-12-16   was DEV |
-|   [select all]   [x] Archive    GUID 02bc.. -> 9e10..   created 2026-12-01 -> 2026-12-16   was DEV |
-| NEW (1)          [ ] Shop       GUID 77f0..             created 2026-12-16        environment [  v] |
-| CANNOT VERIFY(1)     Reports    GUID was 31c9.., now NULL; database is OFFLINE            [Retry]   |
-| NOT LISTED (1)       Legacy     approved 2026-11-20; not in the server's list now                   |
-| UNCHANGED (4)        Orders, Stock, Users, Audit                                    [show evidence] |
-| [Approve 2 selected]   [Set environment for selected v]   [Close]                                   |
-+-----------------------------------------------------------------------------------------------------+
++-- Changed databases on billing-dev   127.0.0.1:1433   CONNECTED   [Read the server list again] --+
+| 2 databases on this server have the name of one seen before, but are not the same database.      |
+| Billing  [Accept]        Before (since 2026-12-01 09:14)     Now                                 |
+|          GUID            6f1d2c3b-...                        51aa9e10-...                        |
+|          Created         2026-12-01T09:14:03.120             2026-12-16T13:55:40.311             |
+|          Server name     a7f3c2d1e0b9                        c41d9e7702ab                        |
+| Archive  [Accept]        ...                                                                     |
+| [Accept all 2]                                                                                   |
++--------------------------------------------------------------------------------------------------+
 ```
 
-- Nothing is preselected. "Select all" per group is one click.
-- Approval is stored per database, with a revision, and logged with the field-level difference.
-- An unchanged database stays usable while its siblings wait for approval.
-- The environment of a new database is never inherited silently.
-- A missing row is **not listed**, never "deleted". Microsoft documents that an offline database's row is hidden from low-privileged users [V].
-- Until a database is approved, the tool shows its evidence and nothing else: no tree, no search results, no names for editors later. Evidence read for approval is never kept as structure.
+- Accepting sends back a token for the evidence that was on screen. If another database answers by then, it is refused. Of several, all are accepted or none.
+- What was read from the earlier database is dropped when the new one is accepted.
+- Every step is logged with the complete old and new evidence.
+- The other databases of the connection stay usable meanwhile.
+- A database that is missing from the list is **not listed**, never "deleted". Microsoft documents that an offline database's row is hidden from low-privileged users [V]. It is shown only while something read from it is still held, and stays remembered.
+
+### 3.4 After connecting
+
+Connecting returns as soon as the server has answered. Its databases are then checked (§6.1) and their names loaded in the background, three at a time, or one at a time if any of them counts as live. Until its turn is over a database shows "checking". Each one appears when it is ready, so a slow or locked database holds up no other. On live this first load is the only read that nobody asked for.
 
 ---
 
@@ -221,7 +236,7 @@ Nothing else is loaded. Units live in memory only. Opening an object always read
 
 Each read runs on a catalog session that belongs to one profile and one database, with a lock timeout set on every checkout and a deadline on every call. The lock timeout must be set because SQL Server's default is to wait forever [V]. Whether it covers waits on catalog reads is not stated there [U, C7b], which is why the deadline exists as well.
 
-One batch contains: **header, content, content again, trailer.** Header and trailer carry the database evidence, principal and session id, and must match each other and the approval. Detail also returns the object's **actual** schema, name and key as read from the server. The expected values are never copied into the result as if they were evidence.
+One batch contains: **header, content, content again, trailer.** Header and trailer carry the database evidence, principal and session id, and must match each other and what is remembered of the database. Detail also returns the object's **actual** schema, name and key as read from the server. The expected values are never copied into the result as if they were evidence.
 
 Nothing inside a read is retried. A reset or timeout discards everything.
 
@@ -241,11 +256,11 @@ Checks on every accepted read: each child's parent is present, no key repeats, e
 
 ### 5.3 Publishing: one gate per database
 
-Each request records, before any I/O: the connection session number, the approval revision, the principal, the name-list revision, the unit key with its expected schema and name, and a sequence number for that unit.
+Each request records, before any I/O: the connection session number, the revision of what is remembered, the principal, the name-list revision, the unit key with its expected schema and name, and a sequence number for that unit.
 
 When it finishes, under one lock:
 
-1. **Discard** if the session number, approval revision or principal has changed, or if the unit was cancelled, dropped from memory or is no longer wanted.
+1. **Discard** if the session number, that revision or the principal has changed, or if the unit was cancelled, dropped from memory or is no longer wanted.
 2. **Discard** if a later request for the same unit has already finished, whether it succeeded or failed.
 3. **For detail and source:** the returned key, schema and name must equal the entry in the **current** name list. If not, attach nothing, show "moved or renamed since the names were read", and re-read the names. On a live database, offer that re-read as a button instead.
 4. **Publish** the whole unit. Names and edges are published together and advance the name-list revision when either differs.
@@ -273,7 +288,7 @@ A refresh never treats an equal `modify_date` as proof that nothing changed. Rec
 |---|---|---|
 | Transport | Connection | disconnected, connecting, port answers but no engine, certificate refused, login refused, connected, unreachable |
 | Availability | Database | online, not ready (with the engine's state word), catalog blocked, unknown |
-| Identity | Database | not approved, approved and matching, changed, cannot verify |
+| Identity | Database | unknown, matching, changed, not listed |
 | Coverage | Database | full, not proven |
 | Unit | Unit | not loaded, loading, read, stale, failed, no longer listed, dropped |
 
@@ -289,12 +304,12 @@ The core answers `may(action, target)` with allow or refuse plus a reason. The i
 
 | # | Condition | Show structure | Read or refresh | Search |
 |---|---|---|---|---|
-| 1 | Identity changed or cannot verify | Earlier data only in a labelled history view | Refuse until verified or approved | Excluded, and said so |
-| 2 | Not approved | Evidence panel only | Refuse until approved | Excluded, and said so |
+| 1 | Another database, or not listed | Earlier data only in a labelled history view | Refuse until accepted, or listed again | Excluded, and said so |
+| 2 | Nothing remembered of it | Only the reason | Refuse | Excluded, and said so |
 | 3 | Not connected | Held units, marked stale | Refuse; offer Connect | Held names, marked stale |
 | 4 | Not ready | Held units, marked stale | Retry only, with the engine's message | Held names, marked stale |
 | 5 | Catalog blocked | Held units, marked stale | Retry allowed | Held names, marked stale |
-| 6 | Connected, approved, online | Yes | Yes | Yes, with coverage |
+| 6 | Connected, matching, online | Yes | Yes | Yes, with coverage |
 
 A blocked catalog combined with a changed identity is row 1: **identity always wins**. Later stages add columns for complete, run, change and MCP. They do not add a second table.
 
@@ -330,7 +345,7 @@ Behaviour common to all: no modal dialogs; the connection, database, environment
 |     > sales                                                                                    |
 |       not read in this version: 2 user-defined types                                           |
 |   > Archive        DEV    NOT READY  RECOVERING                                   [Retry]      |
-|   > Shop                  NOT APPROVED                                            [Review]     |
+|   > Shop                  DIFFERENT DATABASE                                      [Review]     |
 | v [rL] live-main     CONNECTED   db.example.com:1433        app_reader                         |
 |   v Reporting      LIVE   read 13:58    96 tables visible to this login                        |
 | > [gM] old-dev       UNREACHABLE since 13:40   connection refused 127.0.0.1:1434    [Retry]    |
@@ -365,9 +380,9 @@ Behaviour common to all: no modal dialogs; the connection, database, environment
 
 This example shows a restricted login, to illustrate the partial states. DDL generated from such a unit is labelled incomplete.
 
-**Search.** Every result names its connection and database. The list always ends with what was and was not searched, for example: "searched names in 2 of 5 databases; not searched: Shop (not approved), Archive (not ready), Stock (names not loaded)". "No results" never appears without that line.
+**Search.** Every result names its connection and database. The list always ends with what was and was not searched, for example: "searched names in 2 of 5 databases; not searched: Shop (a different database), Archive (not ready), Stock (names not loaded)". "No results" never appears without that line.
 
-**Details panel**, for any node: address and peer, login and principal, database evidence and its strength, approval date and revision, TLS state, when the unit was read, the consistency method and **its stated limits**, coverage, and the exact catalog statement with a copy button.
+**Details panel**, for any node: address and peer, login and principal, database evidence and its strength, since when it is remembered, TLS state, when the unit was read, the consistency method and **its stated limits**, coverage, and the exact catalog statement with a copy button.
 
 **Verify**, on a new session, reports agreement or discrepancies and never "correct":
 
@@ -378,7 +393,7 @@ This example shows a restricted login, to illustrate the partial states. DDL gen
 | V3 | Each name resolved by the server returns the listed key |
 | V4 | Columns of every listed table and view, and of every loaded detail, against the second source |
 | V5 | Each loaded unit against a fresh read |
-| V6 | The database evidence against its approval |
+| V6 | The database evidence against what is remembered |
 
 A V6 difference also counts outside this view: everything held for the database is stale at once, and the server list is read again, so the database becomes "identity changed" if the program's own connection finds the same.
 
@@ -386,10 +401,10 @@ A V6 difference also counts outside this view: everything held for the database 
 
 ## 8. Structure of the program
 
-- **One Go process per user** owns connections, approvals, units and state. Wails v3 hosts the window through in-process bindings, with no TCP listener [U, X1 in §9]. The interface stores no structure of its own, so reloading it loses nothing.
+- **One Go process per user** owns connections, what is remembered of databases, units and state. Wails v3 hosts the window through in-process bindings, with no TCP listener [U, X1 in §9]. The interface stores no structure of its own, so reloading it loses nothing.
 - **Modules:** the core has no SQL. Adapters have no interface or caching logic. A dialect package does quoting and DDL generation without I/O.
 - **Stage 1 does not build the editor pipe or proxy.** They arrive with stage 4.
-- **Storage:** profiles, approvals and the approval log in the config folder; logs separately; both in the platform's standard places (§8.1) and readable by the current user only. Logs record codes and ids, never server message text.
+- **Storage:** profiles, databases and the log of what was remembered and accepted in the config folder; logs separately; both in the platform's standard places (§8.1) and readable by the current user only. Logs record codes and ids, never server message text.
 
 Catalog side of the adapter. The user-session side is designed with stage 2.
 
@@ -409,7 +424,7 @@ type Conn interface {
 }
 ```
 
-`ReadEvidence` holds what the server returned in the header and trailer, and whether the two passes matched. Only the core compares it with the approval and decides whether to publish. `Resolution` is found, not visible or missing, or cannot tell.
+`ReadEvidence` holds what the server returned in the header and trailer, and whether the two passes matched. Only the core compares it with what is remembered and decides whether to publish. `Resolution` is found, not visible or missing, or cannot tell.
 
 **Sessions:** one per database, kept open, so the tool never switches databases inside a session and does not log in again for every read. Calls for one database take turns on it. Its settings are sent in a batch of their own before each use: inside the reading batch they make the server compile every statement again (measured: six times slower). That first batch also shows whether a kept session is still alive; a dead one is replaced by a new login before anything is read. Verify opens its own session, and so will each query tab. Entra sign-in and the Azure cloud service wait until a database needs them.
 
@@ -429,7 +444,7 @@ Rules that keep this cheap:
 - **The core and adapters use no C code**, so they can be compiled for all six targets from one machine. Every change must compile for all six, which catches drift early. The SQLite driver lists all six [V]. The credential library supports the three systems [V].
 - **The window is the uncertain part.** Wails' pages could not be read for this version, so its support per system, its dependencies and whether each build must run on its own system are [U]. Settled by opening an empty window on the Windows machine and the Mac before any screen is written. The interface stays a plain web application, so the shell can be replaced.
 - **A platform is called supported only when its rows D1 to D5 in §9 pass on real hardware.** Until then it is "builds, untested". A failure outside Windows never holds up stage 1.
-- Profiles and approvals belong to one computer and are not synchronised.
+- Profiles and what is remembered belong to one computer and are not synchronised.
 - Troth on the Windows machine or the Mac may connect to the live database over the network. Nothing is ever installed on the live server.
 
 ---
@@ -440,7 +455,7 @@ Test ids in this section (C, B, P, F, M, X, U, D) are separate from the review's
 
 **Common setup.** Two SQL Server 2022 containers, A and B, matching the live server's major version, plus a proxy that can refuse, stall, reset or redirect. An independent admin connection applies changes and is the oracle. The test keeps its own model of what should exist. Mid-read tests pause **on the server**: the test build's batch waits for an application lock between sections, and the test holds that lock. Pausing the delivery of results does not count.
 
-The structure, approval and publication rows also run on the oldest dev version in use. Every row records the engine version. A skipped row names the capability it leaves unproven. Inherited rows whose text was only in v2.1, which was not in the review pack (C1 to C6, C9, C11, C12, M1 to M3), are written anew here from their use in the reviews.
+The structure, identity and publication rows also run on the oldest dev version in use. Every row records the engine version. A skipped row names the capability it leaves unproven. Inherited rows whose text was only in v2.1, which was not in the review pack (C1 to C6, C9, C11, C12, M1 to M3), are written anew here from their use in the reviews.
 
 ### Structure
 
@@ -468,14 +483,14 @@ The structure, approval and publication rows also run on the oldest dev version 
 | C19 | Restricted login; visible table with a foreign key to a hidden one | The list loads. The end says "a table this login cannot see". No "catalog changing". |
 | C20 | Restricted login; revoke access to one referencing table, then refresh | "No longer listed"; "Referenced by" claims only what is visible; never "dropped" |
 
-### Databases and approval
+### Databases and identity
 
 | # | Do | Expect |
 |---|---|---|
-| B1 | Approve three databases, replace one, hide one, add one, then refresh | The unchanged database keeps working. The others appear in their own groups. No approval carries over. |
-| B2 | Recreate the container with ten databases | One panel and one bulk action; ten separate approvals in the log |
-| B3 | Reconnect with a login that cannot see the GUID | Cannot verify; no structure shown as current |
-| B4 | Rename a database | Reported as renamed; needs approval |
+| B1 | Connect to three databases, replace one, hide one, add one, then refresh | The unchanged and the new database work. The replaced one waits to be accepted. The hidden one is not listed. Nothing read from one is shown under another. |
+| B2 | Recreate the container with ten databases | One page and one action; ten separate entries in the log |
+| B3 | Reconnect with a login that cannot see the GUID | The same database if its name and creation date match; the GUID stays remembered |
+| B4 | Rename a database | Followed to its new name; nothing read under the old name is shown |
 | B5 | Start B from a copy of A's volume | Treated as the same; the limit is stated in the details panel |
 | B6 | Leave the environment unset | Treated as live: no automatic refresh |
 
@@ -487,7 +502,7 @@ The structure, approval and publication rows also run on the oldest dev version 
 | P2 | An old read fails after a newer one succeeds | No error, no stale mark |
 | P3 | Pause a detail read, move the table to `sales` without refreshing names, release | Nothing attaches under `dbo`; a retry or "moved or renamed" is shown |
 | P4 | Pause a read, reconnect, release | Discarded |
-| P5 | Pause a read, change approval or principal, release | Discarded |
+| P5 | Pause a read, change the environment or the principal, release | Discarded |
 | P6 | Close the object during its read | Discarded; memory is released |
 | P7 | Change only a foreign key, then refresh | Both directions update together |
 | P8 | Cut the connection at many points in a batch | Nothing partial is shown |
@@ -500,13 +515,13 @@ The structure, approval and publication rows also run on the oldest dev version 
 | F2 | Accept then close, stall, reset or send garbage; pause the container | "The port answers but no database engine does", within the deadline |
 | F3 | Hold one database in `RESTORING` | Not ready, with the engine's word; siblings work |
 | F4 | Stop A, restart the tool, start B on the same port | Identity changed for every database |
-| F5 | Restart the same container | The new certificate is shown and accepted once; then the databases match their approvals; old units stay stale until re-read |
+| F5 | Restart the same container | The new certificate is shown and accepted once; then the databases still match; old units stay stale until re-read |
 | F6 | Drop the network | Every call ends within its limit |
 | F7 | Wrong password | Login refused, with no invented cause |
 | F8 | Two listeners on `127.0.0.1` and `[::1]` | The literal address is the one reached; `localhost` refused |
 | F9 | Blocked catalog and changed identity at once | Identity changed, on every screen |
 | F10 | Remote DNS name: valid certificate, wrong name, rotated certificate | Verify: accepted, refused, accepted. A self-signed, expired certificate: remembered or trusted; refused by verify |
-| F11 | The Azure SQL Edge container: the structure, approval and publication rows | Same results, or each difference listed. The evidence it returns is recorded. **Support is not claimed until this passes.** |
+| F11 | The Azure SQL Edge container: the structure, identity and publication rows | Same results, or each difference listed. The evidence it returns is recorded. **Support is not claimed until this passes.** |
 
 ### Several connections, safety and content
 
@@ -521,7 +536,7 @@ The structure, approval and publication rows also run on the oldest dev version 
 | X3 | Plant known secrets in the password, server errors and definitions | Absent from logs and config |
 | X4 | Record all statements sent | Only the fixed catalog statements |
 | U1 | One assertion per row of §6.2 and mark of §6.3, on every screen | Text and behaviour match |
-| U2 | Keyboard only: connect, approve, find a table, open it, follow a foreign key | Completes |
+| U2 | Keyboard only: connect, find a table, open it, follow a foreign key | Completes |
 
 ### Platforms
 
@@ -529,7 +544,7 @@ Run on Windows x64 for stage 1, and on any other platform before it is called su
 
 | # | Do | Expect |
 |---|---|---|
-| D1 | Start, connect, approve, open a table, restart | Works; profiles and approvals are still there |
+| D1 | Start, connect, open a table, restart | Works; profiles and what is remembered are still there |
 | D2 | Save a password, restart, reconnect; then repeat with no credential store available | Stored in the system's store; without one, asked for each session and never written to a file |
 | D3 | Inspect the config and log folders as another user | Not readable |
 | D4 | Start a second copy | The first window comes forward; there is still one owner |
@@ -587,7 +602,7 @@ All 39 findings have a place. Items marked **stage 1** are specified above. The 
 
 - **X2:** the session's server, database, principal and mode are checked before the first statement and after every reacquisition. Test: swap the server after the catalog check; the replacement receives no user SQL.
 - **X2, X14, `USE` on dev and staging:** allowed when every target database is approved for the operation. Each result shows the database it ran in. `USE Billing; SELECT…; USE Archive; SELECT…; USE Billing;` must label the results Billing and Archive. The first thing to test is whether the driver reports context changes in order with the rows [U]. If it does not, results after a mid-batch `USE` are labelled "database uncertain". If the tool cannot establish that a target is **permitted**, it refuses.
-- **X1 in queries:** on a dev or staging database, a reference to a live, unset or unapproved database is refused where it can be seen in the text. Synonyms, dynamic SQL and linked servers can hide one, so only a restricted login prevents it. The tool says so.
+- **X1 in queries:** on a dev or staging database, a reference to a live, unset or changed database is refused where it can be seen in the text. Synonyms, dynamic SQL and linked servers can hide one, so only a restricted login prevents it. The tool says so.
 - **X5, live queries:** with a reviewed, restricted login the mode reads "Read-only, enforced by the server". With any other login, queries need an override that:
   - is explicit and lasts for one session;
   - ends on disconnect, reconnect or identity change;

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"troth/internal/api"
@@ -12,35 +11,15 @@ import (
 	m "troth/internal/model"
 )
 
-// probeAll probes every approved, matching database, in id order. It reports
-// whether a session ended during a probe.
-func (c *Core) probeAll(ctx context.Context, profile *profileState, session uint64) (aSessionEnded bool) {
-	c.mu.Lock()
-	var ids []m.DatabaseID
-	for databaseID, database := range profile.databases {
-		if database.approval != nil && database.comparison.identity == api.Matching {
-			ids = append(ids, databaseID)
-		}
-	}
-	c.mu.Unlock()
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for _, databaseID := range ids {
-		if c.probe(ctx, profile, session, databaseID, false) {
-			aSessionEnded = true
-		}
-	}
-	return aSessionEnded
-}
-
 // probe establishes readiness: ONLINE and a session in the database returned
-// its own evidence, which matches the approval (section 6.1).
+// its own evidence, which matches what is remembered (section 6.1).
 // force probes even when the server's list reports a state other than ONLINE;
 // it is the user's retry. It reports whether its session ended, which the
 // caller must follow up with the server (see afterSessionEnded).
 func (c *Core) probe(ctx context.Context, profile *profileState, session uint64, databaseID m.DatabaseID, force bool) (sessionEnded bool) {
 	c.mu.Lock()
 	database, ok := profile.databases[databaseID]
-	if !ok || profile.session != session || profile.conn == nil || database.approval == nil || database.comparison.identity != api.Matching {
+	if !ok || profile.session != session || profile.conn == nil || database.known == nil || database.comparison.identity != api.Matching {
 		c.mu.Unlock()
 		return false
 	}
@@ -48,8 +27,8 @@ func (c *Core) probe(ctx context.Context, profile *profileState, session uint64,
 		c.mu.Unlock()
 		return false
 	}
-	conn, ref, revision, principal := profile.conn, database.ref(profile.settings.ID), database.approval.Revision, profile.principal()
-	approved := config.CloneEvidence(database.approval.Evidence)
+	conn, ref, revision, principal := profile.conn, database.ref(profile.settings.ID), database.known.Revision, profile.principal()
+	known := config.CloneEvidence(database.known.Evidence)
 	database.probeSeq++
 	seq := database.probeSeq
 	c.mu.Unlock()
@@ -65,7 +44,7 @@ func (c *Core) probe(ctx context.Context, profile *profileState, session uint64,
 	// Like gate rule 2: a probe that started earlier than one that already
 	// finished changes nothing, success or failure (review 24).
 	supersededByLaterProbe := seq < database.probeFinished
-	if profile.session != session || profile.databases[databaseID] != database || database.approvalRev() != revision || profile.principal() != principal || supersededByLaterProbe {
+	if profile.session != session || profile.databases[databaseID] != database || database.knownRevision() != revision || profile.principal() != principal || supersededByLaterProbe {
 		c.mu.Unlock()
 		return false
 	}
@@ -74,7 +53,7 @@ func (c *Core) probe(ctx context.Context, profile *profileState, session uint64,
 	if err != nil {
 		toClose = c.probeFailedLocked(profile, database, err)
 	} else {
-		c.probeAnsweredLocked(profile, database, ref, approved, principal, stamp)
+		c.probeAnsweredLocked(profile, database, ref, known, principal, stamp)
 	}
 	c.emitLocked(profile.settings.ID, database.id, nil)
 	c.mu.Unlock()
@@ -118,17 +97,17 @@ func (c *Core) probeFailedLocked(profile *profileState, database *databaseState,
 
 // probeAnsweredLocked judges the evidence a session in the database returned.
 // A different identity is recorded together with the evidence that showed it,
-// so the approval panel offers exactly what it describes (review 9).
-func (c *Core) probeAnsweredLocked(profile *profileState, database *databaseState, ref m.DatabaseRef, approved m.DatabaseEvidence, principal string, stamp m.Stamp) {
+// so the window offers exactly what it describes (review 9).
+func (c *Core) probeAnsweredLocked(profile *profileState, database *databaseState, ref m.DatabaseRef, known m.DatabaseEvidence, principal string, stamp m.Stamp) {
 	evidence := config.CloneEvidence(stamp.Evidence)
 	if evidence.ServerName == "" && profile.server != nil {
 		evidence.ServerName = profile.server.ServerName
 	}
-	comparison := compareEvidence(&approved, &evidence)
+	comparison := compareEvidence(&known, &evidence)
 	answeredForAnotherName := evidence.Name != ref.Name
 	if answeredForAnotherName {
-		comparison = evidenceComparison{identity: api.Changed, group: api.GroupChanged, diffs: comparison.diffs, canApprove: false,
-			reason: fmt.Sprintf("a session opened in %q reported %q; refresh the server list to review it", ref.Name, evidence.Name)}
+		comparison = evidenceComparison{identity: api.Changed, diffs: comparison.diffs,
+			reason: fmt.Sprintf("a session opened in %q reported %q; refresh the server to see which database it is", ref.Name, evidence.Name)}
 	}
 	switch {
 	case comparison.identity != api.Matching:
@@ -161,7 +140,8 @@ func (c *Core) probeAnsweredLocked(profile *profileState, database *databaseStat
 	}
 }
 
-// probeEvidence opens a session in a database named by hand to read its evidence.
+// probeEvidence opens a session in a database named by hand, which the login
+// cannot list, to read its evidence.
 func (c *Core) probeEvidence(ctx context.Context, profile *profileState, session uint64, databaseID m.DatabaseID) {
 	c.mu.Lock()
 	database, ok := profile.databases[databaseID]
@@ -191,6 +171,7 @@ func (c *Core) probeEvidence(ctx context.Context, profile *profileState, session
 	}
 	database.observed = &evidence
 	c.recomputeIdentityLocked(profile, database)
+	c.rememberLocked(profile)
 	c.emitLocked(profile.settings.ID, database.id, nil)
 }
 

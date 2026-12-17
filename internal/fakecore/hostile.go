@@ -41,9 +41,9 @@ var Hostile = struct {
 
 // hostileDB adds a database whose names and definitions are hostile (row
 // X2), to show that the window renders them as text.
-func hostileDB(fake *Fake, conn *fakeConnection, readTime, approvedOn time.Time) {
+func hostileDB(fake *Fake, conn *fakeConnection, readTime, knownSince time.Time) {
 	hostile := Hostile
-	db := conn.addDB("hostile", hostile.DBName, m.EnvDev, m.CoverageFull, approvedOn)
+	db := conn.addDB("hostile", hostile.DBName, m.CoverageFull, knownSince)
 	for _, name := range []string{hostile.Script, hostile.RLO, hostile.Controls, hostile.ZeroWidth, hostile.Head, hostile.Img, hostile.ArabicMark, hostile.C1, hostile.Nul} {
 		db.add("dbo", name, m.ClassTable)
 	}

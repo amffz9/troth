@@ -143,7 +143,7 @@ func (unit *unitState) loading() bool { return len(unit.flights) > 0 }
 // evictLocked drops the least recently used detail and source units beyond
 // the limit (section 4.4, review 35). Displayed objects and units with reads
 // in flight are never dropped. Names units are deliberately not bounded:
-// there is one per approved database, the tree displays it, and search,
+// there is one per database, the tree displays it, and search,
 // every object view and every source view need it, so dropping it would empty
 // the tree; its size follows the number of objects in the database.
 func (c *Core) evictLocked() {

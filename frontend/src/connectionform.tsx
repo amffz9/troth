@@ -103,6 +103,23 @@ function ConnectionForm(props: { tab: ConnectionTab }) {
           </span>
         </label>
         <label>
+          Environment
+          <select
+            value={draftProfile.environment ?? ""}
+            onChange={set("environment")}
+            aria-describedby="hint-environment"
+          >
+            <option value="">not set</option>
+            <option value="dev">dev</option>
+            <option value="staging">staging</option>
+            <option value="live">live</option>
+          </select>
+          <span class="field-hint" id="hint-environment">
+            On dev and staging, what is open is read again when you come back to this window. On live, and
+            while this is not set, nothing is read again unless you ask.
+          </span>
+        </label>
+        <label>
           Address
           <input
             value={draftProfile.host}
@@ -272,6 +289,7 @@ function dirty(tab: ConnectionTab): boolean {
     saved.label !== draftProfile.label ||
     saved.colour !== draftProfile.colour ||
     saved.glyph !== draftProfile.glyph ||
+    (saved.environment ?? "") !== (draftProfile.environment ?? "") ||
     saved.host !== draftProfile.host ||
     String(saved.port) !== String(draftProfile.port) ||
     (saved.tlsName ?? "") !== (draftProfile.tlsName ?? "") ||

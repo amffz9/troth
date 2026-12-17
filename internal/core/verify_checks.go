@@ -46,7 +46,7 @@ func (c *Core) verifyEvidence(ctx context.Context, conn m.Conn, capture verifyCa
 	}
 	if inList == nil {
 		result.differ("the database is not in the new session's server list")
-	} else if comparison := compareEvidence(&capture.approved, inList); comparison.identity != api.Matching {
+	} else if comparison := compareEvidence(&capture.known, inList); comparison.identity != api.Matching {
 		result.differ("server list: %s", strings.Join(append(comparison.diffs, comparison.reason), "; "))
 	}
 	stamp, ok := c.verifyProbe(ctx, conn, capture, result, "a session in the database")
@@ -57,7 +57,7 @@ func (c *Core) verifyEvidence(ctx context.Context, conn m.Conn, capture verifyCa
 }
 
 // verifyProbe opens a session in the database and compares its evidence with
-// the approval; differences are recorded in r under the given label.
+// what is remembered; differences are recorded in r under the given label.
 func (c *Core) verifyProbe(ctx context.Context, conn m.Conn, capture verifyCapture, result *checkResult, label string) (m.Stamp, bool) {
 	callCtx, cancel := c.callCtx(ctx)
 	stamp, err := conn.Probe(callCtx, capture.ref)
@@ -69,7 +69,7 @@ func (c *Core) verifyProbe(ctx context.Context, conn m.Conn, capture verifyCaptu
 		result.skip("%s could not be opened: %s", label, errorMessage(err))
 		return m.Stamp{}, false
 	}
-	if comparison := compareEvidence(&capture.approved, &stamp.Evidence); comparison.identity != api.Matching {
+	if comparison := compareEvidence(&capture.known, &stamp.Evidence); comparison.identity != api.Matching {
 		result.differ("%s: %s", label, strings.Join(append(comparison.diffs, comparison.reason), "; "))
 		return stamp, false
 	}

@@ -11,11 +11,11 @@ import (
 
 // A restarted SQL Server presents a new certificate. The connection is
 // refused with both certificates shown; after the user accepts the new one,
-// the databases match their approvals again.
+// the databases match again.
 func TestRestartedServerCertificateIsAccepted(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	if pinned := f.connectionView(f.profileID).Profile.PinnedCert; pinned != "c0ffeesrvA" {
-		t.Fatalf("remembered at first approval: %q", pinned)
+		t.Fatalf("remembered at the first connection: %q", pinned)
 	}
 	f.loadNames(f.profileID, f.billingID)
 	f.catalog.SetCert("deadbeef")
@@ -35,7 +35,7 @@ func TestRestartedServerCertificateIsAccepted(t *testing.T) {
 		t.Fatalf("after accepting: %s %+v %q", accepted.Transport, accepted.CertificateChange, accepted.Profile.PinnedCert)
 	}
 	if identity := f.databaseView(f.profileID, f.billingID).Identity; identity != api.Matching {
-		t.Fatalf("the same database must still match its approval: %s", identity)
+		t.Fatalf("the same database must still match: %s", identity)
 	}
 	if held := f.heldNames(f.profileID, f.billingID); held.Database.Names.Mark.Kind != api.MarkStale {
 		t.Fatalf("names read before the restart stay stale until read again: %+v", held.Database.Names.Mark)
@@ -66,9 +66,9 @@ func TestOnlyTheShownCertificateIsAccepted(t *testing.T) {
 	}
 }
 
-// Accepting a certificate approves no database: a replaced server still
+// Accepting a certificate accepts no database: a replaced server still
 // reports every identity as changed.
-func TestAcceptedCertificateApprovesNothing(t *testing.T) {
+func TestAcceptedCertificateAcceptsNoDatabase(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	replacement := f.server("replacement")
 	replacement.AddDB("Billing", "99990000-0000-0000-0000-000000000009", "2026-12-16T09:00:00.000")
@@ -82,8 +82,25 @@ func TestAcceptedCertificateApprovesNothing(t *testing.T) {
 	}
 }
 
+// A certificate that changes while connected ends the connection, as if the
+// server had been refused when connecting.
+func TestCertificateChangedWhileConnected(t *testing.T) {
+	f := newFixture(t, m.EnvDev)
+	f.catalog.SetCert("deadbeef")
+
+	view := f.refresh(f.profileID)
+
+	if view.Transport != api.CertificateRefused || view.CertificateChange == nil || view.CertificateChange.Presented != "deadbeef" {
+		t.Fatalf("want a refused certificate: %s %+v", view.Transport, view.CertificateChange)
+	}
+	if f.databaseView(f.profileID, f.billingID).Read.Allow {
+		t.Fatal("nothing may be read on it")
+	}
+}
+
 func pinEntries(t *testing.T, e *harness) []config.LogEntry {
 	t.Helper()
+	e.core.wg.Wait()
 	store, err := config.Open(e.configDir)
 	if err != nil {
 		t.Fatal(err)

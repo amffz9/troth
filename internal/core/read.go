@@ -26,7 +26,7 @@ func (c *Core) startReadLocked(profile *profileState, database *databaseState, u
 	ctx, cancel := context.WithCancel(c.root)
 	inFlight.cancel = cancel
 	c.wg.Add(1)
-	go c.run(ctx, inFlight, approvedEvidenceLocked(database))
+	go c.run(ctx, inFlight, knownEvidenceLocked(database))
 	c.emitLocked(profile.settings.ID, database.id, keyPtr(unit.ref))
 	return inFlight
 }
@@ -51,7 +51,7 @@ func captureLocked(profile *profileState, database *databaseState, unit *unitSta
 	captured := ticket{
 		unit:          unit.ref,
 		session:       profile.session,
-		approval:      database.approvalRev(),
+		revision:      database.knownRevision(),
 		principal:     profile.principal(),
 		namesRevision: database.namesRevision,
 		validity:      database.validity,
@@ -67,12 +67,12 @@ func captureLocked(profile *profileState, database *databaseState, unit *unitSta
 	return captured
 }
 
-// approvedEvidenceLocked is a copy of the evidence the user approved.
-func approvedEvidenceLocked(database *databaseState) *m.DatabaseEvidence {
-	if database.approval == nil {
+// knownEvidenceLocked is a copy of the evidence remembered of a database.
+func knownEvidenceLocked(database *databaseState) *m.DatabaseEvidence {
+	if database.known == nil {
 		return nil
 	}
-	evidence := config.CloneEvidence(database.approval.Evidence)
+	evidence := config.CloneEvidence(database.known.Evidence)
 	return &evidence
 }
 
@@ -89,7 +89,7 @@ func keyPtr(ref unitRef) *m.ObjectKey {
 // only if both were made in the same world (gate rule 1) and expect the same
 // object.
 func sameCapture(a, b ticket) bool {
-	if a.session != b.session || a.approval != b.approval || a.principal != b.principal || a.epoch != b.epoch || a.namesRevision != b.namesRevision || a.validity != b.validity {
+	if a.session != b.session || a.revision != b.revision || a.principal != b.principal || a.epoch != b.epoch || a.namesRevision != b.namesRevision || a.validity != b.validity {
 		return false
 	}
 	if (a.expect == nil) != (b.expect == nil) {
@@ -130,12 +130,12 @@ type payload struct {
 }
 
 // run performs the attempts of one flight on its own goroutine.
-func (c *Core) run(ctx context.Context, inFlight *flight, approved *m.DatabaseEvidence) {
+func (c *Core) run(ctx context.Context, inFlight *flight, known *m.DatabaseEvidence) {
 	defer c.wg.Done()
 	defer inFlight.cancel()
 	for attempt := 1; ; attempt++ {
 		start := c.clock.Now()
-		result, read := c.attempt(ctx, inFlight.ticket, approved)
+		result, read := c.attempt(ctx, inFlight.ticket, known)
 		end := c.clock.Now()
 
 		c.mu.Lock()
@@ -196,7 +196,7 @@ func (c *Core) gateNowLocked(inFlight *flight) (*profileState, *databaseState, g
 		now.cancelled = true
 	}
 	now.session = profile.session
-	now.approval = database.approvalRev()
+	now.revision = database.knownRevision()
 	now.principal = profile.principal()
 	now.validity = database.validity
 	now.epoch = inFlight.unit.epoch
@@ -209,7 +209,7 @@ func (c *Core) gateNowLocked(inFlight *flight) (*profileState, *databaseState, g
 
 // attempt does one adapter call with a deadline and examines the answer. No
 // lock is held.
-func (c *Core) attempt(ctx context.Context, captured ticket, approved *m.DatabaseEvidence) (outcome, payload) {
+func (c *Core) attempt(ctx context.Context, captured ticket, known *m.DatabaseEvidence) (outcome, payload) {
 	if captured.conn == nil {
 		return outcome{err: errNoConnection}, payload{}
 	}
@@ -219,7 +219,7 @@ func (c *Core) attempt(ctx context.Context, captured ticket, approved *m.Databas
 	if answer.err != nil {
 		answer.err = c.normalise(callCtx, answer.err)
 	}
-	return examine(captured, approved, answer)
+	return examine(captured, known, answer)
 }
 
 var errNoConnection = &m.Error{Kind: m.ErrInterrupted, Message: "no connection"}
@@ -236,20 +236,20 @@ type adapterAnswer struct {
 // examine runs the checks on an answer that need no state: the stamps (rule
 // R1), the two passes (section 5.2) and the content's own consistency. The
 // error in the answer is already normalised.
-func examine(captured ticket, approved *m.DatabaseEvidence, answer adapterAnswer) (outcome, payload) {
+func examine(captured ticket, known *m.DatabaseEvidence, answer adapterAnswer) (outcome, payload) {
 	read := answer.read
 	if answer.err != nil {
 		// The answer may say which database gave it even if its content could
 		// not be used: "object not found" from a replaced database is first of
 		// all a replaced database. Without evidence only the error counts.
-		problem := checkStamps(read.evidence, approved, captured.ref, captured.principal)
+		problem := checkStamps(read.evidence, known, captured.ref, captured.principal)
 		if problem != nil && problem.kind != problemInvalid {
 			return outcome{evidence: problem}, payload{}
 		}
 		return outcome{err: answer.err}, payload{}
 	}
 	result := outcome{returned: answer.returned}
-	if problem := checkStamps(read.evidence, approved, captured.ref, captured.principal); problem != nil {
+	if problem := checkStamps(read.evidence, known, captured.ref, captured.principal); problem != nil {
 		result.evidence = problem
 		return result, payload{}
 	}

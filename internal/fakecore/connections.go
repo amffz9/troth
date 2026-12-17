@@ -42,6 +42,8 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 		return api.ConnectionView{}, errors.New("The port must be between 1 and 65535.")
 	case profile.User == "":
 		return api.ConnectionView{}, errors.New("A login is required.")
+	case !profile.Environment.Valid():
+		return api.ConnectionView{}, errors.New("Unknown environment.")
 	}
 	for _, conn := range f.conns {
 		if conn.profile.ID != profile.ID && conn.profile.Colour == profile.Colour && conn.profile.Glyph == profile.Glyph {
@@ -59,7 +61,6 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 		if err != nil {
 			return api.ConnectionView{}, err
 		}
-		profile.Principal = conn.profile.Principal
 		routeChanged := !sameRoute(conn.profile, profile)
 		conn.profile = profile
 		if routeChanged && (conn.transport == api.Connected || conn.transport == api.Connecting) {
@@ -99,7 +100,8 @@ func (f *Fake) DeleteConnection(ctx context.Context, id m.ProfileID) error {
 }
 
 // Connect asks for a password when none is saved, shows the connection as
-// connecting for a moment, then runs the connection's scripted outcome.
+// connecting for a moment, then runs the connection's scripted outcome. The
+// names of its databases are there at once; the real core loads them after it.
 func (f *Fake) Connect(ctx context.Context, id m.ProfileID, password string) (api.ConnectionView, error) {
 	f.mu.Lock()
 	conn, err := f.conn(id)
@@ -129,6 +131,13 @@ func (f *Fake) Connect(ctx context.Context, id m.ProfileID, password string) (ap
 		conn.onConnect(f, conn, password)
 	} else {
 		conn.transport, conn.since = api.Connected, f.now()
+	}
+	if conn.transport == api.Connected {
+		for _, db := range conn.dbs {
+			if db.identity == api.Matching && db.availability == api.AvailOnline {
+				f.readNames(db)
+			}
+		}
 	}
 	f.emit(api.Event{Profile: id})
 	return f.connView(conn), nil
@@ -199,7 +208,7 @@ func (f *Fake) RefreshServer(ctx context.Context, id m.ProfileID) (api.Connectio
 }
 
 // AcceptCertificate remembers the certificate the server presented, if it is
-// the one the user was shown. It does not connect and approves nothing.
+// the one the user was shown. It does not connect and accepts no database.
 func (f *Fake) AcceptCertificate(ctx context.Context, id m.ProfileID, presented string) (api.ConnectionView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -227,7 +236,7 @@ func (f *Fake) FocusGained(ctx context.Context) {
 	defer f.mu.Unlock()
 	for _, conn := range f.conns {
 		for _, db := range conn.dbs {
-			if db.env.AutoRefreshAllowed() && db.loaded && conn.transport == api.Connected && db.identity == api.Matching && db.availability == api.AvailOnline && db.names.State == api.UnitRead {
+			if environmentOf(conn, db).AutoRefreshAllowed() && db.loaded && conn.transport == api.Connected && db.identity == api.Matching && db.availability == api.AvailOnline && db.names.State == api.UnitRead {
 				at := f.now()
 				db.names.Mark = namesMark(db, at)
 				f.emit(api.Event{Profile: conn.profile.ID, Database: db.id})
@@ -244,7 +253,7 @@ func connectNewProfile(f *Fake, c *fakeConnection, _ string) {
 
 // connectRestarted is restarted-dev's outcome: a container that was started
 // again. It is refused until its new certificate is accepted. Then its
-// databases are compared with their approvals as always: Tickets is the same,
+// databases are compared with what is remembered: Tickets is the same,
 // and Metrics was made anew.
 func connectRestarted(fake *Fake, conn *fakeConnection, _ string) {
 	if conn.profile.PinnedCert != restartedCert {
@@ -256,16 +265,15 @@ func connectRestarted(fake *Fake, conn *fakeConnection, _ string) {
 	conn.server = &m.ServerInfo{ServerName: "c41d9e7702ab", Version: "16.00.4165", Edition: "Developer Edition (64-bit)", Principal: "sa", IsSysadmin: true,
 		PeerAddress: "127.0.0.1:1470", TLSState: "Encrypted. Certificate remembered on first use; it matches.", CertSHA256: restartedCert, CanListAll: true}
 	if metrics, err := conn.db("p-restarted/metrics"); err == nil && metrics.identity == api.Matching {
-		metrics.identity, metrics.group = api.Changed, api.GroupChanged
+		metrics.identity = api.Changed
 		metrics.observed = evidenceOf("Metrics", "c0de0000-0000-4f00-9a1b-00000000f002", "2026-12-16T13:20:11.000", "ONLINE", "c41d9e7702ab")
 		metrics.differences = []string{"GUID c0de0000… (new), created 2026-12-16T13:20:11.000"}
-		metrics.token = "tok-metrics-changed"
 	}
 }
 
 // connectStaging is staging-copy's outcome, the keyboard walk-through of
 // row U2: the password "wrong" is refused; any other connects and finds two
-// new databases waiting for approval.
+// new databases.
 func connectStaging(fake *Fake, conn *fakeConnection, password string) {
 	if password == "wrong" {
 		conn.transport, conn.since, conn.message = api.LoginRefused, fake.now(), "Login refused by the server. The server did not say why."
@@ -278,11 +286,8 @@ func connectStaging(fake *Fake, conn *fakeConnection, password string) {
 		return
 	}
 	for _, name := range []string{"Crm", "Ops"} {
-		db := conn.addDB(strings.ToLower(name), name, m.EnvUnset, m.CoverageFull, fake.now())
-		db.identity, db.group, db.approved, db.approvedAt = api.NotApproved, api.GroupNew, nil, nil
+		db := conn.addDB(strings.ToLower(name), name, m.CoverageFull, fake.now())
 		db.observed.CreateDate = "2026-12-16T12:01:09.553"
-		db.differences = []string{"First seen on this connection."}
-		db.token = "tok-" + strings.ToLower(name) + "-new"
 		db.generate = smallTenant
 	}
 }

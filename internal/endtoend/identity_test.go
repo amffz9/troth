@@ -11,16 +11,17 @@ import (
 	"troth/internal/testkit"
 )
 
-// D1: profiles and approvals survive a restart, and the structure opens again
-// without a second approval.
-func TestD1RestartKeepsApprovals(t *testing.T) {
+// D1: a new connection shows its databases without a question, and what is
+// remembered of them survives a restart.
+func TestD1RestartKeepsWhatIsRemembered(t *testing.T) {
 	server := shared(t)
 	makeDatabase(t, server, "E2E_D1", "CREATE TABLE dbo.Orders (Id int NOT NULL, Total money NULL)")
 	troth := startTool(t)
 	profile := troth.addConnection("Shared", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.requireNotShown(profile, "E2E_D1", nil)
-	troth.approve(profile, "E2E_D1")
+	if opened := troth.database(profile, "E2E_D1"); opened.Names.State != api.UnitRead || opened.Availability != api.AvailOnline {
+		t.Errorf("after connecting: names %s, availability %s", opened.Names.State, opened.Availability)
+	}
 	before := troth.readObject(profile, troth.readNames(profile, "E2E_D1"), "dbo.Orders")
 
 	troth.restart()
@@ -38,7 +39,7 @@ func TestD1RestartKeepsApprovals(t *testing.T) {
 }
 
 // F4 and B2: a different server behind the same address, holding databases
-// with the same names, inherits no approval. One action approves all ten.
+// with the same names, is not taken for the first. One action accepts all ten.
 func TestF4ReplacedServerIsNotTrusted(t *testing.T) {
 	old := ownServer(t, "f4-old")
 	var names []string
@@ -51,7 +52,6 @@ func TestF4ReplacedServerIsNotTrusted(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Shop", old.Port, "sa", old.Password)
 	troth.connect(profile)
-	troth.approve(profile, names...)
 	opened := troth.readObject(profile, troth.readNames(profile, "Shop01"), "dbo.Orders")
 
 	replacement, err := testkit.Replace(testContext(t), old, testkit.StartOptions{Image: testkit.Image2022, Tag: "e2e-f4-new"})
@@ -76,13 +76,13 @@ func TestF4ReplacedServerIsNotTrusted(t *testing.T) {
 		troth.requireNotShown(profile, name, &opened.Key)
 	}
 
-	troth.approve(profile, names...)
+	troth.accept(profile, names...)
 	view := troth.readObject(profile, troth.readNames(profile, "Shop01"), "dbo.Orders")
 	if columns(view) != "NewColumn int" {
-		t.Errorf("after approving the new server: %q", columns(view))
+		t.Errorf("after accepting the new server: %q", columns(view))
 	}
-	if approvals := strings.Count(troth.fileText("approvals.log"), `"action":"approve"`); approvals != 20 {
-		t.Errorf("approvals.log has %d approvals, want ten for each server", approvals)
+	if accepted := strings.Count(troth.fileText("approvals.log"), `"action":"accept"`); accepted != 10 {
+		t.Errorf("the log has %d accepted databases, want ten", accepted)
 	}
 }
 
@@ -94,7 +94,6 @@ func TestF5RestartedServerStillMatches(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Shop", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "Shop")
 	key := troth.readObject(profile, troth.readNames(profile, "Shop"), "dbo.Orders").Key
 
 	if err := server.Restart(testContext(t)); err != nil {
@@ -109,13 +108,10 @@ func TestF5RestartedServerStillMatches(t *testing.T) {
 	waitOnline(t, server, "Shop")
 	troth.reconnect(profile)
 
-	// For a moment after a start the server lists the database as online but
-	// not yet its GUID. Until then it cannot be verified; it is never "changed".
-	for deadline := time.Now().Add(time.Minute); troth.database(profile, "Shop").Identity != api.Matching; time.Sleep(200 * time.Millisecond) {
-		if database := troth.database(profile, "Shop"); database.Identity != api.CannotVerify || time.Now().After(deadline) {
-			t.Fatalf("identity %s, want matching: %s", database.Identity, database.Read.Reason)
-		}
-		troth.refresh(profile)
+	// For a moment after a start the server does not give the GUID. The name and
+	// the creation date still match, so it is never taken for another one.
+	if database := troth.database(profile, "Shop"); database.Identity != api.Matching {
+		t.Fatalf("identity %s, want matching: %s", database.Identity, database.Read.Reason)
 	}
 	held, err := troth.core.Object(testContext(t), profile, key)
 	if err != nil {
@@ -123,6 +119,16 @@ func TestF5RestartedServerStillMatches(t *testing.T) {
 	}
 	if held.Unit.State == api.UnitRead {
 		t.Error("the table read before the restart is shown as current")
+	}
+	// For another moment the server lists the database as online but does not
+	// let anybody in. The user would press Retry.
+	for deadline := time.Now().Add(time.Minute); troth.database(profile, "Shop").Availability != api.AvailOnline; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("still not open: %s", troth.database(profile, "Shop").Read.Reason)
+		}
+		if _, err := troth.core.LoadNames(testContext(t), profile, troth.database(profile, "Shop").ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	troth.readObject(profile, troth.readNames(profile, "Shop"), "dbo.Orders")
 }
@@ -146,7 +152,6 @@ func TestM3SwappedServers(t *testing.T) {
 	}
 	for i, side := range sides {
 		troth.connect(side.profile)
-		troth.approve(side.profile, "Twin")
 		view := troth.readObject(side.profile, troth.readNames(side.profile, "Twin"), "dbo.Orders")
 		if columns(view) != side.columns {
 			t.Fatalf("columns %q, want %q", columns(view), side.columns)
@@ -179,7 +184,6 @@ func TestSwapWhileConnected(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Swap", proxy.Port(), "e2e_swap", password)
 	troth.connect(profile)
-	troth.approve(profile, "Swapped")
 	key := troth.readObject(profile, troth.readNames(profile, "Swapped"), "dbo.Orders").Key
 
 	proxy.Redirect(second.Addr())
@@ -199,8 +203,8 @@ func TestSwapWhileConnected(t *testing.T) {
 	troth.requireNotShown(profile, "Swapped", &key)
 }
 
-// B1: of three approved databases one is replaced and one disappears, and a
-// fourth is new. Only the unchanged one keeps working.
+// B1: of three databases one is replaced and one disappears, and a fourth is
+// new. The replaced one is not read, and the gone one is not listed.
 func TestB1MixedChanges(t *testing.T) {
 	const table = "CREATE TABLE dbo.T (Id int NOT NULL)"
 	server := shared(t)
@@ -210,7 +214,6 @@ func TestB1MixedChanges(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("B1", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "B1_Same", "B1_Replaced", "B1_Gone")
 
 	for _, name := range []string{"B1_Replaced", "B1_Gone"} {
 		if err := dropDatabase(server, name); err != nil {
@@ -221,19 +224,20 @@ func TestB1MixedChanges(t *testing.T) {
 	makeDatabase(t, server, "B1_New", table)
 	troth.refresh(profile)
 
-	rows := troth.approvalRows(profile)
-	for _, want := range []string{"unchanged/B1_Same", "changed/B1_Replaced", "not-listed/B1_Gone", "new/B1_New"} {
-		if _, found := rows[want]; !found {
-			t.Errorf("no approval row %s in %v", want, keysOf(rows))
-		}
-	}
 	troth.readNames(profile, "B1_Same")
-	for _, name := range []string{"B1_Replaced", "B1_New", "B1_Gone"} {
+	troth.readNames(profile, "B1_New")
+	if database := troth.database(profile, "B1_Replaced"); database.Identity != api.Changed || database.Difference == nil {
+		t.Errorf("the replaced database: %+v", database)
+	}
+	if database := troth.database(profile, "B1_Gone"); database.Identity != api.NotListed {
+		t.Errorf("the dropped database, with names held: identity %s", database.Identity)
+	}
+	for _, name := range []string{"B1_Replaced", "B1_Gone"} {
 		troth.requireNotShown(profile, name, nil)
 	}
 }
 
-// B4: a renamed database is reported as renamed and needs approval.
+// B4: a renamed database is followed to its new name.
 func TestB4RenamedDatabase(t *testing.T) {
 	server := shared(t)
 	makeDatabase(t, server, "B4_Before", "CREATE TABLE dbo.T (Id int NOT NULL)")
@@ -241,7 +245,7 @@ func TestB4RenamedDatabase(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("B4", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.approve(profile, "B4_Before")
+	before := troth.database(profile, "B4_Before").ID
 
 	run(t, server, "master",
 		"ALTER DATABASE [B4_Before] SET SINGLE_USER WITH ROLLBACK IMMEDIATE",
@@ -249,8 +253,8 @@ func TestB4RenamedDatabase(t *testing.T) {
 		"ALTER DATABASE [B4_After] SET MULTI_USER")
 	troth.refresh(profile)
 
-	if rows := troth.approvalRows(profile); rows["renamed/B4_After"].Observed == nil {
-		t.Errorf("no renamed row in %v", keysOf(rows))
+	if database := troth.database(profile, "B4_After"); database.ID != before || database.Identity != api.Matching {
+		t.Errorf("the renamed database: %+v", database)
 	}
-	troth.requireNotShown(profile, "B4_After", nil)
+	objectIn(t, troth.readNames(profile, "B4_After"), "dbo.T")
 }

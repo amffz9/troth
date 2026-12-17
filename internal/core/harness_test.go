@@ -16,22 +16,6 @@ import (
 // reasonsText joins a mark's reasons for a message or a search.
 func reasonsText(mark api.Mark) string { return strings.Join(mark.Reasons, " | ") }
 
-// approvalRow finds the row of the approval panel for a database by name.
-func approvalRow(t *testing.T, e *harness, profileID m.ProfileID, name string) api.ApprovalRow {
-	t.Helper()
-	approvals, err := e.core.Approval(e.ctx, profileID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range approvals.Rows {
-		if (row.Observed != nil && row.Observed.Name == name) || (row.Observed == nil && row.Approved != nil && row.Approved.Name == name) {
-			return row
-		}
-	}
-	t.Fatalf("no approval row for %s", name)
-	return api.ApprovalRow{}
-}
-
 // waitIdle waits until no read is in flight anywhere.
 func waitIdle(t *testing.T, c *Core) {
 	t.Helper()
@@ -111,6 +95,9 @@ type harness struct {
 	limits    Limits
 	core      *Core
 	ctx       context.Context
+	// loadsNames turns on loading after connecting. Tests of single reads
+	// leave it off.
+	loadsNames bool
 }
 
 // newHarness starts a core; the test fails if Close leaves a goroutine running.
@@ -141,6 +128,7 @@ func (e *harness) start() {
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	c.loadsNames = e.loadsNames
 	e.core = c
 }
 
@@ -178,14 +166,37 @@ func (e *harness) port(profileID m.ProfileID) int {
 	return e.core.profiles[profileID].settings.Port
 }
 
-// connect connects a profile and expects it to succeed.
+// connect connects a profile, expects that to succeed, and waits until its
+// databases were checked.
 func (e *harness) connect(profileID m.ProfileID) api.ConnectionView {
 	e.t.Helper()
-	view, err := e.core.Connect(e.ctx, profileID, "")
-	if err != nil {
+	if _, err := e.core.Connect(e.ctx, profileID, ""); err != nil {
 		e.t.Fatal(err)
 	}
-	return view
+	e.waitOpened(profileID)
+	return e.connectionView(profileID)
+}
+
+// refresh reads the server again and waits until its databases were checked.
+func (e *harness) refresh(profileID m.ProfileID) api.ConnectionView {
+	e.t.Helper()
+	if _, err := e.core.RefreshServer(e.ctx, profileID); err != nil {
+		e.t.Fatal(err)
+	}
+	e.waitOpened(profileID)
+	return e.connectionView(profileID)
+}
+
+func (e *harness) waitOpened(profileID m.ProfileID) {
+	e.t.Helper()
+	waitUntil(e.t, "the databases were checked", func() bool {
+		for _, database := range e.connectionView(profileID).Databases {
+			if database.Opening {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // acceptCertificate accepts the changed certificate that a refused connect showed.
@@ -199,35 +210,33 @@ func (e *harness) acceptCertificate(profileID m.ProfileID, refused api.Connectio
 	}
 }
 
-// approve approves every approvable row whose database name is in names (all when empty).
-func (e *harness) approve(profileID m.ProfileID, environment m.Environment, names ...string) api.ApprovalView {
+// accept accepts every different database whose name is in names (all when empty).
+func (e *harness) accept(profileID m.ProfileID, names ...string) api.ConnectionView {
 	e.t.Helper()
-	approvals, err := e.core.Approval(e.ctx, profileID)
-	if err != nil {
+	var items []api.AcceptItem
+	for _, database := range e.connectionView(profileID).Databases {
+		if database.Difference != nil && (len(names) == 0 || contains(names, database.Name)) {
+			items = append(items, api.AcceptItem{ID: database.ID, Token: database.Difference.Token})
+		}
+	}
+	if _, err := e.core.AcceptDatabases(e.ctx, profileID, items); err != nil {
 		e.t.Fatal(err)
 	}
-	want := map[string]bool{}
-	for _, n := range names {
-		want[n] = true
-	}
-	var items []api.ApproveItem
-	for _, row := range approvals.Rows {
-		if !row.CanApprove || row.Observed == nil {
-			continue
+	e.waitOpened(profileID)
+	return e.connectionView(profileID)
+}
+
+// setEnvironment gives the named databases an environment of their own (all
+// when empty).
+func (e *harness) setEnvironment(profileID m.ProfileID, environment m.Environment, names ...string) {
+	e.t.Helper()
+	for _, database := range e.connectionView(profileID).Databases {
+		if len(names) == 0 || contains(names, database.Name) {
+			if err := e.core.SetEnvironment(e.ctx, profileID, database.ID, environment); err != nil {
+				e.t.Fatal(err)
+			}
 		}
-		if len(want) > 0 && !want[row.Observed.Name] {
-			continue
-		}
-		items = append(items, api.ApproveItem{ID: row.ID, EvidenceToken: row.EvidenceToken, Environment: environment})
 	}
-	if len(items) == 0 {
-		e.t.Fatalf("nothing to approve among %v", names)
-	}
-	out, err := e.core.Approve(e.ctx, profileID, items)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return out
 }
 
 // databaseID finds a database's registry id by name.
@@ -438,7 +447,9 @@ func newFixture(t *testing.T, environment m.Environment) *fixture {
 	f.archive.AddTable("dbo", "Orders", fake.Col{Name: "ArchivedId", Type: "int"})
 	f.profileID = e.profile("billing-dev", f.catalog)
 	e.connect(f.profileID)
-	f.approve(f.profileID, environment)
+	if environment != m.EnvUnset {
+		e.setEnvironment(f.profileID, environment)
+	}
 	f.billingID = e.databaseID(f.profileID, "Billing")
 	f.archiveID = e.databaseID(f.profileID, "Archive")
 	return f

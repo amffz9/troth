@@ -21,7 +21,7 @@ func Current() Info {
 
 // Folders are the places Troth keeps its files on this system.
 type Folders struct {
-	Config string `json:"config"` // profiles, approvals, approval log
+	Config string `json:"config"` // connections, what is remembered of databases, the log
 	Logs   string `json:"logs"`
 }
 

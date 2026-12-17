@@ -44,7 +44,7 @@ export function ObjectPanel(props: { tab: ObjectTab }) {
       {standing.history && (
         <div class="banner t-bad" role="status">
           <strong>HISTORY</strong>
-          <span class="reason">Earlier data, read before the identity changed. Not current.</span>
+          <span class="reason">Read from the database seen before. Not current.</span>
         </div>
       )}
       {standing.refusal && (

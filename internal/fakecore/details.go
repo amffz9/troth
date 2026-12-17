@@ -81,7 +81,7 @@ func detailsFor(fake *Fake, conn *fakeConnection, dbID m.DatabaseID, key *m.Obje
 	}
 	view.Title = profile.Label + " › " + db.name
 	add("Database", db.name)
-	add("Environment", envWord(db.env))
+	add("Environment", envWord(environmentOf(conn, db)))
 	if db.observed != nil {
 		guid := "not returned"
 		if db.observed.GUID != nil {
@@ -92,10 +92,8 @@ func detailsFor(fake *Fake, conn *fakeConnection, dbID m.DatabaseID, key *m.Obje
 		add("State", db.observed.State)
 	}
 	add("Evidence strength", db.strength)
-	if db.approvedAt != nil {
-		add("Approved", db.approvedAt.Format("2006-01-02 15:04")+", revision "+fmt.Sprint(db.revision))
-	} else {
-		add("Approved", "never")
+	if db.known != nil {
+		add("Remembered", fmt.Sprintf("since %s, revision %d", db.knownSince.Format("2006-01-02 15:04"), db.revision))
 	}
 	add("Identity", string(db.identity))
 	if db.coverage == m.CoverageFull {
@@ -106,7 +104,7 @@ func detailsFor(fake *Fake, conn *fakeConnection, dbID m.DatabaseID, key *m.Obje
 	if db.names.Mark.At != nil {
 		add("Names read at", db.names.Mark.At.Format("2006-01-02 15:04:05"))
 	}
-	add("Consistency method", "Each section read twice in one batch and compared field by field; header and trailer evidence must match the approval.")
+	add("Consistency method", "Each section read twice in one batch and compared field by field; header and trailer evidence must show the remembered database.")
 	view.Limits = append(view.Limits,
 		"A change made and undone between the two passes would not be seen.",
 		"SQL Server does not version metadata, so a read is never shown as a snapshot (no ✓).",
@@ -169,7 +167,7 @@ func verifyFor(fake *Fake, db *fakeDatabase) api.VerifyView {
 		{ID: "V3", Title: "Each name resolved by the server returns the listed key", Outcome: "agrees", Findings: []string{fmt.Sprintf("%d names resolved.", len(db.objects))}},
 		columnCheck,
 		{ID: "V5", Title: "Each loaded unit against a fresh read", Outcome: "not-checked", Findings: []string{"Not checked: no loaded units are displayed."}},
-		{ID: "V6", Title: "Database evidence against its approval", Outcome: "agrees", Findings: []string{"GUID, name and creation date equal the approval."}},
+		{ID: "V6", Title: "Database evidence against what is remembered", Outcome: "agrees", Findings: []string{"GUID, name and creation date are the remembered ones."}},
 	}
 	if loaded > 0 {
 		view.Checks[4].Outcome, view.Checks[4].Findings = "agrees", []string{fmt.Sprintf("%d loaded units read again; equal.", loaded)}
@@ -182,7 +180,7 @@ func verifyFor(fake *Fake, db *fakeDatabase) api.VerifyView {
 // hostile name on disk could, so the window's escaping is exercised (row X2).
 func (f *Fake) Warnings(ctx context.Context) []string {
 	return []string{
-		"The last line of the approval log was damaged and was moved to a separate file. Approvals are not affected.",
+		"The last line of the log was damaged and was moved to a separate file. Nothing else is affected.",
 		"The damaged line was kept in approvals.log.torn-\u202Etxt.exe\a; nothing else was changed.",
 	}
 }

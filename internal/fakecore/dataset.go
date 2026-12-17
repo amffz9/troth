@@ -18,37 +18,37 @@ const restartedCert = "e83a5f0c1d7b4692a0f4c8be3562d91704ba6ef85c2913d7608b4fa2d
 func build(fake *Fake) {
 	now := fake.now()
 	readTime := now.Add(-11 * time.Minute).Truncate(time.Second)
-	approvedOn := time.Date(2026, 11, 20, 9, 30, 0, 0, time.Local)
+	knownSince := time.Date(2026, 11, 20, 9, 30, 0, 0, time.Local)
 
-	// 1. billing-dev: sysadmin, every database state and approval group.
-	bill := fake.addConn(m.Profile{ID: "p-billing", Label: "billing-dev", Colour: "teal", Glyph: "bB", Host: "127.0.0.1", Port: 1433,
-		TLSPolicy: m.TLSPinFirstUse, PinnedCert: "9f2c41d0a7b3e5f6c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5", User: "sa", Principal: "sa"},
+	// 1. billing-dev: sysadmin, every database state.
+	bill := fake.addConn(m.Profile{ID: "p-billing", Environment: m.EnvDev, Label: "billing-dev", Colour: "teal", Glyph: "bB", Host: "127.0.0.1", Port: 1433,
+		TLSPolicy: m.TLSPinFirstUse, PinnedCert: "9f2c41d0a7b3e5f6c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5", User: "sa"},
 		api.Connected, now.Add(-40*time.Minute), "", &m.ServerInfo{ServerName: "a7f3c2d1e0b9", Version: "16.00.4165", Edition: "Developer Edition (64-bit)",
 			Principal: "sa", IsSysadmin: true, PeerAddress: "127.0.0.1:1433", TLSState: "Encrypted. Certificate remembered on first use; it matches.",
 			CertSHA256: "9f2c41d0a7b3e5f6c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5", CanListAll: true})
-	billing(fake, bill, readTime, approvedOn)
+	billing(fake, bill, readTime, knownSince)
 
 	// 2. live-main: restricted login on a live server.
-	live := fake.addConn(m.Profile{ID: "p-live", Label: "live-main", Colour: "red", Glyph: "rL", Host: "db.example.com", Port: 1433,
-		TLSName: "db.example.com", TLSPolicy: m.TLSVerify, User: "app_reader", Principal: "app_reader"},
+	live := fake.addConn(m.Profile{ID: "p-live", Environment: m.EnvLive, Label: "live-main", Colour: "red", Glyph: "rL", Host: "db.example.com", Port: 1433,
+		TLSName: "db.example.com", TLSPolicy: m.TLSVerify, User: "app_reader"},
 		api.Connected, now.Add(-25*time.Minute), "", &m.ServerInfo{ServerName: "SQLPROD01", Version: "16.00.1000", Edition: "Standard Edition (64-bit)",
 			Principal: "app_reader", PeerAddress: "203.0.113.20:1433", TLSState: "Encrypted. Chain and name db.example.com verified.",
 			CertSHA256: "2b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfe"})
-	reporting(fake, live, readTime.Add(-4*time.Minute), approvedOn)
-	scratch := live.addDB("scratch", "Scratch", m.EnvUnset, m.CoverageUnproven, approvedOn)
+	reporting(fake, live, readTime.Add(-4*time.Minute), knownSince)
+	scratch := live.addDB("scratch", "Scratch", m.CoverageUnproven, knownSince)
 	scratch.strength = "medium: name and creation date (GUID not visible to this login)"
-	scratch.approved.GUID, scratch.observed.GUID = nil, nil
+	scratch.known.GUID, scratch.observed.GUID = nil, nil
 	tmp := scratch.add("dbo", "ImportBatch", m.ClassTable)
 	tmp.read(scratch, readTime)
 	scratch.loadedAt(readTime)
 
 	// 3. old-dev: unreachable, with held names.
-	old := fake.addConn(m.Profile{ID: "p-old", Label: "old-dev", Colour: "green", Glyph: "gM", Host: "127.0.0.1", Port: 1434, TLSPolicy: m.TLSPinFirstUse, User: "sa", Principal: "sa"},
+	old := fake.addConn(m.Profile{ID: "p-old", Environment: m.EnvDev, Label: "old-dev", Colour: "green", Glyph: "gM", Host: "127.0.0.1", Port: 1434, TLSPolicy: m.TLSPinFirstUse, User: "sa"},
 		api.Unreachable, time.Date(now.Year(), now.Month(), now.Day(), 13, 40, 0, 0, time.Local), "Connection refused by 127.0.0.1:1434.", nil)
 	old.onConnect = func(f *Fake, conn *fakeConnection, _ string) {
 		conn.transport, conn.since, conn.message = api.Unreachable, f.now(), "Connection refused by 127.0.0.1:1434."
 	}
-	inv := old.addDB("inventory", "Inventory", m.EnvDev, m.CoverageFull, approvedOn)
+	inv := old.addDB("inventory", "Inventory", m.CoverageFull, knownSince)
 	for _, name := range []string{"Items", "Bins", "Moves"} {
 		inv.add("dbo", name, m.ClassTable).read(inv, readTime.Add(-3*time.Hour))
 	}
@@ -76,7 +76,7 @@ func build(fake *Fake) {
 	}
 
 	// 7. staging-copy: disconnected, no saved password; connecting finds two
-	// new databases to approve. This is the keyboard walk-through (U2).
+	// new databases. This is the keyboard walk-through (U2).
 	stg := fake.addConn(m.Profile{ID: "p-staging", Label: "staging-copy", Colour: "purple", Glyph: "sC", Host: "127.0.0.1", Port: 1450, TLSPolicy: m.TLSPinFirstUse, User: "sa"},
 		api.Disconnected, now.Add(-1*time.Hour), "", nil)
 	stg.needsPassword = true
@@ -84,13 +84,13 @@ func build(fake *Fake) {
 
 	// 8. restarted-dev: a container that was started again. Its certificate is a
 	// new one, so the connection waits for the user to accept it.
-	restarted := fake.addConn(m.Profile{ID: "p-restarted", Label: "restarted-dev", Colour: "cyan", Glyph: "rD", Host: "127.0.0.1", Port: 1470,
-		TLSPolicy: m.TLSPinFirstUse, PinnedCert: "4b1c77e09da2f3856c10be94d7a8f2135e60c9b84d7712fa03c65be8194ad20f", User: "sa", Principal: "sa"},
+	restarted := fake.addConn(m.Profile{ID: "p-restarted", Environment: m.EnvDev, Label: "restarted-dev", Colour: "cyan", Glyph: "rD", Host: "127.0.0.1", Port: 1470,
+		TLSPolicy: m.TLSPinFirstUse, PinnedCert: "4b1c77e09da2f3856c10be94d7a8f2135e60c9b84d7712fa03c65be8194ad20f", User: "sa"},
 		api.CertificateRefused, now.Add(-3*time.Minute), "The server's certificate is not the one remembered. No login was sent.", nil)
 	restarted.refusedCert = restartedCert
 	restarted.onConnect = connectRestarted
 	for _, name := range []string{"Tickets", "Metrics"} {
-		restarted.addDB(strings.ToLower(name), name, m.EnvDev, m.CoverageFull, approvedOn).generate = smallTenant
+		restarted.addDB(strings.ToLower(name), name, m.CoverageFull, knownSince).generate = smallTenant
 	}
 
 	// 9. eu-main: a server whose certificate does not verify. There is nothing
@@ -102,37 +102,36 @@ func build(fake *Fake) {
 	}
 
 	// 10. fleet: 300 databases, for long lists.
-	fleet := fake.addConn(m.Profile{ID: "p-fleet", Label: "fleet-dev", Colour: "olive", Glyph: "fD", Host: "127.0.0.1", Port: 1460, TLSPolicy: m.TLSPinFirstUse, User: "sa", Principal: "sa"},
+	fleet := fake.addConn(m.Profile{ID: "p-fleet", Environment: m.EnvDev, Label: "fleet-dev", Colour: "olive", Glyph: "fD", Host: "127.0.0.1", Port: 1460, TLSPolicy: m.TLSPinFirstUse, User: "sa"},
 		api.Connected, now.Add(-15*time.Minute), "", &m.ServerInfo{ServerName: "fleet01", Version: "15.00.4415", Edition: "Developer Edition (64-bit)", Principal: "sa", IsSysadmin: true,
 			PeerAddress: "127.0.0.1:1460", TLSState: "Encrypted. Certificate remembered on first use; it matches.", CanListAll: true})
 	for i := 1; i <= 300; i++ {
-		tenant := fleet.addDB(fmt.Sprintf("tenant%03d", i), fmt.Sprintf("Tenant_%03d", i), m.EnvDev, m.CoverageFull, approvedOn)
+		tenant := fleet.addDB(fmt.Sprintf("tenant%03d", i), fmt.Sprintf("Tenant_%03d", i), m.CoverageFull, knownSince)
 		tenant.generate = smallTenant
 	}
 }
 
-// billing fills billing-dev: a sysadmin login that sees every database state
-// and every approval group.
-func billing(fake *Fake, conn *fakeConnection, readTime, approvedOn time.Time) {
-	billingDatabase(conn, readTime, approvedOn)
-	unavailableDatabases(conn, readTime, approvedOn)
-	approvalGroups(conn, readTime, approvedOn)
+// billing fills billing-dev: a sysadmin login that sees every database state.
+func billing(fake *Fake, conn *fakeConnection, readTime, knownSince time.Time) {
+	billingDatabase(conn, readTime, knownSince)
+	unavailableDatabases(conn, readTime, knownSince)
+	otherIdentities(conn, readTime, knownSince)
 	for _, dbName := range []string{"Audit", "Users"} {
-		smallDB := conn.addDB(strings.ToLower(dbName), dbName, m.EnvDev, m.CoverageFull, approvedOn)
+		smallDB := conn.addDB(strings.ToLower(dbName), dbName, m.CoverageFull, knownSince)
 		smallDB.generate = smallTenant
 	}
 
-	warehouseDB := conn.addDB("warehouse", "Warehouse", m.EnvDev, m.CoverageFull, approvedOn)
+	warehouseDB := conn.addDB("warehouse", "Warehouse", m.CoverageFull, knownSince)
 	warehouseDB.generate = warehouse
 
-	hostileDB(fake, conn, readTime, approvedOn)
+	hostileDB(fake, conn, readTime, knownSince)
 }
 
-// billingDatabase is approved, matching and online (design §6.2 row 6). Its
+// billingDatabase is matching and online (design §6.2 row 6). Its
 // objects show each unit state and mark: read, stale, failed, loading,
 // dropped and inconsistent (§6.3), plus foreign keys within and outside it.
-func billingDatabase(conn *fakeConnection, readTime, approvedOn time.Time) {
-	billingDB := conn.addDB("billing", "Billing", m.EnvDev, m.CoverageFull, approvedOn)
+func billingDatabase(conn *fakeConnection, readTime, knownSince time.Time) {
+	billingDB := conn.addDB("billing", "Billing", m.CoverageFull, knownSince)
 	billingDB.notRead = []m.UnreadKind{{Kind: "user-defined types", Count: 2}, {Kind: "XML schema collections", Count: 1}}
 
 	customers := billingDB.add("dbo", "Customers", m.ClassTable)
@@ -227,81 +226,72 @@ func billingDatabase(conn *fakeConnection, readTime, approvedOn time.Time) {
 // unavailableDatabases hold earlier names but cannot be read now: Archive is
 // not ready (design §6.2 row 4, retry only) and Stock is blocked by a lock
 // (row 5, retry allowed).
-func unavailableDatabases(conn *fakeConnection, readTime, approvedOn time.Time) {
-	archive := conn.addDB("archive", "Archive", m.EnvDev, m.CoverageFull, approvedOn)
+func unavailableDatabases(conn *fakeConnection, readTime, knownSince time.Time) {
+	archive := conn.addDB("archive", "Archive", m.CoverageFull, knownSince)
 	archive.availability, archive.engineState = api.AvailNotReady, "RECOVERING"
 	archive.namesErr = "Not ready: the engine reports Archive as RECOVERING (error 922)."
 	archive.add("dbo", "OrdersArchive", m.ClassTable).read(archive, readTime.Add(-2*time.Hour))
 	archive.loadedAt(readTime.Add(-2 * time.Hour))
 
-	stock := conn.addDB("stock", "Stock", m.EnvStaging, m.CoverageFull, approvedOn)
+	stock := conn.addDB("stock", "Stock", m.CoverageFull, knownSince)
+	stock.ownEnvironment = m.EnvStaging
 	stock.availability, stock.engineState = api.AvailBlocked, "ONLINE"
 	stock.namesErr = "Timed out waiting for a lock. Blocking session 57, as reported by the server."
 	stock.add("dbo", "Levels", m.ClassTable).read(stock, readTime.Add(-30*time.Minute))
 	stock.loadedAt(readTime.Add(-30 * time.Minute))
 }
 
-// approvalGroups adds one database for each approval group of design §3.3:
-// new (row 2), changed and renamed (row 1, with history), cannot verify, and
-// not listed.
-func approvalGroups(conn *fakeConnection, readTime, approvedOn time.Time) {
-	shop := conn.addDB("shop", "Shop", m.EnvUnset, m.CoverageFull, approvedOn)
-	shop.identity, shop.group, shop.approved, shop.approvedAt = api.NotApproved, api.GroupNew, nil, nil
-	shop.observed = evidenceOf("Shop", "77f0c1aa-1d2e-4f00-9a1b-00000000a001", "2026-12-16T13:55:41.007", "ONLINE", conn.serverName())
-	shop.differences = []string{"First seen on this connection."}
-	shop.token = "tok-shop-new"
-	shop.generate = smallTenant
+// otherIdentities adds databases that are not simply the ones seen before:
+// unknown (design §6.2 row 2), changed and not listed (row 1, with history).
+// Beside them are two that are the same after all: one that was renamed, and
+// one that is offline, so that its GUID cannot be seen.
+func otherIdentities(conn *fakeConnection, readTime, knownSince time.Time) {
+	shop := conn.addDB("shop", "Shop", m.CoverageFull, knownSince)
+	shop.identity, shop.known, shop.observed = api.Unknown, nil, nil
+	shop.availability, shop.engineState = api.AvailUnknown, ""
+	shop.strength = ""
 
 	for _, changed := range []struct{ id, name, oldGUID, newGUID string }{
 		{"ledger", "Ledger", "6f1d2c3b-0000-4f00-9a1b-00000000b001", "51aa9e10-0000-4f00-9a1b-00000000b002"},
 		{"payroll", "Payroll", "02bc4d5e-0000-4f00-9a1b-00000000c001", "9e10f2a3-0000-4f00-9a1b-00000000c002"},
 	} {
-		db := conn.addDB(changed.id, changed.name, m.EnvDev, m.CoverageFull, approvedOn)
+		db := conn.addDB(changed.id, changed.name, m.CoverageFull, knownSince)
 		db.add("dbo", "Entries", m.ClassTable).read(db, readTime.Add(-26*time.Hour))
 		db.add("dbo", "Accounts", m.ClassTable).read(db, readTime.Add(-26*time.Hour))
 		db.loadedAt(readTime.Add(-26 * time.Hour))
-		db.identity, db.group, db.history = api.Changed, api.GroupChanged, true
-		db.approved = evidenceOf(changed.name, changed.oldGUID, "2026-12-01T09:14:03.120", "ONLINE", conn.serverName())
+		db.identity, db.history = api.Changed, true
+		db.known = evidenceOf(changed.name, changed.oldGUID, "2026-12-01T09:14:03.120", "ONLINE", conn.serverName())
 		db.observed = evidenceOf(changed.name, changed.newGUID, "2026-12-16T13:55:40.311", "ONLINE", conn.serverName())
 		db.differences = []string{"GUID " + changed.oldGUID[:8] + "… → " + changed.newGUID[:8] + "…", "created 2026-12-01T09:14:03.120 → 2026-12-16T13:55:40.311"}
-		db.token = "tok-" + changed.id + "-changed"
 		db.generate = smallTenant
 	}
 
-	ren := conn.addDB("billing2025", "Billing_2025", m.EnvDev, m.CoverageFull, approvedOn)
-	ren.identity, ren.group = api.Changed, api.GroupRenamed
-	ren.approved = evidenceOf("BillingOld", "a1b2c3d4-0000-4f00-9a1b-00000000d001", "2025-01-10T08:00:00.000", "ONLINE", conn.serverName())
-	ren.observed = evidenceOf("Billing_2025", "a1b2c3d4-0000-4f00-9a1b-00000000d001", "2026-12-15T17:20:00.000", "ONLINE", conn.serverName())
-	ren.differences = []string{"name BillingOld → Billing_2025 (same GUID)", "created 2025-01-10T08:00:00.000 → 2026-12-15T17:20:00.000"}
-	ren.token = "tok-billing2025-renamed"
-	ren.generate = smallTenant
+	renamed := conn.addDB("billing2025", "Billing_2025", m.CoverageFull, knownSince)
+	renamed.generate = smallTenant
 
-	rep := conn.addDB("reports", "Reports", m.EnvDev, m.CoverageFull, approvedOn)
-	rep.add("dbo", "Daily", m.ClassTable).read(rep, readTime.Add(-5*time.Hour))
-	rep.loadedAt(readTime.Add(-5 * time.Hour))
-	rep.identity, rep.group, rep.history = api.CannotVerify, api.GroupCannotVerify, true
-	rep.availability, rep.engineState = api.AvailUnknown, "OFFLINE"
-	rep.approved = evidenceOf("Reports", "31c9aa00-0000-4f00-9a1b-00000000e001", "2026-11-02T07:00:00.000", "ONLINE", conn.serverName())
-	rep.observed = evidenceOf("Reports", "", "2026-11-02T07:00:00.000", "OFFLINE", conn.serverName())
-	rep.differences = []string{"GUID was 31c9aa00…, now not returned (NULL)", "state ONLINE → OFFLINE"}
-	rep.strength = "medium: GUID not returned"
-	rep.token = "tok-reports-cv"
+	reports := conn.addDB("reports", "Reports", m.CoverageFull, knownSince)
+	reports.add("dbo", "Daily", m.ClassTable).read(reports, readTime.Add(-5*time.Hour))
+	reports.loadedAt(readTime.Add(-5 * time.Hour))
+	reports.availability, reports.engineState = api.AvailNotReady, "OFFLINE"
+	reports.namesErr = "Not ready: the engine reports Reports as OFFLINE (error 942)."
+	reports.observed = evidenceOf("Reports", "", reports.known.CreateDate, "OFFLINE", conn.serverName())
+	reports.strength = "medium: GUID not returned"
 
-	leg := conn.addDB("legacy", "Legacy", m.EnvDev, m.CoverageFull, approvedOn)
-	leg.identity, leg.group = api.NotListed, api.GroupNotListed
-	leg.observed = nil
-	leg.differences = []string{"Approved 2026-11-20; not in the server's list now."}
-	leg.availability, leg.engineState = api.AvailUnknown, ""
+	legacy := conn.addDB("legacy", "Legacy", m.CoverageFull, knownSince)
+	legacy.add("dbo", "Settings", m.ClassTable).read(legacy, readTime.Add(-26*time.Hour))
+	legacy.loadedAt(readTime.Add(-26 * time.Hour))
+	legacy.identity, legacy.observed, legacy.history = api.NotListed, nil, true
+	legacy.availability, legacy.engineState = api.AvailUnknown, ""
 }
 
 // reporting fills live-main's Reporting database, read by a restricted login:
 // coverage is unproven (counts say "visible to this login"), one definition
 // is hidden, one foreign key end is not accessible and one object is no
 // longer listed, so several objects are partial (design §6.3).
-func reporting(fake *Fake, conn *fakeConnection, readTime, approvedOn time.Time) {
-	reportingDB := conn.addDB("reporting", "Reporting", m.EnvLive, m.CoverageUnproven, approvedOn)
+func reporting(fake *Fake, conn *fakeConnection, readTime, knownSince time.Time) {
+	reportingDB := conn.addDB("reporting", "Reporting", m.CoverageUnproven, knownSince)
 	reportingDB.strength = "medium: name and creation date (GUID not visible to this login)"
-	reportingDB.approved.GUID, reportingDB.observed.GUID = nil, nil
+	reportingDB.known.GUID, reportingDB.observed.GUID = nil, nil
 	reportingDB.notRead = []m.UnreadKind{{Kind: "user-defined types", Count: -1, Note: "could not be counted with this login"}}
 
 	orders := reportingDB.add("dbo", "Orders", m.ClassTable)

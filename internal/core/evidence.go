@@ -12,15 +12,15 @@ import (
 	m "troth/internal/model"
 )
 
-// evidenceComparison is the result of comparing observed evidence with an approval
-// (sections 3.2 and 3.3).
+// evidenceComparison is the result of comparing observed evidence with what is
+// remembered (section 3.2).
 type evidenceComparison struct {
-	identity   api.IdentityState
-	group      api.ApprovalGroup
-	diffs      []string // differences in identity evidence
-	notes      []string // differences shown for information only, such as the server name
-	canApprove bool
-	reason     string
+	identity  api.IdentityState
+	diffs     []string // differences in identity evidence
+	notes     []string // differences shown for information only, such as the server name
+	update    bool     // certainly the same database, with evidence worth storing
+	canAccept bool     // a different database that the user may accept
+	reason    string
 }
 
 // short shortens a GUID or fingerprint for messages; the full value is in the
@@ -39,97 +39,69 @@ func guidText(guid *string) string {
 	return short(*guid)
 }
 
-// compareEvidence decides identity. A weaker observation never replaces a
-// stronger approval: an approved GUID that is now hidden is "cannot verify".
-// On SQL Server the equality evidence is the GUID, the name and the creation
-// date (section 3.2). The server name is not: a container recreated on the
-// same data volume usually gets a new host name, so a different server name is
-// a note shown with the evidence, never a changed identity.
-func compareEvidence(approved, observed *m.DatabaseEvidence) evidenceComparison {
-	if observed != nil {
-		if err := config.ValidEvidence(*observed); err != nil {
-			return incompleteObservation(approved, err)
-		}
-	}
-	if approved == nil {
-		if observed == nil {
-			return evidenceComparison{identity: api.NotApproved, group: api.GroupNew, reason: "not approved and not observed"}
-		}
-		return evidenceComparison{identity: api.NotApproved, group: api.GroupNew, canApprove: true, reason: "not approved"}
-	}
+// compareEvidence decides whether the observed database is the remembered one.
+// On SQL Server the GUID decides if both are visible: the creation date also
+// changes when a database is renamed. If one is hidden, the name and the
+// creation date decide. The server name never does: a container recreated on the
+// same data volume usually gets a new host name, so another one is only a note.
+//
+// The same GUID under another name is the same database renamed. It still
+// counts as a change here, because a read was made in, or is shown under, the
+// old name; the next server list makes Troth follow it (worthRemembering).
+func compareEvidence(known, observed *m.DatabaseEvidence) evidenceComparison {
 	if observed == nil {
-		return evidenceComparison{identity: api.NotListed, group: api.GroupNotListed,
-			reason: "not in the server's list now; it may be offline, hidden from this login, renamed or removed"}
+		if known == nil {
+			return evidenceComparison{identity: api.Unknown, reason: "nothing was read from it yet"}
+		}
+		return evidenceComparison{identity: api.NotListed,
+			reason: "not in the server's list now; it may be hidden from this login, renamed or removed"}
 	}
-	var diffs, notes []string
-	if approved.Name != observed.Name {
-		diffs = append(diffs, fmt.Sprintf("name %s -> %s", approved.Name, observed.Name))
+	if err := config.ValidEvidence(*observed); err != nil {
+		return evidenceComparison{identity: api.Unknown, reason: "the server returned incomplete evidence (" + err.Error() + ")"}
 	}
-	if approved.CreateDate != observed.CreateDate {
-		diffs = append(diffs, fmt.Sprintf("created %s -> %s", approved.CreateDate, observed.CreateDate))
+	if known == nil {
+		return evidenceComparison{identity: api.Unknown, reason: "seen for the first time"}
 	}
-	if approved.ServerName != "" && observed.ServerName != "" && approved.ServerName != observed.ServerName {
-		notes = append(notes, fmt.Sprintf("server name %s -> %s (shown for information; not identity evidence on SQL Server)", approved.ServerName, observed.ServerName))
+
+	result := evidenceComparison{identity: api.Matching}
+	if known.Name != observed.Name {
+		result.diffs = append(result.diffs, fmt.Sprintf("name %s -> %s", known.Name, observed.Name))
 	}
-	result := compareIdentity(approved, observed, diffs)
-	result.notes = notes
+	if known.CreateDate != observed.CreateDate {
+		result.diffs = append(result.diffs, fmt.Sprintf("created %s -> %s", known.CreateDate, observed.CreateDate))
+	}
+	if known.ServerName != "" && observed.ServerName != "" && known.ServerName != observed.ServerName {
+		result.notes = append(result.notes, fmt.Sprintf("server name %s -> %s (shown for information; not identity evidence on SQL Server)", known.ServerName, observed.ServerName))
+	}
+	sameName := known.Name == observed.Name
+	switch bothGUIDs := known.GUID != nil && observed.GUID != nil; {
+	case bothGUIDs && *known.GUID != *observed.GUID:
+		result.diffs = append([]string{fmt.Sprintf("GUID %s -> %s", short(*known.GUID), short(*observed.GUID))}, result.diffs...)
+		return result.changed("a different database answers under this name")
+	case bothGUIDs && sameName:
+		result.update = known.CreateDate != observed.CreateDate
+		return result
+	case !sameName:
+		return result.changed("the database has another name")
+	case known.CreateDate != observed.CreateDate:
+		return result.changed("a different database answers under this name")
+	case known.GUID != nil:
+		result.notes = append(result.notes, "the GUID is not visible now; the name and the creation date match")
+		return result
+	}
+	result.update = observed.GUID != nil // it became visible
 	return result
 }
 
-// incompleteObservation is the comparison for evidence missing a required
-// field: it is never approvable and never matches (review 16).
-func incompleteObservation(approved *m.DatabaseEvidence, problem error) evidenceComparison {
-	reason := "the server returned incomplete evidence (" + problem.Error() + "); it cannot be approved"
-	if approved == nil {
-		return evidenceComparison{identity: api.NotApproved, group: api.GroupNew, reason: reason}
-	}
-	return evidenceComparison{identity: api.CannotVerify, group: api.GroupCannotVerify, diffs: []string{reason}, reason: reason}
+func (comparison evidenceComparison) changed(reason string) evidenceComparison {
+	comparison.identity, comparison.canAccept, comparison.reason = api.Changed, true, reason
+	return comparison
 }
 
-// compareIdentity decides identity from the GUID, the name and the creation
-// date. With an approved GUID, a hidden one is "cannot verify" and a different
-// one is a different database; a new name with the same GUID is a rename. An
-// approval made without a GUID is weaker: any difference is a change, and a
-// GUID that becomes visible must be approved before it is relied on.
-func compareIdentity(approved, observed *m.DatabaseEvidence, diffs []string) evidenceComparison {
-	guidDiff := false
-	if approved.GUID != nil && observed.GUID != nil && *approved.GUID != *observed.GUID {
-		guidDiff = true
-		diffs = append([]string{fmt.Sprintf("GUID %s -> %s", short(*approved.GUID), short(*observed.GUID))}, diffs...)
-	}
-
-	if approved.GUID != nil {
-		if observed.GUID == nil {
-			reason := fmt.Sprintf("GUID was %s, now not visible", short(*approved.GUID))
-			if observed.State != "" && observed.State != "ONLINE" {
-				reason += "; database is " + observed.State
-			}
-			comparison := evidenceComparison{identity: api.CannotVerify, group: api.GroupCannotVerify, diffs: append([]string{reason}, diffs...), reason: reason}
-			if observed.State == "ONLINE" {
-				comparison.reason += "; a server that has just started shows it a moment later, so refresh, or check that this login may see it"
-			}
-			return comparison
-		}
-		if guidDiff {
-			return evidenceComparison{identity: api.Changed, group: api.GroupChanged, diffs: diffs, canApprove: true, reason: "a different database answers under this name"}
-		}
-		if approved.Name != observed.Name {
-			return evidenceComparison{identity: api.Changed, group: api.GroupRenamed, diffs: diffs, canApprove: true, reason: "renamed; needs approval"}
-		}
-		if len(diffs) > 0 {
-			return evidenceComparison{identity: api.Changed, group: api.GroupChanged, diffs: diffs, canApprove: true, reason: "the database evidence changed"}
-		}
-		return evidenceComparison{identity: api.Matching, group: api.GroupUnchanged}
-	}
-	// Approved without a GUID (medium strength).
-	if len(diffs) > 0 {
-		return evidenceComparison{identity: api.Changed, group: api.GroupChanged, diffs: diffs, canApprove: true, reason: "the database evidence changed"}
-	}
-	if observed.GUID != nil {
-		reason := fmt.Sprintf("GUID %s is now visible but was not part of the approval", short(*observed.GUID))
-		return evidenceComparison{identity: api.CannotVerify, group: api.GroupCannotVerify, diffs: []string{reason}, canApprove: true, reason: reason + "; approve to record it"}
-	}
-	return evidenceComparison{identity: api.Matching, group: api.GroupUnchanged}
+// sameDatabase reports whether two pieces of evidence name the same database
+// under the same name.
+func sameDatabase(a, b m.DatabaseEvidence) bool {
+	return compareEvidence(&a, &b).identity == api.Matching
 }
 
 // strength is computed from what was returned (section 3.2).
@@ -146,7 +118,7 @@ func strength(evidence *m.DatabaseEvidence) string {
 	return "medium: name and creation date; the GUID is not visible to this login"
 }
 
-// evidenceToken binds an approval to exactly what was shown in the panel.
+// evidenceToken binds accepting a database to exactly what was shown.
 func evidenceToken(observed *m.DatabaseEvidence, cert, principal string) string {
 	if observed == nil {
 		return ""
@@ -178,9 +150,9 @@ func emptyStamp(stamp m.Stamp) bool {
 }
 
 // checkStamps compares a read's header and trailer with each other, with the
-// requested database and with the approval. The adapter only reports these;
+// requested database and with what is remembered. The adapter only reports these;
 // this is where they are judged (R1).
-func checkStamps(readEvidence m.ReadEvidence, approved *m.DatabaseEvidence, ref m.DatabaseRef, principal string) *evidenceProblem {
+func checkStamps(readEvidence m.ReadEvidence, known *m.DatabaseEvidence, ref m.DatabaseRef, principal string) *evidenceProblem {
 	header, trailer := readEvidence.Header, readEvidence.Trailer
 	if emptyStamp(header) || emptyStamp(trailer) {
 		return &evidenceProblem{kind: problemInvalid, reason: "the read returned no database evidence"}
@@ -193,8 +165,8 @@ func checkStamps(readEvidence m.ReadEvidence, approved *m.DatabaseEvidence, ref 
 			return &evidenceProblem{kind: problemInvalid, reason: "the read's evidence names no principal"}
 		}
 	}
-	if approved == nil {
-		return &evidenceProblem{kind: problemIdentity, identity: string(api.NotApproved), reason: "the database is not approved"}
+	if known == nil {
+		return &evidenceProblem{kind: problemIdentity, identity: string(api.Unknown), reason: "nothing is known of the database yet"}
 	}
 	for _, check := range []struct {
 		where string
@@ -202,17 +174,12 @@ func checkStamps(readEvidence m.ReadEvidence, approved *m.DatabaseEvidence, ref 
 	}{{"header", header}, {"trailer", trailer}} {
 		evidence := check.st.Evidence
 		if evidence.Name != ref.Name {
-			comparison := compareEvidence(approved, &evidence)
-			id := comparison.identity
-			if id == api.Matching || id == api.NotApproved {
-				id = api.Changed
-			}
-			return &evidenceProblem{kind: problemIdentity, identity: string(id),
+			return &evidenceProblem{kind: problemIdentity, identity: string(api.Changed),
 				reason: fmt.Sprintf("the read's %s came from database %q, not %q", check.where, evidence.Name, ref.Name)}
 		}
-		if comparison := compareEvidence(approved, &evidence); comparison.identity != api.Matching {
+		if comparison := compareEvidence(known, &evidence); comparison.identity != api.Matching {
 			return &evidenceProblem{kind: problemIdentity, identity: string(comparison.identity),
-				reason: fmt.Sprintf("the read's %s does not match the approval: %s", check.where, strings.Join(comparison.diffs, "; "))}
+				reason: fmt.Sprintf("the read's %s shows a different database: %s", check.where, strings.Join(comparison.diffs, "; "))}
 		}
 	}
 	if header.Principal != trailer.Principal || header.Principal != principal {

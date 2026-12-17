@@ -87,7 +87,10 @@ readable only by you.
   certificate than the remembered one, and no login was sent. SQL Server makes a
   new certificate at every start unless it has been given one, so a restarted
   container causes this. Review shows both certificates and lets you accept the
-  new one. Your approvals stay, and the databases are compared with them again.
+  new one. The databases are then compared with the ones seen before.
+- **DIFFERENT DATABASE** on a database: it has the name of one seen before but is
+  not the same one, for example because a container was created anew. Nothing is
+  read from it until you press Review and accept it.
 - **NO CONTACT** across the top: the program behind the window does not answer.
   What is shown may be out of date until the banner goes.
 - **UNCONFIRMED** in place of a read time or of CONNECTED, or **MAY BE OUT OF DATE**: the window
@@ -190,7 +193,7 @@ To test the window itself against a real server, with Node and Edge or Chrome:
 TROTH_LIVE=1 go test -tags devserver ./internal/endtoend -run Window -v
 ```
 
-It fills in the connection form, approves a database, compares a table on screen
+It fills in the connection form, compares a table on screen
 with the server's own catalog, then restarts the server and replaces it with a
 different one. Set `TROTH_SHOTS=<folder>` to keep a screenshot of each step.
 
@@ -220,8 +223,8 @@ powershell -File build/window-screenshot.ps1 -ProcessId <pid> -Out window.png
 | `cmd/troth` | Program entry. `core.go` chooses the core: the real one, or the demo one with `--demo`. |
 | `internal/model` | What a database structure is: the types every other part uses |
 | `internal/adapter/mssql` | Reads SQL Server's catalog. The only code that talks to a server. |
-| `internal/core` | Decides what may be shown and what it is called: approvals, identity checks, staleness |
-| `internal/config` | Saved connections and the approval log |
+| `internal/core` | Decides what may be shown and what it is called: identity checks, staleness |
+| `internal/config` | Saved connections, what is remembered of databases, and the log |
 | `internal/dialect/tsql` | Writes CREATE TABLE statements from the structure that was read |
 | `internal/api` | What the core offers the window |
 | `internal/shell` | Connects the core to the window; serves the embedded files |

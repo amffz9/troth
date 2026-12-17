@@ -13,33 +13,36 @@ func validateState(state stateDocument) error {
 		if profile.ID == "" || profiles[profile.ID] {
 			return fmt.Errorf("missing or repeated profile id %q", profile.ID)
 		}
+		if !profile.Environment.Valid() {
+			return fmt.Errorf("profile %s has an unknown environment", profile.ID)
+		}
 		profiles[profile.ID] = true
 	}
 	databases := map[m.DatabaseID]bool{}
-	for _, approval := range state.Approvals {
+	for _, known := range state.Databases {
 		switch {
-		case approval.DB == "" || databases[approval.DB]:
-			return fmt.Errorf("missing or repeated database id %q", approval.DB)
-		case !profiles[approval.Profile]:
-			return fmt.Errorf("approval %s belongs to no profile", approval.DB)
-		case approval.Revision < 1:
-			return fmt.Errorf("approval %s has revision %d", approval.DB, approval.Revision)
-		case !validEnvironment(approval.Environment):
-			return fmt.Errorf("approval %s has an unknown environment", approval.DB)
-		case approval.Principal == "":
-			return fmt.Errorf("approval %s has no principal", approval.DB)
-		case approval.ApprovedAt.IsZero():
-			return fmt.Errorf("approval %s has no time", approval.DB)
+		case known.DB == "" || databases[known.DB]:
+			return fmt.Errorf("missing or repeated database id %q", known.DB)
+		case !profiles[known.Profile]:
+			return fmt.Errorf("database %s belongs to no profile", known.DB)
+		case known.Revision < 1:
+			return fmt.Errorf("database %s has revision %d", known.DB, known.Revision)
+		case !known.Environment.Valid():
+			return fmt.Errorf("database %s has an unknown environment", known.DB)
+		case known.Principal == "":
+			return fmt.Errorf("database %s has no principal", known.DB)
+		case known.Since.IsZero():
+			return fmt.Errorf("database %s has no time", known.DB)
 		}
-		if err := ValidEvidence(approval.Evidence); err != nil {
-			return fmt.Errorf("approval %s: %w", approval.DB, err)
+		if err := ValidEvidence(known.Evidence); err != nil {
+			return fmt.Errorf("database %s: %w", known.DB, err)
 		}
-		databases[approval.DB] = true
+		databases[known.DB] = true
 	}
 	return nil
 }
 
-// ValidEvidence reports whether evidence is complete enough to approve or to
+// ValidEvidence reports whether evidence is complete enough to remember or to
 // accept: a name and a creation date, and a GUID that is absent or non-empty.
 func ValidEvidence(evidence m.DatabaseEvidence) error {
 	switch {
@@ -51,12 +54,4 @@ func ValidEvidence(evidence m.DatabaseEvidence) error {
 		return errors.New("the evidence has an empty GUID")
 	}
 	return nil
-}
-
-func validEnvironment(environment m.Environment) bool {
-	switch environment {
-	case m.EnvUnset, m.EnvDev, m.EnvStaging, m.EnvLive:
-		return true
-	}
-	return false
 }

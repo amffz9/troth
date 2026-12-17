@@ -15,7 +15,7 @@ import (
 // The adapter then refuses before the login is sent. This file holds what
 // happens next: the two certificates are shown, and only the user can accept
 // the new one. Accepting says nothing about the databases behind it; their
-// evidence is compared with their approvals after the next connect as always.
+// evidence is compared after the next connect as always.
 
 // noteRefusedCertificateLocked keeps the certificate a refusal reported, so
 // that it can be shown and accepted.

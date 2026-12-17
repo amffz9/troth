@@ -47,22 +47,20 @@ type fakeConnection struct {
 }
 
 type fakeDatabase struct {
-	id           m.DatabaseID
-	name         string
-	env          m.Environment
-	identity     api.IdentityState
-	group        api.ApprovalGroup
-	availability api.Availability
-	engineState  string
-	engineMsg    string
-	coverage     m.Coverage
-	approved     *m.DatabaseEvidence
-	observed     *m.DatabaseEvidence
-	differences  []string
-	strength     string
-	approvedAt   *time.Time
-	revision     int
-	token        string
+	id             m.DatabaseID
+	name           string
+	ownEnvironment m.Environment // empty: the connection's
+	identity       api.IdentityState
+	availability   api.Availability
+	engineState    string
+	engineMsg      string
+	coverage       m.Coverage
+	known          *m.DatabaseEvidence // as remembered; nil before the first sight
+	observed       *m.DatabaseEvidence
+	differences    []string
+	strength       string
+	knownSince     time.Time
+	revision       int
 
 	names     api.Unit
 	namesErr  string     // error a LoadNames attempt produces, if any

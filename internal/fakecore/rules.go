@@ -19,21 +19,16 @@ import (
 func decide(conn *fakeConnection, db *fakeDatabase) (show, read, search api.Decision) {
 	switch {
 	case db.identity == api.Changed:
-		return api.Decision{Reason: "Identity changed since approval: earlier data is shown only as history."},
-			api.Decision{Reason: "Refused until the database is verified or approved again."},
-			api.Decision{Reason: "Excluded from search: identity changed."}
-	case db.identity == api.CannotVerify:
-		return api.Decision{Reason: "Cannot verify this database's identity: earlier data is shown only as history."},
-			api.Decision{Reason: "Refused until the identity can be verified."},
-			api.Decision{Reason: "Excluded from search: identity cannot be verified."}
+		return api.Decision{Reason: "Different database: earlier data only in a history view."},
+			api.Decision{Reason: "Different database. Nothing is read from it until you accept it."},
+			api.Decision{Reason: "Excluded from search. Different database."}
 	case db.identity == api.NotListed:
 		return api.Decision{Reason: "Not in the server's list now. It is not called deleted: the server may hide it from this login."},
 			api.Decision{Reason: "Refused: the server does not list this database now."},
 			api.Decision{Reason: "Excluded from search: not listed."}
-	case db.identity == api.NotApproved:
-		return api.Decision{Reason: "Not approved: only its evidence is shown, in the approval panel."},
-			api.Decision{Reason: "Refused until approved."},
-			api.Decision{Reason: "Excluded from search: not approved."}
+	case db.identity == api.Unknown:
+		const why = "Nothing is known of this database: nothing was read from it yet."
+		return api.Decision{Reason: why}, api.Decision{Reason: why}, api.Decision{Reason: "Excluded from search. " + why}
 	case conn.transport != api.Connected:
 		return api.Decision{Allow: true, Reason: "Not connected: held data, marked stale."},
 			api.Decision{Reason: "Refused: not connected. Connect first."},
@@ -50,26 +45,8 @@ func decide(conn *fakeConnection, db *fakeDatabase) (show, read, search api.Deci
 	return api.Decision{Allow: true}, api.Decision{Allow: true}, api.Decision{Allow: true}
 }
 
-// approvable says whether a row can be approved now and, when it cannot,
-// why. Only changed, renamed and new databases are approved, and only against
-// evidence read on a live connection (design §3.3).
-func approvable(conn *fakeConnection, db *fakeDatabase) (bool, string) {
-	switch db.group {
-	case api.GroupChanged, api.GroupRenamed, api.GroupNew:
-		if conn.transport != api.Connected {
-			return false, "Not connected: approval needs evidence read from the server now."
-		}
-		return true, ""
-	case api.GroupCannotVerify:
-		return false, "The server did not return the evidence needed to check this database. Retry when it does."
-	case api.GroupNotListed:
-		return false, "The server does not list this database now, so there is nothing to approve."
-	}
-	return false, ""
-}
-
-// connView is a connection as the window sees it. It needs review while any
-// database is not approved, changed or cannot be verified.
+// connView is a connection as the window sees it. It needs review while a
+// database is another one than before.
 func (f *Fake) connView(conn *fakeConnection) api.ConnectionView {
 	view := api.ConnectionView{
 		Profile: conn.profile, Transport: conn.transport, Since: conn.since, Message: conn.message,
@@ -79,8 +56,7 @@ func (f *Fake) connView(conn *fakeConnection) api.ConnectionView {
 		view.CertificateChange = &api.CertificateChange{Remembered: conn.profile.PinnedCert, Presented: conn.refusedCert}
 	}
 	for _, db := range conn.dbs {
-		switch db.identity {
-		case api.NotApproved, api.Changed, api.CannotVerify:
+		if db.identity == api.Changed {
 			view.NeedsReview = true
 		}
 		view.Databases = append(view.Databases, f.dbView(conn, db))
@@ -100,7 +76,7 @@ func (f *Fake) dbView(conn *fakeConnection, db *fakeDatabase) api.DatabaseView {
 		}
 	}
 	return api.DatabaseView{
-		ID: db.id, Name: db.name, Environment: db.env, Identity: db.identity,
+		ID: db.id, Name: db.name, Environment: environmentOf(conn, db), OwnEnvironment: db.ownEnvironment, Identity: db.identity, Difference: differenceOf(conn, db),
 		Availability: db.availability, EngineState: db.engineState, Coverage: db.coverage,
 		Names: names, Counts: counts(db), Show: show, Read: read, Search: search,
 	}

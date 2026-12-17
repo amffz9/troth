@@ -83,12 +83,12 @@ func TestMark_NeverConsistentOnSQLServer(t *testing.T) {
 func TestSearchCoverageLine(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.catalog.AddDB("Shop", "g-shop", "c")
-	f.core.RefreshServer(f.ctx, f.profileID)
+	f.refresh(f.profileID)
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.connect(f.profileID)
 	f.loadNames(f.profileID, f.billingID)
 	search := f.core.Search(f.ctx, "nothing-matches", 10)
-	if len(search.Hits) != 0 || search.Coverage != "searched names in 1 of 3 databases; only names visible to this login in: Billing; not searched: Archive (names not loaded), Shop (not approved)" {
+	if len(search.Hits) != 0 || search.Coverage != "searched names in 1 of 3 databases; only names visible to this login in: Billing; not searched: Archive (names not loaded), Shop (names not loaded)" {
 		t.Fatalf("coverage line: %q", search.Coverage)
 	}
 	search = f.core.Search(f.ctx, "order", 1)
@@ -106,7 +106,7 @@ func TestDetailsPanel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Address", "Peer", "Principal", "Observed evidence", "Evidence strength", "Approved", "TLS", "Read at", "Consistency", "Coverage"}
+	want := []string{"Address", "Peer", "Principal", "Observed evidence", "Evidence strength", "Remembered evidence", "Remembered", "Environment", "TLS", "Read at", "Consistency", "Coverage"}
 	got := map[string]string{}
 	for _, field := range details.Fields {
 		got[field.Label] = field.Value

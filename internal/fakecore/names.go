@@ -71,16 +71,20 @@ func (f *Fake) LoadNames(ctx context.Context, id m.ProfileID, dbID m.DatabaseID)
 		}
 		db.names.Error = db.namesErr
 	default:
-		if !db.loaded && db.generate != nil {
-			db.generate(f, db)
-			db.listAsServer()
-		}
-		db.loaded = true
-		at := f.now()
-		db.names = api.Unit{State: api.UnitRead, Mark: namesMark(db, at)}
+		f.readNames(db)
 	}
 	f.emit(api.Event{Profile: id, Database: dbID})
 	return f.namesView(conn, db), nil
+}
+
+// readNames makes a database's names read now, generating them the first time.
+func (f *Fake) readNames(db *fakeDatabase) {
+	if !db.loaded && db.generate != nil {
+		db.generate(f, db)
+		db.listAsServer()
+	}
+	db.loaded = true
+	db.names = api.Unit{State: api.UnitRead, Mark: namesMark(db, f.now())}
 }
 
 func (f *Fake) namesView(conn *fakeConnection, db *fakeDatabase) api.NamesView {

@@ -128,7 +128,7 @@ func (c *Core) rereadNamesAfterMove(ctx context.Context, profileID m.ProfileID, 
 func (c *Core) objectViewLocked(profile *profileState, database *databaseState, key m.ObjectKey) api.ObjectView {
 	view := api.ObjectView{Profile: profile.settings.ID, Database: c.databaseViewLocked(profile, database), Key: key}
 	row, why := classify(profile, database)
-	if row == rowNotApproved {
+	if row == rowUnknown {
 		view.Unit = api.Unit{State: api.UnitNotLoaded, Mark: api.Mark{Kind: api.MarkNone}, Error: why}
 		return view
 	}
@@ -256,7 +256,7 @@ func (c *Core) Source(ctx context.Context, profileID m.ProfileID, key m.ObjectKe
 
 func (c *Core) sourceViewLocked(profile *profileState, database *databaseState, key m.ObjectKey) api.SourceView {
 	row, why := classify(profile, database)
-	if row == rowNotApproved {
+	if row == rowUnknown {
 		return api.SourceView{Unit: api.Unit{State: api.UnitNotLoaded, Error: why}}
 	}
 	unit := database.sources[key]
