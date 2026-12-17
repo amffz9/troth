@@ -65,6 +65,8 @@ func TestWindowAgainstRealServer(t *testing.T) {
 	}
 
 	answerRequests(t, fromScript, toScript, map[string]func(){
+		"check that there are 0 customers": func() { countsCustomers(t, server, 0) },
+		"check that there are 2 customers": func() { countsCustomers(t, server, 2) },
 		"restart the server": func() {
 			if err := server.Restart(testContext(t)); err != nil {
 				t.Error(err)
@@ -90,6 +92,24 @@ func TestWindowAgainstRealServer(t *testing.T) {
 	})
 	if err := script.Wait(); err != nil {
 		t.Fatalf("the window's user: %v\n%s", err, problems.String())
+	}
+}
+
+// countsCustomers asks the server itself what the window's queries have kept.
+// It does not wait for a transaction that is still open.
+func countsCustomers(t *testing.T, server *testkit.Container, want int) {
+	t.Helper()
+	pool, err := server.Admin("Shop")
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer pool.Close()
+	var count int
+	if err := pool.QueryRow("SELECT COUNT(*) FROM dbo.Customers WITH (READPAST)").Scan(&count); err != nil {
+		t.Error(err)
+	} else if count != want {
+		t.Errorf("the server has %d customers, not %d", count, want)
 	}
 }
 

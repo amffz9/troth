@@ -10,6 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { launchBrowser } from "./cdp.mjs";
+import { cells, newQuery, resultTabs, run, waitForSuggestion, write } from "./queryscene.mjs";
 import { command, footOf, header, openRow, pressButton, rowWords } from "./scene.mjs";
 
 const { TROTH_URL: url, TROTH_PORT: port, TROTH_PASSWORD: password, TROTH_SHOTS: shots } = process.env;
@@ -86,15 +87,88 @@ async function firstConnection() {
   await screenshot("2-table");
 }
 
+/**
+ * Writes and runs queries. The Go test asks the server itself what came of
+ * them, on a connection of its own.
+ */
+async function queries() {
+  await newQuery(page, "Shop");
+  await page.type("SELECT * FROM dbo.Orders AS o JOIN ");
+  await waitForSuggestion(page, "dbo.Customers AS c ON c.Id = o.CustomerId");
+  await page.press("Escape");
+
+  // Nobody has said what this connection is, so it counts as live, and sa could change it.
+  await write(page, "SELECT DB_NAME() AS place");
+  await page.press("Enter", ["Ctrl"]);
+  await pressButton(page, ".query-bar .btn", "Allow for this session");
+  await page.waitFor(`document.querySelector('.allow-question')`);
+  await pressButton(page, ".allow-question .btn", "Allow until I disconnect");
+  await page.waitFor(`!document.getElementById('query-run').disabled`);
+  await run(page, "SELECT DB_NAME() AS place");
+  assert.deepEqual(await cells(page, 1), ["Shop"]);
+  await run(page, "INSERT INTO dbo.Customers VALUES (1)");
+  assert.match(await page.text(".run-messages"), /Nothing was sent to the server/);
+  await askGo("check that there are 0 customers");
+
+  await command(page, "Environment: dev", "throwaway,");
+  await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
+  await pressButton(page, ".question .btn", "Make it dev");
+  await page.waitFor(
+    `!/live/.test(document.getElementById('query-run').textContent)`,
+    30000,
+    "a dev database",
+  );
+  await run(page, "INSERT INTO dbo.Customers VALUES (1), (2)");
+  await page.waitFor(`document.querySelector('.query-transaction')?.textContent.includes('2 rows changed')`);
+  await page.press("Enter", ["Ctrl", "Shift"]);
+  await page.waitFor(`!document.querySelector('.query-transaction')`, 30000, "the commit");
+  await askGo("check that there are 2 customers");
+
+  await run(page, "DELETE FROM dbo.Customers");
+  await page.press("Backspace", ["Ctrl", "Shift"]);
+  await page.waitFor(`!document.querySelector('.query-transaction')`, 30000, "the rollback");
+  await askGo("check that there are 2 customers");
+
+  await run(page, "SELECT TOP (1200) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS n FROM sys.all_columns");
+  assert.match((await resultTabs(page))[0], /500\+ rows/);
+  await run(page, "SELECT * FROM dbo.Nowhere");
+  assert.match(await page.text(".run-messages"), /Invalid object name/);
+  await screenshot("3-query");
+
+  // This one is still open when the server is restarted.
+  await run(page, "DELETE FROM dbo.Customers");
+  await page.waitFor(`document.querySelector('.query-transaction')`);
+}
+
+/** The session died with the server, and with it what was not committed. The text must not. */
+async function queryAfterRestart() {
+  await askGo("check that there are 2 customers");
+  await command(page, "Go to throwaway › Shop › Query 1");
+  await page.waitFor(
+    `/The transaction is gone/.test(document.querySelector('.query-page')?.textContent)`,
+    30000,
+    "the lost transaction explained",
+  );
+  assert.ok(!(await page.eval(`!!document.querySelector('.query-transaction')`)));
+  await screenshot("5-query-after-restart");
+  await run(page, "SELECT COUNT(*) AS n FROM dbo.Customers");
+  assert.deepEqual(await cells(page, 1), ["2"]);
+}
+
 async function afterRestart() {
   await askGo("restart the server");
   // The window cannot know yet. The first thing that asks the server finds out.
   await command(page, "Read the server list again", "throwaway,");
   await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
-  assert.match(await header(page), /stale/i, "the table read before the restart is shown as stale");
+  await command(page, "Go to throwaway › Shop › dbo.Orders");
+  await page.waitFor(
+    `/stale/.test(document.querySelector('.tab.on').textContent)`,
+    30000,
+    "the table read before the restart shown as stale",
+  );
 
   await reviewCertificate();
-  await screenshot("3-certificate");
+  await screenshot("4-certificate");
   await pressButton(page, "#accept-certificate");
   await connected();
   // The server lists Shop as online before it lets anybody in. Nothing is pressed for that.
@@ -122,7 +196,7 @@ async function afterReplacement() {
     30000,
     "a different database in the explorer",
   );
-  await screenshot("4-replaced");
+  await screenshot("6-replaced");
   const everything = await page.text("body");
   assert.ok(!everything.includes(expected.onlyOnReplacement), "a table of the new server is on screen");
   await accept("Shop");
@@ -134,7 +208,7 @@ async function afterReplacement() {
     30000,
     "the new server's own table",
   );
-  await screenshot("5-accepted");
+  await screenshot("7-accepted");
 }
 
 /** Connects until the server answers with its new certificate, then opens the review. */
@@ -154,7 +228,9 @@ try {
   await page.goto(url);
   await page.waitFor(`document.querySelector('.explorer')`);
   await firstConnection();
+  await queries();
   await afterRestart();
+  await queryAfterRestart();
   await afterReplacement();
   assert.deepEqual(page.consoleErrors, []);
   assert.deepEqual(page.cspViolations, []);
@@ -163,6 +239,8 @@ try {
   await screenshot("failure").catch(() => {});
   console.error(error);
   console.error("explorer: " + (await tree().catch(() => "")));
+  console.error("page: " + (await header(page).catch(() => "")));
+  console.error("messages: " + (await page.text(".messages").catch(() => "")));
   process.exitCode = 1;
 } finally {
   await page.close();
