@@ -143,8 +143,7 @@ table.grid .def {
 /* ---- Shared: fields ---- */
 
 select,
-.filter input,
-.connform input:not([type="checkbox"]) {
+.filter input {
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }

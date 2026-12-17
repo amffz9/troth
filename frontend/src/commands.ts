@@ -11,7 +11,8 @@ import { openDetails, openDetailsOf, openDetailsOfTab, openVerify } from "./look
 import { loadNames } from "./nameActions";
 import { openObject, readObject, showView } from "./objectActions";
 import { viewsOf } from "./tabrow";
-import { openAttention, openOverview, setEnvironment } from "./databaseActions";
+import { chooseEnvironment } from "./environments";
+import { openAttention, openOverview } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
 import { refetchConnections } from "./heldViews";
 import { qualifiedName } from "./text";
@@ -159,7 +160,7 @@ export function commands(appState: State): Command[] {
           out.push({
             id: `env-${profileId}-${database.id}-${e}`,
             title: `Set environment of ${databaseTitle} to ${e || "the connection's"}`,
-            run: () => void setEnvironment(profileId, database.id, e),
+            run: () => chooseEnvironment({ profile: profileId, db: database.id }, e),
           });
       }
     }

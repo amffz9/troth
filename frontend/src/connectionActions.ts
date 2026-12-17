@@ -1,19 +1,27 @@
 // Connection actions: connect, disconnect, and the connection form tab.
 import { invoke, type Reply } from "./bridge";
-import type { ConnectionView, Profile } from "./types";
+import type { ConnectionView } from "./types";
 import { connNode } from "./ids";
 import { changed, conn, type ConnectionTab, isOpen, state } from "./store";
 import { say, sayError } from "./messages";
-import { activate, closeTab, openTab } from "./opentabs";
+import { activate, closeTab, focusPageSoon, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
 import { openAttention, openOverview } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
+import { draftOf, profileOf } from "./connectionDraft";
+import { askBeforeLoosening } from "./environments";
+import { focusSoon } from "./focus";
 import { freeSwatch } from "./connectionSwatch";
 import { forgetConnection, refetchConnections, refetchWarnings } from "./heldViews";
 
-/** Connects, or opens the form at the password when one is needed first. */
-export async function connect(profileId: string, password = ""): Promise<Reply<ConnectionView> | undefined> {
+/** Connects, or opens the form at the password when one is needed first, and says what went wrong. */
+export async function connect(profileId: string) {
+  const reply = await tryToConnect(profileId);
+  if (reply?.error && conn(profileId)) sayError(reply.error, `connect:${profileId}`);
+}
+
+async function tryToConnect(profileId: string, password = ""): Promise<Reply<ConnectionView> | undefined> {
   if (conn(profileId)?.needsPassword && !password) {
     editConnection(profileId, "password");
     return undefined;
@@ -26,7 +34,6 @@ export async function connect(profileId: string, password = ""): Promise<Reply<C
   );
   await refetchConnections();
   if (!conn(profileId)) return reply; // deleted meanwhile
-  if (reply.error) sayError(reply.error, `connect:${profileId}`);
   if (reply.value) state.expanded.add(connNode(profileId));
   changed();
   sayWhatNeedsDeciding(profileId);
@@ -95,27 +102,25 @@ export function newConnection() {
   const id = "conn:new";
   if (state.tabs.some((tab) => tab.id === id)) activate(id);
   else {
-    const draft: Profile = {
+    const draft = draftOf({
       id: "",
       label: "",
       ...freeSwatch("", state.conns),
       engine: "sqlserver",
       host: "127.0.0.1",
       port: 1433,
-      tlsName: "",
       tlsPolicy: "pin-first-use",
       user: "",
-    };
+    });
     openTab({
       id,
       kind: "connection",
       draft,
       password: "",
       savePassword: false,
-      namedDatabases: [],
       busy: false,
       confirmDelete: false,
-      focus: "label",
+      focus: "host",
       swatchChosen: false,
     });
   }
@@ -137,10 +142,9 @@ export function editConnection(profileId: string, focus?: "password") {
     id,
     kind: "connection",
     profile: profile.id,
-    draft: { ...profile },
+    draft: draftOf(profile),
     password: "",
     savePassword: false,
-    namedDatabases: [...(profile.namedDatabases ?? [])],
     busy: false,
     confirmDelete: false,
     focus,
@@ -148,20 +152,23 @@ export function editConnection(profileId: string, focus?: "password") {
   });
 }
 
-/** The databases named by hand, exactly as typed: a name can contain commas and spaces. */
-export function typedDatabaseNames(tab: ConnectionTab): string[] {
-  const names = tab.namedDatabases.filter((name) => name.trim() !== "");
-  return [...new Set(names)];
+/** Saves the form, and then connects if asked. Asks first if a live server would lose its care. */
+export function saveConnection(tab: ConnectionTab, andConnect: boolean) {
+  const saved = tab.profile ? conn(tab.profile)?.profile : undefined;
+  const after = tab.draft.environment;
+  askBeforeLoosening(
+    {
+      name: saved?.label ?? "",
+      before: saved ? (saved.environment ?? "") : after, // a new connection loses nothing
+      after,
+      stillOpen: () => isOpen(tab),
+    },
+    () => void save(tab, andConnect),
+  );
 }
 
-/** The typed port, or 0, which the core refuses, for anything that is not a number. */
-function portNumber(tab: ConnectionTab): number {
-  const typed = String(tab.draft.port).trim(); // the field puts text in the draft
-  return /^\d{1,5}$/.test(typed) ? Number(typed) : 0;
-}
-
-/** Saves the form, and then connects if asked. The typed password does not outlive a success. */
-export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
+/** The typed password does not outlive a success. */
+async function save(tab: ConnectionTab, andConnect: boolean) {
   tab.busy = true;
   tab.error = undefined;
   changed();
@@ -171,7 +178,7 @@ export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
   const submittedText = JSON.stringify(submitted);
   const reply = await invoke<ConnectionView>("saveConnection", {
     input: {
-      profile: { ...tab.draft, port: portNumber(tab), namedDatabases: typedDatabaseNames(tab) },
+      profile: profileOf(tab.draft),
       password: tab.password,
       savePassword: tab.savePassword,
     },
@@ -195,7 +202,7 @@ export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
     tab.profile = saved.id;
   }
   const editedMeanwhile = JSON.stringify(tab.draft) !== submittedText;
-  tab.draft = editedMeanwhile ? { ...tab.draft, id: saved.id } : { ...saved };
+  tab.draft = editedMeanwhile ? { ...tab.draft, id: saved.id } : draftOf(saved);
   tab.error = reply.error;
   state.selected = connNode(saved.id);
   changed();
@@ -204,17 +211,16 @@ export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
 
 /** Connects with the typed password, which comes back into the form only if that failed. */
 export async function connectFromTab(tab: ConnectionTab, typedPassword = tab.password) {
-  if (!tab.profile) {
-    await saveConnection(tab, true);
-    return;
-  }
+  if (!tab.profile) return;
   tab.busy = true;
   tab.error = undefined;
   if (tab.password === typedPassword) tab.password = "";
   changed();
-  const reply = await connect(tab.profile, typedPassword);
+  const reply = await tryToConnect(tab.profile, typedPassword);
   tab.busy = false;
   tab.error = reply?.error;
+  // The form shows it, but only to somebody who is still here.
+  if (reply?.error && state.active !== tab.id) sayError(reply.error, `connect:${tab.profile}`);
   const connected = reply?.value?.transport === "connected" && !reply.error;
   if (!connected && isOpen(tab) && !tab.password) tab.password = typedPassword;
   changed();
@@ -228,6 +234,7 @@ export async function deleteConnection(tab: ConnectionTab) {
   if (!tab.confirmDelete) {
     tab.confirmDelete = true;
     changed();
+    focusSoon(() => document.getElementById("keep-connection"));
     return;
   }
   const reply = await invoke("deleteConnection", { profile: tab.profile });
@@ -239,4 +246,10 @@ export async function deleteConnection(tab: ConnectionTab) {
   await Promise.all([refetchConnections(), refetchWarnings()]);
   // Deleted, but with a problem: the form that would show it is gone.
   if (reply.error && !isOpen(tab)) sayError(reply.error);
+}
+
+export function keepConnection(tab: ConnectionTab) {
+  tab.confirmDelete = false;
+  changed();
+  focusPageSoon();
 }

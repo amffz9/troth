@@ -1,58 +1,70 @@
-/* Connection form */
+/* The connection form (connectionform.tsx). Its fields are in forms.css */
 
-.connform .fields {
+.connform {
+  padding-bottom: 0;
+}
+.welcome {
+  max-width: 78ch;
+  margin-bottom: 24px;
+}
+.looks {
+  grid-template-columns: 1.2fr 0.8fr 0.5fr 1fr;
+}
+.mark-shown {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+.connform details > .form-field {
+  max-width: 420px;
+}
+
+.named-databases {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: var(--space-4) var(--space-7);
-  padding: var(--space-5);
+  justify-items: start;
+  gap: 8px;
 }
-.connform label {
+.named-database {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--size-small);
-  color: var(--muted);
-}
-.connform .named-databases {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: var(--size-small);
-  color: var(--muted);
-}
-.connform .named-databases legend {
-  padding: 0 0 var(--space-1);
-}
-.connform .named-database {
-  display: flex;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: 4px 8px;
   width: 100%;
+  max-width: 520px;
 }
-.connform .named-database input {
+.named-database input {
   flex: 1;
   min-width: 0;
 }
-.connform label.check {
-  flex-direction: row;
+.named-database .field-hint {
+  width: 100%;
+}
+
+/* The buttons stay in sight while the fields scroll */
+.dock {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-}
-.connform input:not([type="checkbox"]),
-.connform select {
-  padding: 3px var(--space-3);
+  gap: 8px;
+  margin-inline: -24px;
+  padding: 12px 24px;
   background: var(--nav);
-  color: var(--ink);
-  font-family: var(--mono);
-  font-size: var(--size-code);
 }
-.connform input.short {
-  max-width: 120px;
+.dock-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
-.connform .field-hint {
-  overflow-wrap: anywhere;
+
+@container work (max-width: 760px) {
+  .looks {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .dock {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
 }

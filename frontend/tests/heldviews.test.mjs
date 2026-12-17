@@ -307,8 +307,8 @@ describe("Held views: closing and deleting", { skip }, () => {
     // Act: delete it from its form.
     const warningsBefore = (await wire.calls("warnings")).length;
     await wire.change("warnings", `(reply) => ({ ...reply, value: ["The log could not be written."] })`);
-    await pressButton(page, ".connform .afoot button", "Delete");
-    await pressButton(page, ".connform .afoot button", "Confirm");
+    await pressButton(page, ".connform .dock button", "Remove from Troth…");
+    await pressButton(page, ".connform .dock button", "Remove it");
     // Expect: nothing of it is left on screen.
     await page.waitFor(`!document.querySelector('.tabs .tab')`, 5000, "tabs closed");
     assert.ok(!(await page.text("#tree")).includes("billing-dev"));

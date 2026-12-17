@@ -3,6 +3,7 @@
 // What the core holds (connections, names, object views and so on) is written
 // here by heldViews.ts only.
 import { useLayoutEffect, useState } from "preact/hooks";
+import type { ConnectionDraft } from "./connectionDraft";
 import type {
   CertificateChange,
   ConnectionView,
@@ -12,7 +13,6 @@ import type {
   NamesView,
   ObjectKey,
   ObjectView,
-  Profile,
   VerifyView,
 } from "./types";
 import type { OpenMenu } from "./menu";
@@ -73,15 +73,14 @@ export interface ConnectionTab {
   id: string;
   kind: "connection";
   profile?: string;
-  draft: Profile;
+  draft: ConnectionDraft;
   password: string;
   savePassword: boolean;
-  /** The fields for databases named by hand, empty ones included. */
-  namedDatabases: string[];
   error?: string;
   busy: boolean;
   confirmDelete: boolean;
-  focus?: "password" | "label";
+  /** The field that gets the focus when the form is shown. */
+  focus?: "password" | "host";
   /** True once the user chose the colour or glyph; until then both are suggested. */
   swatchChosen: boolean;
 }

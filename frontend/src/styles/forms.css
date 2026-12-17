@@ -1,0 +1,100 @@
+/* Forms and settings (formfields.tsx): groups in the same rail as the sections of a page */
+
+.group {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  max-width: 920px;
+  padding-bottom: 24px;
+}
+.group + .group {
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+/* A legend that floats becomes an ordinary cell of the grid */
+.group legend {
+  float: left;
+  font: var(--t-head);
+}
+.group-body {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 16px;
+}
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.form-field :is(label, .label) {
+  color: var(--muted);
+}
+:is(.form-field, .named-database) input,
+.form-field select {
+  height: 28px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--muted) 70%, transparent);
+  background: var(--page);
+}
+.form-field.short input {
+  max-width: 110px;
+}
+.form-field input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.field-hint {
+  display: block;
+  max-width: 78ch;
+  color: var(--muted);
+  font: var(--t-small);
+  overflow-wrap: anywhere;
+}
+.refusal {
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+.field-row + :is(.field-hint, .choice) {
+  margin-top: 4px;
+}
+
+.choices {
+  display: grid;
+  gap: 8px;
+}
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.field-row + .choice {
+  margin-top: 12px;
+}
+.choice input {
+  position: relative;
+  top: 2px;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.group summary {
+  color: var(--muted);
+}
+.group details > :not(summary) {
+  margin-top: 8px;
+}
+
+@container work (max-width: 760px) {
+  .group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .group-body {
+    grid-column: 1;
+  }
+}

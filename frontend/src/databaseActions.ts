@@ -1,5 +1,5 @@
 // Actions on whole databases: their page, accepting one that became another
-// (design §3.3), and setting an environment.
+// (design §3.3), and the list of everything to look at.
 import { invoke } from "./bridge";
 import { refetchConnections, refetchNames, refetchWarnings } from "./heldViews";
 import { dbKey } from "./ids";
@@ -9,7 +9,7 @@ import { activate, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { state } from "./store";
 import { dateTime } from "./text";
-import type { ConnectionView, DatabaseView, Environment } from "./types";
+import type { ConnectionView, DatabaseView } from "./types";
 import { waitFor } from "./waits";
 
 /** Opens the page of a database. For one that is not the one seen before, it compares the two. */
@@ -49,10 +49,3 @@ export const acceptStep = (connection: ConnectionView, database: DatabaseView): 
   label: `Accept the one created ${dateTime(database.difference!.now.createDate)}`,
   run: () => void acceptAll(connection, [database]),
 });
-
-/** Sets a database's own environment; an empty one makes it follow its connection again. */
-export async function setEnvironment(profileId: string, db: string, env: Environment) {
-  const reply = await invoke("setEnvironment", { profile: profileId, database: db, environment: env });
-  if (reply.error) sayError(reply.error);
-  await Promise.all([refetchConnections(), refetchWarnings()]);
-}

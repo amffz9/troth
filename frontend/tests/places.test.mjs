@@ -209,11 +209,20 @@ describe("Back and Forward", { skip }, () => {
   });
 
   it("bring back how far a page was scrolled", async () => {
+    const scrolled = `document.getElementById('panel').scrollTop`;
+    await page.waitFor(`document.querySelector('.structure')`);
     await command(page, "Keep this tab");
-    await page.eval(`document.querySelector('#panel .page').style.paddingBottom = '2000px'`);
-    await page.eval(`document.getElementById('panel').scrollTop = 120`);
+    // Set up: pages that are longer than the window.
+    await page.eval(`(() => {
+      const long = new CSSStyleSheet();
+      long.replaceSync('#panel .page { padding-bottom: 2000px; }');
+      document.adoptedStyleSheets = [long];
+    })()`);
+    await page.eval(`${scrolled} = 120`);
     await openRow(page, "Invoices");
-    assert.equal(await page.eval(`document.getElementById('panel').scrollTop`), 0);
+    assert.equal(await page.eval(scrolled), 0);
+    await page.press("ArrowLeft", ["Alt"]);
+    await page.waitFor(`${isOpen("Customers")} && ${scrolled} === 120`);
   });
 });
 
