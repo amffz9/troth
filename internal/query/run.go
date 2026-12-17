@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,9 +31,12 @@ type run struct {
 	limit    int
 	results  []*result
 	messages []api.RunMessage
-	failed   bool   // the server reported an error
-	ends     string // COMMIT or ROLLBACK, when that was the last of the text that was sent
-	held     int    // bytes of values that are kept
+	failed   bool // the server reported an error
+	held     int  // bytes of values that are kept
+
+	// Whether COMMIT and ROLLBACK stand in what was sent since the server was
+	// last asked about the transaction.
+	commits, rollsBack bool
 }
 
 // chosenText is what the user runs: a text, or the selected part of it.
@@ -199,8 +203,15 @@ func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenTe
 	e.waitFor(tab, on, "Waiting for %s to finish the statement", target.Connection)
 	batches := sqltext.Batches(chosen.text)
 	database := target.Ref.Name
+	var last *sqltext.Batch // the one sent before
 	for i, batch := range batches {
 		for range batch.Times {
+			if last != nil {
+				if err = e.askBetween(ctx, tab, on, session, *last); err != nil {
+					break
+				}
+			}
+			last = &batch
 			receiver := &receiver{engine: e, tab: tab, run: on, batch: batch, chosen: chosen, database: database}
 			err = e.send(ctx, session, receiver)
 			database = receiver.database
@@ -276,10 +287,15 @@ func (e *Engine) send(ctx context.Context, session *openSession, receiver *recei
 func (e *Engine) noteStatements(receiver *receiver) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if receiver.tab.mode != api.KeepAtOnce && slices.ContainsFunc(receiver.batch.Statements, sqltext.Statement.MovesSequence) {
+		receiver.run.add(api.RunMessage{Text: "NEXT VALUE FOR moves the sequence on at once. A rollback does not take that back."})
+	}
 	for _, statement := range receiver.batch.Statements {
 		switch {
-		case statement.First == "COMMIT" || statement.First == "ROLLBACK":
-			receiver.run.ends = statement.First
+		case statement.First == "COMMIT":
+			receiver.run.commits = true
+		case statement.First == "ROLLBACK":
+			receiver.run.rollsBack = true
 		case receiver.tab.transaction != nil && statement.MayChange():
 			receiver.tab.transaction.look = changedRows(receiver.chosen.text, statement)
 		}
@@ -316,6 +332,8 @@ func (e *Engine) settle(ctx context.Context, tab *tab, on *run, session *openSes
 		return e.settleWithoutAnswer(tab, on, session, stopped, err)
 	}
 	e.adopt(tab, on, session, place)
+	e.tellOfOpen(tab, on)
+	e.tellOfOtherLogin(on, session)
 	if runErr != nil && !stopped {
 		e.sayError(on, wordsOf(runErr))
 	}
@@ -332,6 +350,21 @@ func (e *Engine) settle(ctx context.Context, tab *tab, on *run, session *openSes
 		return api.RunFinishedFirst
 	}
 	return api.RunDone
+}
+
+// tellOfOtherLogin says when the text has made the session act as somebody else,
+// with EXECUTE AS. Such a session is not used again (fits).
+func (e *Engine) tellOfOtherLogin(on *run, session *openSession) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !session.actsAsAnother() {
+		return
+	}
+	until := "The next run gets a new session as " + session.login + "."
+	if session.place.Transactions > 0 {
+		until = "That lasts until the transaction has ended. After that the next run gets a new session as " + session.login + "."
+	}
+	on.add(api.RunMessage{Text: fmt.Sprintf("This session now acts as %s. %s", session.place.Stamp.Principal, until)})
 }
 
 // followUse moves the tab to the database that the session is in after a USE,

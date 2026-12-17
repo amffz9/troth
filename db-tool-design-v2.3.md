@@ -606,10 +606,11 @@ All 39 findings have a place. Items marked **stage 1** are specified above. The 
 **Built for SQL Server:** running queries, results, transactions, completion and the kept texts. Its packages are `internal/query` (what may run, and running it), `internal/sqltext` (reading the text) and `internal/complete`. Decided while building it:
 
 - **A session per tab**, opened at the first run. After a run the tab follows the database its session is in.
-- **Transactions** [E]: on dev and staging a statement that changes something opens one, and the user commits it or rolls it back. Two other choices per tab: keep each change at once, or open a transaction before every statement. A cancelled statement does not roll back by itself; the tab says what state the transaction is in.
+- **Transactions** [E]: on dev and staging a statement that changes something opens one, and the user commits it or rolls it back. Two other choices per tab: keep each change at once, or open a transaction before every statement. A cancelled statement does not roll back by itself; the tab says what state the transaction is in. A text can end the transaction itself, so it is read first (`unasked.go`): a change that could run after a `COMMIT` or `ROLLBACK` in the same batch is refused, and a `BEGIN TRANSACTION` that may not run does not count. Between batches the server is asked. `NEXT VALUE FOR` cannot be undone; the run says so.
+- **`EXECUTE AS`** lasts as long as the session. The run says whom the session acts as, and the next run gets a new session.
 - **Rows:** 500 per result unless more are asked for, at most 100,000, and 64 MB per run. A value over 64 KB is cut and marked.
 - **On live** only statements known to read are sent. `EXEC` is always refused, since what a procedure does cannot be seen. The rights of the login are read before the first run.
-- **The text of every tab is kept on disk**, also after closing it, unless that is turned off. Results and errors are not kept.
+- **The text of every tab is kept on disk**, also of the 50 closed last, unless that is turned off. Results and errors are not kept.
 - **Not built:** parameters (X33), following a foreign key from a row, editing a row, exporting a result, and the other engines.
 
 **Running SQL**

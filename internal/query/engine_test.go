@@ -28,6 +28,7 @@ type world struct {
 	may        []string
 	unusable   string
 	replaced   string // the name of a database that is not the one known
+	actingAs   string // whom the sessions act as, if not the login
 	before     func(ctx context.Context, text string) error
 	sent       []string
 	opened     int
@@ -69,7 +70,11 @@ func (w *world) OpenSession(ctx context.Context, target Target, options m.QueryO
 	session := &madeup.Session{
 		Stamp: func(name string) (m.Stamp, bool) {
 			known := slices.ContainsFunc(w.databases, func(n Neighbour) bool { return n.Name == name })
-			return m.Stamp{Evidence: m.DatabaseEvidence{Name: name}, Principal: "app"}, known
+			principal := "app"
+			if w.actingAs != "" {
+				principal = w.actingAs
+			}
+			return m.Stamp{Evidence: m.DatabaseEvidence{Name: name}, Principal: principal}, known
 		},
 		Reply: answer, May: w.may,
 		Before: func(ctx context.Context, text string) error {

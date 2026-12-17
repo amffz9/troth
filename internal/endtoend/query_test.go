@@ -163,6 +163,70 @@ func TestQueryTransactions(t *testing.T) {
 	}
 }
 
+// However a text uses transactions itself, only what it or the user commits is
+// kept. Each text runs, then the user rolls back what is still open.
+func TestNothingIsKeptUnasked(t *testing.T) {
+	server := shared(t)
+	makeDatabase(t, server, "E2E_Unasked", "CREATE TABLE dbo.Kept (Id int)")
+	troth := startTool(t)
+	profile := troth.addConnection("Unasked", server.Port, "sa", server.Password)
+	troth.connect(profile)
+	troth.setEnvironment(profile, "E2E_Unasked", model.EnvDev)
+	names := troth.readNames(profile, "E2E_Unasked")
+	other := troth.openQuery(profile, names)
+	if _, err := troth.core.SetTransactionMode(testContext(t), other.ID, api.KeepAtOnce); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct{ text, kept string }{
+		{"INSERT dbo.Kept VALUES (1)", "0"},
+		{"IF 1 = 0 BEGIN TRANSACTION; INSERT dbo.Kept VALUES (1)", "0"},
+		{"INSERT dbo.Kept VALUES (1); COMMIT; INSERT dbo.Kept VALUES (2)", "0"}, // refused
+		{"INSERT dbo.Kept VALUES (1); COMMIT\nGO\nINSERT dbo.Kept VALUES (2)", "1"},
+		{"INSERT dbo.Kept VALUES (1); COMMIT\nGO 3", "3"},
+		{"INSERT dbo.Kept VALUES (1)\nGO\nEXEC('COMMIT')\nGO\nINSERT dbo.Kept VALUES (2)", "1"},
+		{"BEGIN TRAN; IF 1 = 1 INSERT dbo.Kept VALUES (1); COMMIT", "1"},
+		{"WHILE (SELECT COUNT(*) FROM dbo.Kept) < 2 BEGIN BEGIN TRAN; INSERT dbo.Kept VALUES (1); COMMIT; END", "2"},
+		{"WHILE (SELECT COUNT(*) FROM dbo.Kept) < 2 BEGIN INSERT dbo.Kept VALUES (1); COMMIT; END", "0"}, // refused
+		{"BEGIN TRY BEGIN TRAN; INSERT dbo.Kept VALUES (1 / 0); COMMIT; END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; THROW; END CATCH", "0"},
+	} {
+		tab := troth.openQuery(profile, names)
+		view := troth.runText(tab.ID, test.text)
+		if view.Transaction.Open {
+			if _, err := troth.core.EndTransaction(testContext(t), tab.ID, false); err != nil {
+				t.Fatal(err)
+			}
+			troth.waitQuery(tab.ID, func(view api.QueryView) bool { return !view.Transaction.Open })
+		}
+		if kept := troth.result(troth.runText(other.ID, "SELECT COUNT(*) FROM dbo.Kept"), 0); kept != test.kept {
+			t.Errorf("%s\nkept %s rows, want %s; %s", test.text, kept, test.kept, messages(view))
+		}
+		troth.runText(other.ID, "DELETE dbo.Kept")
+	}
+}
+
+// EXECUTE AS outlives the run on the server, but not in Troth.
+func TestQueryUnderAnotherLogin(t *testing.T) {
+	server := shared(t)
+	makeDatabase(t, server, "E2E_Logins", "CREATE LOGIN E2E_Other WITH PASSWORD = '"+server.Password+"'", "CREATE USER E2E_Other")
+	troth := startTool(t)
+	profile := troth.addConnection("Logins", server.Port, "sa", server.Password)
+	troth.connect(profile)
+	troth.setEnvironment(profile, "E2E_Logins", model.EnvDev)
+	tab := troth.openQuery(profile, troth.readNames(profile, "E2E_Logins"))
+	if _, err := troth.core.SetTransactionMode(testContext(t), tab.ID, api.KeepAtOnce); err != nil {
+		t.Fatal(err)
+	}
+
+	view := troth.runText(tab.ID, "EXECUTE AS LOGIN = 'E2E_Other'; SELECT SUSER_SNAME()")
+	if troth.result(view, 0) != "E2E_Other" || !strings.Contains(messages(view), "now acts as E2E_Other") {
+		t.Errorf("the run itself: %s, %s", troth.result(view, 0), messages(view))
+	}
+	if view = troth.runText(tab.ID, "SELECT SUSER_SNAME()"); troth.result(view, 0) != "sa" {
+		t.Errorf("the next run is sent as %s", troth.result(view, 0))
+	}
+}
+
 // On live, nothing but reading is ever sent, and a login that could change
 // something needs a permission first.
 func TestQueryOnLive(t *testing.T) {

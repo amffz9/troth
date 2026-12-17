@@ -76,7 +76,7 @@ func notReading(statement Statement) (Finding, bool) {
 			return at(token, "%s is not sent to a live database. Troth sends only statements that read.", word), true
 		case locksOthersOut[word] && standsInBrackets(statement.Tokens, i):
 			return at(token, "The hint %s can hold up other people's work, so it is not sent to a live database.", word), true
-		case word == "NEXT" && i+1 < len(statement.Tokens) && statement.Tokens[i+1].Is("VALUE"):
+		case movesSequence(statement.Tokens, i):
 			return at(token, "NEXT VALUE FOR moves a sequence on, so it is not sent to a live database."), true
 		}
 	}
@@ -125,7 +125,27 @@ var changing = []string{"INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "CREA
 
 // MayChange reports a statement that changes data or structure, or may.
 func (s Statement) MayChange() bool {
+	switch {
+	case s.First == "FETCH", s.First == "THROW": // FETCH ... INTO fills variables
+		return false
+	case len(s.Tokens) == 2 && s.Tokens[1].IsOp(":"): // the place that a GOTO names
+		return false
+	}
 	return s.Has(changing...) || !starters[s.First] // a procedure can be called without EXEC
+}
+
+// MovesSequence reports NEXT VALUE FOR. No rollback takes that back.
+func (s Statement) MovesSequence() bool {
+	for i := range s.Tokens {
+		if movesSequence(s.Tokens, i) {
+			return true
+		}
+	}
+	return false
+}
+
+func movesSequence(tokens []Token, i int) bool {
+	return i+2 < len(tokens) && strings.EqualFold(tokens[i].Text, "NEXT") && strings.EqualFold(tokens[i+1].Text, "VALUE") && tokens[i+2].Is("FOR")
 }
 
 // MayChange reports a batch with a statement that changes something, or may.

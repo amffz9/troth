@@ -93,13 +93,16 @@ only what is selected.
 - **Changes** open a transaction, which you commit or roll back. Closing the tab
   asks first. Closing Troth asks too. Losing the connection rolls it back. You can
   also choose to keep each change at once, or to open a transaction before every
-  statement, also one that reads.
+  statement, also one that reads. A `COMMIT` in your own text counts as yours.
+  Troth does not send a text that goes on changing after it in the same batch,
+  because that would be kept without asking. A rollback does not take back what
+  `NEXT VALUE FOR` or an identity column has counted.
 - **On a live database**, or one whose environment is not set, only statements
   that read are sent. If the login itself could change something, you must allow
   queries first, until you disconnect. Troth cannot see what a function or a
   trigger does, so the safe way is a login that can only read.
-- **Text is kept** in `queries.json` in the settings folder, also of closed tabs,
-  so do not write secrets into a query, or turn this off in Settings. Results are
+- **Text is kept** in `queries.json` in the settings folder, also of the 50 tabs
+  closed last, so do not write secrets into a query, or turn this off in Settings. Results are
   never written to disk.
 
 While a query tab or the explorer is connected, others cannot rename, drop or

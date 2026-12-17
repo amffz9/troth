@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,8 +18,11 @@ type transaction struct {
 	since        time.Time
 	rows         int64
 	onlyRollback bool
-	ending       string // commit | rollback
-	look         string // SQL that shows what the last change touched
+	// untold is set while the window does not know yet that the text, and not
+	// Troth, has opened it.
+	untold bool
+	ending string // commit | rollback
+	look   string // SQL that shows what the last change touched
 }
 
 func (e *Engine) SetTransactionMode(ctx context.Context, id api.QueryID, mode api.TransactionMode) (api.QueryView, error) {
@@ -54,9 +58,9 @@ func (e *Engine) beginIfWanted(ctx context.Context, session *openSession, receiv
 	}
 	why := ""
 	switch {
-	case mode == api.AskBeforeKeeping && needsTransaction(batch):
+	case mode == api.AskBeforeKeeping && transactionsIn(batch).uncovered:
 		why = "This can change data, so Troth opened a transaction."
-	case mode == api.ManualTransaction && !beginsTransaction(batch.Statements[0]):
+	case mode == api.ManualTransaction && (!beginsTransaction(batch.Statements[0]) || transactionsIn(batch).uncovered):
 		why = "Transaction opened."
 	default:
 		return nil
@@ -74,7 +78,7 @@ func (e *Engine) beginIfWanted(ctx context.Context, session *openSession, receiv
 	return nil
 }
 
-// adopt records what the session holds after a run, as the server tells it.
+// adopt records what the session holds after a batch, as the server tells it.
 func (e *Engine) adopt(tab *tab, on *run, session *openSession, place m.QueryPlace) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -86,22 +90,59 @@ func (e *Engine) adopt(tab *tab, on *run, session *openSession, place m.QueryPla
 	switch {
 	case place.Transactions == 0 && held != nil:
 		tab.transaction = nil
-		words := "The transaction has ended: the text ended it, or the server undid it because of an error."
-		if on.ends != "" && !on.failed {
-			words = held.endedWords(on.ends == "COMMIT", e.host.Now())
+		if !held.untold {
+			on.add(api.RunMessage{Text: e.howItEnded(on, held)})
 		}
-		on.add(api.RunMessage{Text: words})
 	case place.Transactions > 0:
 		if held == nil {
-			held = &transaction{since: on.began}
+			held = &transaction{since: on.began, untold: true}
 			tab.transaction = held
-			on.add(api.RunMessage{Text: "The text left a transaction open. Nothing in it is kept until you commit."})
 		}
 		held.onlyRollback = place.OnlyRollback
 		if place.OnlyRollback {
 			on.add(api.RunMessage{Text: "Because of the error, this transaction can only be rolled back."})
 		}
 	}
+	on.commits, on.rollsBack = false, false
+}
+
+// howItEnded words the end of a transaction that the text brought about. The
+// server says only that it is gone. The caller holds e.mu.
+func (e *Engine) howItEnded(on *run, held *transaction) string {
+	switch {
+	case on.failed || (!on.commits && !on.rollsBack):
+		return "The transaction has ended: the text ended it, or the server undid it because of an error."
+	case on.commits && on.rollsBack:
+		return "The transaction has ended. The text has both COMMIT and ROLLBACK, and the server does not say which of them ended it."
+	}
+	return held.endedWords(on.commits, e.host.Now())
+}
+
+// tellOfOpen says, at the end of a run, that the text has left a transaction
+// open.
+func (e *Engine) tellOfOpen(tab *tab, on *run) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if open := tab.transaction; open != nil && open.untold {
+		open.untold = false
+		on.add(api.RunMessage{Text: "The text left a transaction open. Nothing in it is kept until you commit."})
+	}
+}
+
+// askBetween finds out, before the next batch, whether the last one has begun
+// or ended a transaction. What Troth opens then depends on it.
+func (e *Engine) askBetween(ctx context.Context, tab *tab, on *run, session *openSession, last sqltext.Batch) error {
+	mayDiffer := slices.ContainsFunc(last.Statements, func(statement sqltext.Statement) bool {
+		return beginsTransaction(statement) || endsTransaction(statement) || statement.RunsHiddenCode()
+	})
+	if !mayDiffer {
+		return nil
+	}
+	place, err := session.Place(ctx)
+	if err == nil {
+		e.adopt(tab, on, session, place)
+	}
+	return err
 }
 
 // EndTransaction sends COMMIT or ROLLBACK and returns. The view says when the

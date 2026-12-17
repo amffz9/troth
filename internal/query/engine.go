@@ -123,8 +123,12 @@ type openSession struct {
 	m.QuerySession
 	target  Target
 	place   m.QueryPlace
-	careful bool // it was opened to give way to others
+	login   string // whom it acted as when it was opened
+	careful bool   // it was opened to give way to others
 }
+
+// actsAsAnother reports a session in which the text ran EXECUTE AS.
+func (s *openSession) actsAsAnother() bool { return s.place.Stamp.Principal != s.login }
 
 // NewEngine returns an engine without tabs.
 func NewEngine(host Host) *Engine {
@@ -232,7 +236,12 @@ func (e *Engine) find(id api.QueryID) (Target, *tab, error) {
 }
 
 // changed tells the window about a tab. The caller does not hold e.mu.
-func (e *Engine) changed(tab *tab) { e.host.QueryChanged(tab.profile, tab.id) }
+func (e *Engine) changed(tab *tab) {
+	e.mu.Lock()
+	profile := tab.profile
+	e.mu.Unlock()
+	e.host.QueryChanged(profile, tab.id)
+}
 
 func (e *Engine) CloseQuery(ctx context.Context, id api.QueryID, discard bool) error {
 	e.mu.Lock()
@@ -371,7 +380,7 @@ func (e *Engine) acquire(ctx context.Context, tab *tab, target Target) (*openSes
 	if err != nil {
 		return nil, err
 	}
-	session = &openSession{QuerySession: opened, target: target, place: place, careful: careful}
+	session = &openSession{QuerySession: opened, target: target, place: place, login: place.Stamp.Principal, careful: careful}
 	e.mu.Lock()
 	current := e.tabs[tab.id] == tab && !e.closed && ctx.Err() == nil && tab.database == target.Ref.ID
 	if current {
@@ -387,11 +396,12 @@ func (e *Engine) acquire(ctx context.Context, tab *tab, target Target) (*openSes
 
 // fits reports whether the session can go on being used for target. It cannot
 // when it belongs to an earlier connection. On live a session gives way to
-// others, so one opened for the other kind is replaced too, unless it holds a
-// transaction: only the user ends that.
+// others, so one opened for the other kind is replaced too, and so is one that
+// acts as another login; unless it holds a transaction: only the user ends that.
 func (s *openSession) fits(target Target, holdsTransaction bool) bool {
 	sameLogin := s.target.Session == target.Session && s.target.Principal == target.Principal
-	return sameLogin && (s.careful == isLive(target.Environment) || holdsTransaction)
+	asOpened := s.careful == isLive(target.Environment) && !s.actsAsAnother()
+	return sameLogin && (asOpened || holdsTransaction)
 }
 
 // isLost reports an error after which the session is of no use.
