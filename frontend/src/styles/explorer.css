@@ -164,6 +164,8 @@
   unicode-bidi: isolate;
 }
 .trow.k-conn .name {
+  flex-shrink: 0; /* which server it is matters more than the end of a long state word */
+  max-width: 50%;
   font-weight: 600;
 }
 .trow:is(.k-kind, .k-note) .name {
@@ -179,8 +181,10 @@
   text-overflow: ellipsis;
 }
 .trow .word {
-  flex: none;
+  flex: 0 1 auto;
+  overflow: hidden;
   font: var(--t-small);
+  text-overflow: ellipsis;
 }
 /* All words end at one edge, whether the row has a dot or not */
 .trow .slot {

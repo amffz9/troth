@@ -1,187 +1,138 @@
 // Takes screenshots of the demo in its main states, light and dark.
-// Usage: node tests/screens.mjs <output folder>
+// Usage: node tests/screens.mjs <output folder> [width]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launchBrowser, startDemo } from "./cdp.mjs";
-import { command, expandBilling, openSearch, pressButton } from "./scene.mjs";
+import { closePalette, command, expandBilling, footOf, isOpen, openRow, openSearch } from "./scene.mjs";
 import { wireInto } from "./wire.mjs";
 
-const rowAction = (b, text, key = "Enter") => b.rowKey(text, key);
-
-/** The screens that say something is old, changed or unsafe. The wire makes them happen. */
-async function warningScreens(shot) {
-  await b.goto(demo.url);
-  await b.waitFor(`document.querySelectorAll('.trow').length > 8`);
-  const wire = await wireInto(b);
-  await b.eval(`document.getElementById('dismiss-warnings')?.click()`);
-
-  await b.rowKey("edge-mac", null);
-  await shot("18-unverified-certificate-badge");
-
-  await command(b, "Review…", "restarted-dev,");
-  await b.waitFor(`document.querySelector('.certificate-panel')`);
-  await shot("19-changed-certificate");
-
-  await expandBilling(b);
-  await b.rowKey("vOpenOrders", "Enter", { exact: true });
-  await b.waitFor(`document.querySelector('.objpanel .ohead')?.textContent.includes('◷')`);
-  await pressButton(b, ".subtabs button", "Source");
-  await b.waitFor(`document.querySelector('.source-head')?.textContent.includes('◷')`);
-  await shot("20-source-of-a-view");
-
-  await b.rowKey("no user objects listed", null);
-  await shot("23-name-list-as-a-server-gives-it");
-
-  await wire.offline(true);
-  await pressButton(b, ".explorer-head button", "Refresh");
-  await b.waitFor(`document.querySelector('.lost-contact')`);
-  await shot("21-no-contact");
-  await wire.offline(false);
-  await b.waitFor(`!document.querySelector('.lost-contact')`);
-}
-
 const out = process.argv[2] || "screens";
+const width = Number(process.argv[3]) || 1440;
 mkdirSync(out, { recursive: true });
 const demo = await startDemo();
-const b = await launchBrowser({ width: 1440, height: 860 });
-if (!b) {
-  console.error("no browser found");
-  process.exit(1);
+const page = await launchBrowser({ width, height: 900 });
+
+/** Opens the first hit that has this text. */
+async function openHit(query, text) {
+  await openSearch(page, query);
+  const at = await page.eval(
+    `[...document.querySelectorAll('#palette-list li')].findIndex(hit => hit.textContent.includes(${JSON.stringify(text)}))`,
+  );
+  for (let i = 0; i < at; i++) await page.press("ArrowDown");
+  await page.press("Enter");
 }
+
+/** A table, its three views, and what lies over the window for a moment. */
+async function objectScreens(shot) {
+  await shot("01-start");
+  await expandBilling(page);
+  await openRow(page, "Orders");
+  await shot("02-structure");
+  await command(page, "Show Generated DDL");
+  await page.waitFor(`document.querySelector('pre.code')`);
+  await shot("03-generated-ddl");
+  await command(page, "Show Neighbours");
+  await page.waitFor(`document.querySelector('.neighbours')`);
+  await shot("04-neighbours");
+  await page.press("i", ["Ctrl"]);
+  await page.waitFor(`document.querySelector('.details .field')`);
+  await shot("05-how-this-is-known");
+  await page.press("i", ["Ctrl"]);
+
+  await openSearch(page, "orders");
+  await shot("06-search");
+  await closePalette(page);
+  await page.press("F1");
+  await page.waitFor(`document.activeElement?.id === 'palette-input'`);
+  await shot("07-actions");
+  await closePalette(page);
+  await page.press("F10", ["Shift"]);
+  await page.waitFor(`document.querySelector('.menu')`);
+  await shot("08-menu");
+  await page.press("Escape");
+
+  await openHit("Orders", "live-main");
+  await page.waitFor(
+    `document.querySelector('.on-live .place.here') && document.querySelector('.structure')`,
+  );
+  await shot("09-live-and-partial");
+  await openRow(page, "Invoices");
+  await shot("10-stale");
+  await openRow(page, "Prices");
+  await shot("11-not-all-is-shown");
+  await page.rowKey("Sequences", "ArrowRight", { exact: true });
+  await openRow(page, "Seq_OrderNumber");
+  await shot("12-sequence");
+  await openHit("gpj", "javascript");
+  await page.waitFor(`${isOpen("javascript")} && document.querySelector('.structure')`);
+  await shot("13-hostile-names");
+}
+
+/** The pages of databases, connections and the window itself. */
+async function otherPages(shot) {
+  await command(page, "Open overview", "Billing, billing-dev");
+  await page.waitFor(`document.querySelector('.overview')`);
+  await shot("14-overview");
+  await command(page, "Open overview", "Ledger, billing-dev");
+  await page.waitFor(`document.querySelector('.different')`);
+  await shot("15-different-database");
+  await command(page, "What to look at");
+  await page.waitFor(`document.querySelector('.attention')`);
+  await shot("16-what-to-look-at");
+  await command(page, "Review…", "restarted-dev,");
+  await page.waitFor(`document.querySelector('.certificate')`);
+  await shot("17-changed-certificate");
+  await command(page, "Verify", "Billing, billing-dev");
+  await page.waitFor(`document.querySelector('.verify .checks')`, 10000, "the result of Verify");
+  await shot("18-verify");
+  await command(page, "Connect…", "staging-copy,");
+  await page.waitFor(`document.querySelector('.connform')`);
+  await shot("19-connection");
+  await command(page, "New connection…");
+  await shot("20-new-connection");
+  await command(page, "Settings");
+  await page.waitFor(`document.querySelector('.segments')`);
+  await shot("21-settings");
+}
+
+/** Marked rows, a long list, and a program that does not answer. */
+async function explorerScreens(shot) {
+  await footOf(page, "Archive");
+  await shot("22-why-a-database-is-marked");
+  await page.rowKey("Warehouse", "Enter", { exact: true });
+  await page.waitFor(`document.getElementById('tree').textContent.includes('T0000')`, 10000, "5000 names");
+  await page.press("End");
+  await shot("23-a-long-list");
+
+  const wire = await wireInto(page);
+  await openRow(page, "Orders");
+  await wire.offline(true);
+  await page.core("disconnect", { profile: "p-restarted" }); // any event ends the waiting poll
+  await page.waitFor(`document.querySelector('.lost-contact')`, 30000, "no contact");
+  await shot("24-no-contact");
+  await wire.offline(false);
+  await page.waitFor(`!document.querySelector('.lost-contact')`, 30000, "contact again");
+  while (await page.eval(`!!document.querySelector('.tabs .tab')`)) await page.press("w", ["Ctrl"]);
+  await shot("25-tabs-closed");
+}
+
 try {
   for (const dark of [false, true]) {
-    await b.theme(dark);
-    await b.goto(demo.url);
-    await b.waitFor(`document.querySelectorAll('.trow').length > 3`);
+    await page.theme(dark);
+    await page.goto(demo.url);
+    await page.waitFor(`document.querySelectorAll('.trow').length > 8`);
     const shot = async (name) => {
-      await new Promise((r) => setTimeout(r, 450));
-      writeFileSync(join(out, `${name}-${dark ? "dark" : "light"}.png`), await b.screenshot());
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      writeFileSync(join(out, `${name}-${dark ? "dark" : "light"}.png`), await page.screenshot());
     };
-    await rowAction(b, "billing-dev");
-    await rowAction(b, "Billing", "ArrowRight");
-    await b.waitFor(`document.body.textContent.includes('Customers')`);
-    await rowAction(b, "live-main");
-    await rowAction(b, "Reporting", "ArrowRight");
-    await rowAction(b, "old-dev", "ArrowRight");
-    await b.waitFor(`document.body.textContent.includes('OldSales')`);
-    await rowAction(b, "Orderstable");
-    await b.waitFor(`document.querySelector('.objpanel .cols')`);
-    await shot("01-tree-and-object");
-
-    await b.eval(
-      `[...document.querySelectorAll('.trow')].find(r => r.textContent.includes('Reporting')).scrollIntoView()`,
-    );
-    const idx = await b.eval(
-      `[...document.querySelectorAll('.trow')].filter(r => r.textContent.startsWith('Orders')).length`,
-    );
-    await b.eval(
-      `[...document.querySelectorAll('.trow')].filter(r => r.textContent.startsWith('Orders'))[${idx - 1}].click()`,
-    );
-    await b.eval(`document.getElementById('tree').focus()`);
-    await b.press("Enter");
-    await b.waitFor(`document.body.textContent.includes('HIDDEN (no permission)')`);
-    await b.press("i", ["Ctrl"]);
-    await b.waitFor(`document.querySelector('.details .field')`);
-    await shot("02-partial-object-with-details");
-    await b.press("i", ["Ctrl"]);
-
-    await b.press("k", ["Ctrl"]);
-    await b.waitFor(`document.activeElement && document.activeElement.id === 'palette-input'`);
-    await b.type("orders");
-    await b.waitFor(`document.querySelectorAll('#palette-list li').length > 2`);
-    await shot("03-search");
-    await b.press("Escape");
-
-    await b.press("p", ["Ctrl", "Shift"]);
-    await b.waitFor(`document.activeElement && document.activeElement.id === 'palette-input'`);
-    await b.type("review the changed databases on billing");
-    await b.press("Enter");
-    await b.waitFor(`document.querySelector('.difference')`);
-    await shot("04-changed-databases");
-
-    await openSearch(b, "gpj");
-    const n = await b.eval(
-      `[...document.querySelectorAll('#palette-list li')].findIndex(x => x.textContent.includes('javascript'))`,
-    );
-    for (let i = 0; i < n; i++) await b.press("ArrowDown");
-    await b.press("Enter");
-    await b.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('javascript') && document.querySelector('.objpanel .cols')`,
-    );
-    await shot("05-hostile-object");
-    await b.eval(
-      `[...document.querySelectorAll('.subtabs button')].find(x => x.textContent.includes('Source')).click()`,
-    );
-    await b.waitFor(`document.querySelector('pre.code')`);
-    await shot("06-hostile-ddl");
-
-    await b.press("p", ["Ctrl", "Shift"]);
-    await b.waitFor(`document.activeElement && document.activeElement.id === 'palette-input'`);
-    await b.type("verify billing on");
-    await b.press("Enter");
-    await b.waitFor(`document.querySelector('.verify table')`, 10000);
-    await shot("07-verify");
-
-    await b.press("p", ["Ctrl", "Shift"]);
-    await b.waitFor(`document.activeElement && document.activeElement.id === 'palette-input'`);
-    await b.type("connect staging");
-    await shot("08-command-palette");
-    await b.press("Enter");
-    await b.waitFor(`document.querySelector('.connform')`);
-    await shot("09-connection-form");
-
-    await rowAction(b, "Warehouse", "ArrowRight");
-    await b.waitFor(`document.body.textContent.includes('T0000')`, 10000);
-    await b.press("End");
-    await shot("10-warehouse-5000");
-
-    await b.rowKey("OldSales", null, { exact: true });
-    await b.press("ArrowDown");
-    await b.press("ArrowUp");
-    await b.waitFor(`document.getElementById('row-status')`);
-    await shot("11-row-status");
-
-    await b.eval(`document.getElementById('splitter').focus()`);
-    for (let i = 0; i < 3; i++) await b.press("ArrowRight", ["Shift"]);
-    await shot("12-explorer-wider");
-    await b.press("ArrowLeft", ["Shift"]);
-    await b.press("ArrowLeft", ["Shift"]);
-    await b.press("ArrowLeft", ["Shift"]);
-
-    const openRow = async (name) => {
-      await b.rowKey(name, "Enter", { exact: true });
-      await b.waitFor(
-        `document.querySelector('.objpanel .ohead')?.textContent.includes(${JSON.stringify(name)}) && document.querySelector('.objpanel .structure')`,
-      );
-    };
-    await openRow("Seq_OrderNumber");
-    await shot("13-sequence-properties");
-
-    await openRow("Prices");
-    await shot("14-not-shown-block");
-
-    await b.press("i", ["Ctrl"]);
-    await b.waitFor(`document.querySelector('.details')`);
-    // With details open beside the default explorer, the object view is about 560 px wide.
-    await shot("15-narrow-object-header");
-    await b.press("i", ["Ctrl"]);
-
-    await b.press("n", ["Ctrl"]);
-    await b.waitFor(`document.querySelector('.connform .field-hint')`);
-    await b.eval(
-      `document.querySelector('.connform select[aria-describedby=hint-tls]').value = 'pin-first-use'`,
-    );
-    await shot("16-new-connection-form");
-
-    await b.eval(`document.getElementById('dismiss-warnings')?.click()`);
-    await b.waitFor(`!document.querySelector('.warnings li')`);
-    await shot("17-warnings-dismissed");
-    await warningScreens(shot);
+    await objectScreens(shot);
+    await otherPages(shot);
+    await explorerScreens(shot);
   }
-  if (b.consoleErrors.length) console.error("console errors:", b.consoleErrors);
-  if (b.cspViolations.length) console.error("CSP violations:", b.cspViolations);
+  if (page.consoleErrors.length) console.error("console errors:", page.consoleErrors);
+  if (page.cspViolations.length) console.error("CSP violations:", page.cspViolations);
   console.log("screenshots in", out);
 } finally {
-  await b.close();
+  await page.close();
   demo.stop();
 }

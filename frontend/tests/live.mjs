@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { launchBrowser } from "./cdp.mjs";
-import { command, openRow, pressButton } from "./scene.mjs";
+import { command, footOf, header, openRow, pressButton, rowWords } from "./scene.mjs";
 
 const { TROTH_URL: url, TROTH_PORT: port, TROTH_PASSWORD: password, TROTH_SHOTS: shots } = process.env;
 const expected = JSON.parse(process.env.TROTH_EXPECTED); // what the server's own catalog says
@@ -31,48 +31,44 @@ async function screenshot(name) {
   writeFileSync(join(shots, name + ".png"), await page.screenshot());
 }
 
-const connected = () =>
-  page.waitFor(
-    `/●\\s*CONNECTED/.test(document.getElementById('tree').textContent)`,
-    30000,
-    "CONNECTED in the explorer",
-  );
+/** Expression: whether the connection's row has the dot, which only a connected one has. */
+const hasDot = `!!document.querySelector('#tree .k-conn .dot')`;
+const connected = () => page.waitFor(hasDot, 30000, "the connection connected in the explorer");
 const tree = () => page.text("#tree");
 
-/** Types into the form field with this label, as a user tabbing to it would. */
-async function fill(label, text) {
-  const found = await page.eval(`(() => {
-    const field = [...document.querySelectorAll('.connform label')].find(l => l.firstChild.textContent.trim() === ${JSON.stringify(label)})?.querySelector('input');
-    field?.focus(); field?.select(); return !!field; })()`);
-  assert.ok(found, "no field " + label);
+/** Types into a field of the connection form, as a user tabbing to it would. */
+async function fill(id, text) {
+  await page.eval(`document.getElementById(${JSON.stringify(id)}).focus()`);
+  await page.eval(`document.getElementById(${JSON.stringify(id)}).select()`);
   await page.type(text);
 }
 
-/** Accepts one database on the page that shows the changed ones. */
+/** Accepts one database on its own page, which shows before and now. */
 async function accept(database) {
-  const button = `.changed-databases button[aria-label=${JSON.stringify("Accept: " + database)}]`;
+  await command(page, "Open overview", `${database}, throwaway`);
   await page.waitFor(
-    `document.querySelector(${JSON.stringify(button)})`,
+    `document.querySelector('#accept-database:not(:disabled)')`,
     30000,
     database + " can be accepted",
   );
-  await pressButton(page, button);
-  await page.waitFor(`!document.querySelector(${JSON.stringify(button)})`, 30000, database + " accepted");
+  await pressButton(page, "#accept-database");
+  await page.waitFor(`!document.querySelector('.different')`, 30000, database + " accepted");
 }
 
 /** The column names and types on screen, as "Id int, Total money". */
 const shownColumns = () =>
   page.eval(`(() => {
-  const section = [...document.querySelectorAll('.objpanel section, .objpanel .section')].find(s => s.textContent.startsWith('COLUMNS'));
-  return [...section.querySelectorAll('tbody tr')].map(tr => [...tr.cells].slice(1, 3).map(td => td.textContent.trim()).join(' ')).join(', '); })()`);
+  const section = [...document.querySelectorAll('.structure .section')].find(s => s.querySelector('h2').textContent.startsWith('Columns'));
+  const nameAndType = ([, name, type]) => name.textContent.trim() + ' ' + type.firstElementChild.textContent.trim();
+  return [...section.querySelectorAll('[data-row]')].map(row => nameAndType([...row.cells])).join(', '); })()`);
 
 async function firstConnection() {
   await command(page, "New connection…");
   await page.waitFor(`document.querySelector('.connform')`);
-  await fill("Label", "throwaway");
-  await fill("Port", port);
-  await fill("Login", "sa");
-  await fill("Password", password);
+  await fill("conn-label", "throwaway");
+  await fill("conn-port", port);
+  await fill("conn-login", "sa");
+  await fill("conn-password", password);
   await page.press("Enter");
   await connected();
 
@@ -86,7 +82,7 @@ async function firstConnection() {
   );
   await openRow(page, "Orders");
   assert.equal(await shownColumns(), expected.orders, "columns on screen against the server's catalog");
-  assert.match(await page.text(".objpanel"), /Customers/, "the foreign key's target is shown");
+  assert.match(await page.text("#panel"), /Customers/, "the foreign key's target is shown");
   await screenshot("2-table");
 }
 
@@ -94,16 +90,8 @@ async function afterRestart() {
   await askGo("restart the server");
   // The window cannot know yet. The first thing that asks the server finds out.
   await command(page, "Read the server list again", "throwaway,");
-  await page.waitFor(
-    `!/●\\s*CONNECTED/.test(document.getElementById('tree').textContent)`,
-    30000,
-    "the lost connection shown",
-  );
-  await page.waitFor(
-    `/STALE/.test(document.querySelector('.objpanel .ohead').textContent)`,
-    1000,
-    "the table read before the restart shown as STALE",
-  );
+  await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
+  assert.match(await header(page), /stale/i, "the table read before the restart is shown as stale");
 
   await reviewCertificate();
   await screenshot("3-certificate");
@@ -111,42 +99,36 @@ async function afterRestart() {
   await connected();
   // The server lists Shop as online before it lets anybody in. Nothing is pressed for that.
   await page.waitFor(
-    `!/NOT READY|checking/.test(document.getElementById('tree').textContent)`,
+    `!/recovering|not ready|checking/.test(document.getElementById('tree').textContent)`,
     30000,
     "Shop open again",
   );
   await openRow(page, "Orders");
   await command(page, "Read again", "dbo.Orders,");
-  await page.waitFor(
-    `!/STALE/.test(document.querySelector('.objpanel .ohead').textContent)`,
-    30000,
-    "the table read again",
-  );
+  await page.waitFor(`!!document.getElementById('read-at')`, 30000, "the table read again");
   assert.equal(await shownColumns(), expected.orders);
 }
 
 async function afterReplacement() {
   await askGo("replace the server");
   await command(page, "Read the server list again", "throwaway,");
-  await page.waitFor(
-    `!/●\\s*CONNECTED/.test(document.getElementById('tree').textContent)`,
-    30000,
-    "the lost connection shown",
-  );
+  await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
   await reviewCertificate();
   await pressButton(page, "#accept-certificate");
   await connected();
 
   await page.waitFor(
-    `/DIFFERENT DATABASE/.test(document.getElementById('tree').textContent)`,
+    `/different database/.test(document.getElementById('tree').textContent)`,
     30000,
-    "DIFFERENT DATABASE in the explorer",
+    "a different database in the explorer",
   );
   await screenshot("4-replaced");
   const everything = await page.text("body");
   assert.ok(!everything.includes(expected.onlyOnReplacement), "a table of the new server is on screen");
   await accept("Shop");
-  await command(page, "Read the names", "Shop, throwaway");
+  // Right opens its row. F5 reads its names, whichever row of Shop is selected then.
+  await page.rowKey("Shop", "ArrowRight", { exact: true });
+  await page.press("F5");
   await page.waitFor(
     `document.getElementById('tree').textContent.includes(${JSON.stringify(expected.onlyOnReplacement)})`,
     30000,
@@ -157,14 +139,15 @@ async function afterReplacement() {
 
 /** Connects until the server answers with its new certificate, then opens the review. */
 async function reviewCertificate() {
-  const waiting = `/CERTIFICATE CHANGED/.test(document.getElementById('tree').textContent)`;
-  for (let attempt = 0; attempt < 100 && !(await page.eval(waiting)); attempt++) {
-    await command(page, "Try again", "throwaway,");
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if ((await rowWords(page, "throwaway")).includes("certificate changed")) break;
+    // The foot of the explorer offers the one next step. There is none while it connects.
+    if (/Try again|Connect/.test(await footOf(page, "throwaway"))) await pressButton(page, "#tree-foot .btn");
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  await page.waitFor(waiting, 1000, "CERTIFICATE CHANGED in the explorer");
-  await command(page, "Review…", "throwaway,");
-  await page.waitFor(`document.querySelector('.certificate-panel')`);
+  assert.match(await footOf(page, "throwaway"), /Review…/);
+  await pressButton(page, "#tree-foot .btn", "Review…");
+  await page.waitFor(`document.querySelector('.certificate')`);
 }
 
 try {
