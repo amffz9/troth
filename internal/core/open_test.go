@@ -109,3 +109,46 @@ func TestASlowDatabaseHoldsNothingUp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A server that was just started lists a database as online before it lets
+// anybody in. It is tried again without anybody pressing Retry.
+func TestADatabaseThatOpensLate(t *testing.T) {
+	e, server, profileID := manyDatabases(t, 2, m.EnvLive)
+	e.core.loadsNames = true
+	e.core.limits.ReopenAfter = []time.Duration{time.Millisecond, time.Millisecond}
+	for range 2 {
+		server.FailNext("probe", &m.Error{Kind: m.ErrNotReady, Message: "Cannot open database"})
+	}
+
+	e.connect(profileID)
+
+	waitUntil(t, "both databases are open and loaded", func() bool {
+		for _, database := range e.connectionView(profileID).Databases {
+			if database.Availability != api.AvailOnline || database.Names.Mark.Kind != api.MarkRead {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// A database that stays closed is tried only so often, and one that the server
+// itself calls offline is not tried at all.
+func TestADatabaseThatStaysClosed(t *testing.T) {
+	e := newHarness(t)
+	e.core.limits.ReopenAfter = []time.Duration{time.Millisecond, time.Millisecond}
+	server := e.server("srv")
+	server.AddDB("Closed", "g1", "c1")
+	server.AddDB("Offline", "g2", "c2").SetState("OFFLINE")
+	for range 10 {
+		server.FailNext("probe", &m.Error{Kind: m.ErrNotReady, Message: "Cannot open database"})
+	}
+
+	profileID := e.profile("p", server)
+	e.connect(profileID)
+	e.core.wg.Wait()
+
+	if tries := countCalls(server, "probe"); tries != 3 {
+		t.Errorf("%d tries, want the first and one after each wait", tries)
+	}
+}

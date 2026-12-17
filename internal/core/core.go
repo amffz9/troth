@@ -190,6 +190,9 @@ type Limits struct {
 	MaxHeldUnits     int           // detail and source units kept in memory, displayed ones excepted
 	FocusRefreshAge  time.Duration // dev and staging: names older than this are re-read on focus
 	VerifyResolveMax int           // V3: names resolved per Verify
+	// ReopenAfter holds the waits before a database that the server lists as
+	// online but does not open yet is tried again. Empty, but not nil: never.
+	ReopenAfter []time.Duration
 }
 
 // DefaultLimits are the values used when a field is zero.
@@ -201,6 +204,7 @@ func DefaultLimits() Limits {
 		MaxHeldUnits:     500,
 		FocusRefreshAge:  5 * time.Minute,
 		VerifyResolveMax: 500,
+		ReopenAfter:      []time.Duration{time.Second, 3 * time.Second, 6 * time.Second, 10 * time.Second},
 	}
 }
 
@@ -223,6 +227,9 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.VerifyResolveMax <= 0 {
 		l.VerifyResolveMax = defaults.VerifyResolveMax
+	}
+	if l.ReopenAfter == nil {
+		l.ReopenAfter = defaults.ReopenAfter
 	}
 	return l
 }

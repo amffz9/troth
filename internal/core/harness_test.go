@@ -104,7 +104,7 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	e := &harness{t: t, clock: fake.NewTickClock(), adapter: fake.NewAdapter(), configDir: t.TempDir(), creds: &memoryCredentials{passwords: map[m.ProfileID]string{}},
-		limits: Limits{CallTimeout: 5 * time.Second, OpenTimeout: 5 * time.Second, FocusRefreshAge: time.Second}, ctx: context.Background()}
+		limits: Limits{CallTimeout: 5 * time.Second, OpenTimeout: 5 * time.Second, FocusRefreshAge: time.Second, ReopenAfter: []time.Duration{}}, ctx: context.Background()}
 	e.start()
 	t.Cleanup(func() {
 		done := make(chan struct{})

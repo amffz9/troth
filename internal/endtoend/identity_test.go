@@ -121,13 +121,10 @@ func TestF5RestartedServerStillMatches(t *testing.T) {
 		t.Error("the table read before the restart is shown as current")
 	}
 	// For another moment the server lists the database as online but does not
-	// let anybody in. The user would press Retry.
+	// let anybody in. It is tried again without anybody pressing Retry.
 	for deadline := time.Now().Add(time.Minute); troth.database(profile, "Shop").Availability != api.AvailOnline; time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("still not open: %s", troth.database(profile, "Shop").Read.Reason)
-		}
-		if _, err := troth.core.LoadNames(testContext(t), profile, troth.database(profile, "Shop").ID); err != nil {
-			t.Fatal(err)
 		}
 	}
 	troth.readObject(profile, troth.readNames(profile, "Shop"), "dbo.Orders")

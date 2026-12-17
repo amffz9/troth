@@ -162,7 +162,7 @@ Nothing is read from it, and what was read before is shown only as history, unti
 
 ### 3.4 After connecting
 
-Connecting returns as soon as the server has answered. Its databases are then checked (§6.1) and their names loaded in the background, three at a time, or one at a time if any of them counts as live. Until its turn is over a database shows "checking". Each one appears when it is ready, so a slow or locked database holds up no other. On live this first load is the only read that nobody asked for.
+Connecting returns as soon as the server has answered. Its databases are then checked (§6.1) and their names loaded in the background, three at a time, or one at a time if any of them counts as live. Until its turn is over a database shows "checking". Each one appears when it is ready, so a slow or locked database holds up no other. A server that was just started lists a database as online a moment before it lets anybody in, so such a database is tried again four times within 20 seconds; after that there is Retry. On live this first load is the only read that nobody asked for.
 
 ---
 

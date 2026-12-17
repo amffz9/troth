@@ -3,6 +3,7 @@ package core
 import (
 	"sort"
 	"sync"
+	"time"
 
 	"troth/internal/api"
 	m "troth/internal/model"
@@ -56,24 +57,71 @@ func (c *Core) openDatabasesLocked(profile *profileState, ids []m.DatabaseID) {
 		unlisted[databaseID] = profile.isUnlisted(database)
 		database.opening++
 	}
-	session := profile.session
-	c.inBackgroundLocked(profile.atOnce(), ids, func(databaseID m.DatabaseID) {
-		if unlisted[databaseID] {
-			c.probeEvidence(c.root, profile, session, databaseID)
-		}
-		if sessionEnded := c.probe(c.root, profile, session, databaseID, false); sessionEnded {
-			c.afterSessionEnded(profile, session, databaseID)
-		}
-		if c.loadsNames {
-			c.loadAfterConnecting(profile, session, databaseID)
-		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if database, exists := profile.databases[databaseID]; exists && database.opening > 0 {
-			database.opening--
-			c.emitLocked(profile.settings.ID, databaseID, nil)
-		}
+	session, limit := profile.session, profile.atOnce()
+	c.wg.Go(func() {
+		forEachDatabase(limit, ids, func(databaseID m.DatabaseID) {
+			if unlisted[databaseID] {
+				c.probeEvidence(c.root, profile, session, databaseID)
+			}
+			c.openDatabase(profile, session, databaseID)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if database, exists := profile.databases[databaseID]; exists && database.opening > 0 {
+				database.opening--
+				c.emitLocked(profile.settings.ID, databaseID, nil)
+			}
+		})
+		c.reopenLater(profile, session, limit, ids)
 	})
+}
+
+// openDatabase checks one database and loads its names.
+func (c *Core) openDatabase(profile *profileState, session uint64, databaseID m.DatabaseID) {
+	if sessionEnded := c.probe(c.root, profile, session, databaseID, false); sessionEnded {
+		c.afterSessionEnded(profile, session, databaseID)
+	}
+	if c.loadsNames {
+		c.loadAfterConnecting(profile, session, databaseID)
+	}
+}
+
+// reopenLater tries the databases again that were not open yet. A server that
+// was just started lists a database as online a moment before it lets anybody
+// in, and the user is not to press Retry for that.
+func (c *Core) reopenLater(profile *profileState, session uint64, limit int, ids []m.DatabaseID) {
+	for _, wait := range c.limits.ReopenAfter {
+		ids = c.notOpenYet(profile, session, ids)
+		if len(ids) == 0 {
+			return
+		}
+		select {
+		case <-time.After(wait):
+		case <-c.root.Done():
+			return
+		}
+		forEachDatabase(limit, ids, func(databaseID m.DatabaseID) { c.openDatabase(profile, session, databaseID) })
+	}
+}
+
+// notOpenYet returns those of the databases that the server lists as online
+// but did not open. None, once the session they were tried in is over.
+func (c *Core) notOpenYet(profile *profileState, session uint64, ids []m.DatabaseID) []m.DatabaseID {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if profile.session != session {
+		return nil
+	}
+	var closed []m.DatabaseID
+	for _, databaseID := range ids {
+		database, exists := profile.databases[databaseID]
+		if !exists || database.comparison.identity != api.Matching || database.observed == nil {
+			continue
+		}
+		if database.observed.State == "ONLINE" && database.availability == api.AvailNotReady {
+			closed = append(closed, databaseID)
+		}
+	}
+	return closed
 }
 
 // loadAfterConnecting reads the names of a database, unless current ones are
@@ -82,7 +130,7 @@ func (c *Core) openDatabasesLocked(profile *profileState, ids []m.DatabaseID) {
 func (c *Core) loadAfterConnecting(profile *profileState, session uint64, databaseID m.DatabaseID) {
 	c.mu.Lock()
 	database, exists := profile.databases[databaseID]
-	wanted := exists && profile.session == session && !heldAndCurrent(database.names)
+	wanted := exists && profile.session == session && database.availability != api.AvailNotReady && !heldAndCurrent(database.names)
 	c.mu.Unlock()
 	if wanted {
 		// A failure is kept with the names and shown there.
@@ -94,22 +142,23 @@ func heldAndCurrent(unit *unitState) bool {
 	return unit != nil && unit.hasData && unit.state == api.UnitRead && len(unit.stale) == 0 && len(unit.verify) == 0
 }
 
-// inBackgroundLocked calls work for each database, in order and at most limit
-// at once. It returns at once. Close waits for all of it, and every read started
-// after Close has begun ends immediately.
+// inBackgroundLocked does work for each database and returns at once. Close waits
+// for all of it, and every read started after Close has begun ends immediately.
 func (c *Core) inBackgroundLocked(limit int, ids []m.DatabaseID, work func(m.DatabaseID)) {
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
-		var running sync.WaitGroup
-		free := make(chan struct{}, limit)
-		for _, databaseID := range ids {
-			free <- struct{}{}
-			running.Go(func() {
-				work(databaseID)
-				<-free
-			})
-		}
-		running.Wait()
-	}()
+	c.wg.Go(func() { forEachDatabase(limit, ids, work) })
+}
+
+// forEachDatabase calls work for each database, in order and at most limit at
+// once, and returns when all are done.
+func forEachDatabase(limit int, ids []m.DatabaseID, work func(m.DatabaseID)) {
+	var running sync.WaitGroup
+	free := make(chan struct{}, limit)
+	for _, databaseID := range ids {
+		free <- struct{}{}
+		running.Go(func() {
+			work(databaseID)
+			<-free
+		})
+	}
+	running.Wait()
 }

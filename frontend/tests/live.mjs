@@ -109,7 +109,12 @@ async function afterRestart() {
   await screenshot("3-certificate");
   await pressButton(page, "#accept-certificate");
   await connected();
-  await command(page, "Load names: Shop on throwaway");
+  // The server lists Shop as online before it lets anybody in. Nothing is pressed for that.
+  await page.waitFor(
+    `!/NOT READY|checking/.test(document.getElementById('tree').textContent)`,
+    30000,
+    "Shop open again",
+  );
   await openRow(page, "Orders");
   await command(page, "Refresh dbo.Orders");
   await page.waitFor(

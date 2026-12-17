@@ -78,6 +78,9 @@ func (c *Core) probeFailedLocked(profile *profileState, database *databaseState,
 		return c.loseConnectionLocked(profile, err)
 	case modelErr.Kind == m.ErrNotReady:
 		database.availability = api.AvailNotReady
+		if database.engineState == "ONLINE" { // the server's list says so; the database does not open
+			database.engineState = ""
+		}
 		database.availabilityMessage = modelErr.Message
 		c.staleDBLocked(profile, database, "Not ready: "+modelErr.Message)
 	case modelErr.Kind == m.ErrLockTimeout:
