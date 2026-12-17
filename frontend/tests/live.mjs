@@ -64,7 +64,8 @@ const shownColumns = () =>
 
 async function firstConnection() {
   await command(page, "New connection…");
-  await page.waitFor(`document.querySelector('.connform')`);
+  // The form gives the focus to its first field; typing before that would be lost.
+  await page.waitFor(`document.querySelector('.connform')?.contains(document.activeElement)`);
   await fill("conn-label", "throwaway");
   await fill("conn-port", port);
   await fill("conn-login", "sa");
@@ -86,11 +87,15 @@ async function firstConnection() {
   await screenshot("2-table");
 }
 
+/** The window cannot know of a loss by itself. The first thing that asks the server finds out. */
+async function noticeLoss() {
+  if (await page.eval(hasDot)) await command(page, "Read the server list again", "throwaway,");
+  await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
+}
+
 async function afterRestart() {
   await askGo("restart the server");
-  // The window cannot know yet. The first thing that asks the server finds out.
-  await command(page, "Read the server list again", "throwaway,");
-  await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
+  await noticeLoss();
   assert.match(await header(page), /stale/i, "the table read before the restart is shown as stale");
 
   await reviewCertificate();
@@ -111,8 +116,7 @@ async function afterRestart() {
 
 async function afterReplacement() {
   await askGo("replace the server");
-  await command(page, "Read the server list again", "throwaway,");
-  await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
+  await noticeLoss();
   await reviewCertificate();
   await pressButton(page, "#accept-certificate");
   await connected();
@@ -163,6 +167,8 @@ try {
   await screenshot("failure").catch(() => {});
   console.error(error);
   console.error("explorer: " + (await tree().catch(() => "")));
+  console.error("page: " + (await header(page).catch(() => "")));
+  console.error("messages: " + (await page.text(".messages").catch(() => "")));
   process.exitCode = 1;
 } finally {
   await page.close();
