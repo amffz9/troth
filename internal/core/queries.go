@@ -116,10 +116,36 @@ func (h queryHost) OpenSession(ctx context.Context, target query.Target, options
 	}
 	if problem := checkStamp(place.Stamp, &known, target.Ref, principal); problem != nil {
 		session.Close()
-		h.SessionLost(target) // asks the server again, so that the tree shows it too
-		return nil, m.QueryPlace{}, fmt.Errorf("another database answered than expected: %s", problem.reason)
+		return nil, m.QueryPlace{}, h.otherDatabase(target, problem)
 	}
 	return session, place, nil
+}
+
+// otherDatabase reports that a database is not the one it was. The server is
+// asked again, so that the tree shows it too.
+func (h queryHost) otherDatabase(target query.Target, problem *evidenceProblem) error {
+	h.SessionLost(target)
+	return fmt.Errorf("another database answered than expected: %s", problem.reason)
+}
+
+// CheckPlace compares the place of an open session with what is remembered.
+func (h queryHost) CheckPlace(target query.Target, place m.QueryPlace) error {
+	c := h.core
+	c.mu.Lock()
+	profile, database, err := c.dbLocked(target.Ref.Profile, target.Ref.ID)
+	if err == nil && database.known == nil {
+		err = errors.New("nothing is known of this database yet")
+	}
+	if err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	known, principal := config.CloneEvidence(database.known.Evidence), profile.principal()
+	c.mu.Unlock()
+	if problem := checkStamp(place.Stamp, &known, target.Ref, principal); problem != nil {
+		return h.otherDatabase(target, problem)
+	}
+	return nil
 }
 
 // SessionLost finds out, in the background, what a lost query session says

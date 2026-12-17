@@ -22,6 +22,9 @@ type Host interface {
 	// OpenSession logs in to the target's database, checks that it is the one
 	// expected, and fails if the connection is no longer target.Session.
 	OpenSession(ctx context.Context, target Target, options m.QueryOptions) (m.QuerySession, m.QueryPlace, error)
+	// CheckPlace returns an error if a session is not in the target's database
+	// itself, but in another one that has its name.
+	CheckPlace(target Target, place m.QueryPlace) error
 	// Held returns what is known of the databases of a connection, for
 	// completion. It sends nothing.
 	Held(id m.ProfileID) map[m.DatabaseID]Held

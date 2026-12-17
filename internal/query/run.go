@@ -319,11 +319,9 @@ func (e *Engine) settle(ctx context.Context, tab *tab, on *run, session *openSes
 	if runErr != nil && !stopped {
 		e.sayError(on, wordsOf(runErr))
 	}
+	e.followUse(tab, on, session, place)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if moved := place.Stamp.Evidence.Name; moved != session.target.Ref.Name {
-		on.add(api.RunMessage{Text: fmt.Sprintf("The text ended in %s. The next run starts in %s again.", moved, session.target.Ref.Name)})
-	}
 	switch {
 	case stopped && runErr != nil:
 		on.add(api.RunMessage{Text: "The server confirmed that nothing of this runs any more. What had finished before that stays as it is."})
@@ -334,6 +332,38 @@ func (e *Engine) settle(ctx context.Context, tab *tab, on *run, session *openSes
 		return api.RunFinishedFirst
 	}
 	return api.RunDone
+}
+
+// followUse moves the tab to the database that the session is in after a USE,
+// if it is one that the list knows. Otherwise the next run goes back.
+func (e *Engine) followUse(tab *tab, on *run, session *openSession, place m.QueryPlace) {
+	name := place.Stamp.Evidence.Name
+	if name == session.target.Ref.Name {
+		return
+	}
+	target, err := e.targetNamed(session.target, name)
+	if err == nil {
+		err = e.host.CheckPlace(target, place)
+	}
+	if err != nil {
+		e.say(on, "The text ended in %s, where this tab cannot stay: %s The next run starts in %s again.", name, wordsOf(err), session.target.Ref.Name)
+		return
+	}
+	e.mu.Lock()
+	tab.database, session.target = target.Ref.ID, target
+	tab.checked, tab.allowed = nil, nil
+	e.mu.Unlock()
+	e.say(on, "This tab is now in %s.", name)
+}
+
+// targetNamed returns a neighbour as a target.
+func (e *Engine) targetNamed(from Target, name string) (Target, error) {
+	for _, neighbour := range from.Neighbours {
+		if neighbour.Name == name {
+			return e.host.Target(from.Ref.Profile, neighbour.ID)
+		}
+	}
+	return Target{}, errors.New("the list has no database of this name")
 }
 
 // settleWithoutAnswer ends a run whose session does not answer any more.

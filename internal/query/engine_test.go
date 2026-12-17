@@ -27,6 +27,7 @@ type world struct {
 	databases  []Neighbour
 	may        []string
 	unusable   string
+	replaced   string // the name of a database that is not the one known
 	before     func(ctx context.Context, text string) error
 	sent       []string
 	opened     int
@@ -119,6 +120,13 @@ func (w *world) Held(m.ProfileID) map[m.DatabaseID]Held {
 			Objects: []m.Object{{Key: m.ObjectKey{DB: database.ID, Class: m.ClassTable, ID: "1"}, Schema: "dbo", Name: database.Name + "Table"}}}}
 	}
 	return held
+}
+
+func (w *world) CheckPlace(target Target, place m.QueryPlace) error {
+	if place.Stamp.Evidence.Name == w.replaced {
+		return fmt.Errorf("another database than expected")
+	}
+	return nil
 }
 
 func (w *world) SessionLost(Target) {
@@ -531,12 +539,34 @@ func TestResultsNameTheirDatabase(t *testing.T) {
 	if len(results) != 2 || results[0].Database != "Sales" || results[1].Database != "Archive" || !results[1].MayBeElsewhere {
 		t.Errorf("results: %+v", results)
 	}
-	wantText(t, texts(view), "The text ended in Archive")
-	if view = w.run(id, "SELECT 3"); view.Run.Results[0].Database != "Sales" || view.Run.Results[0].MayBeElsewhere {
-		t.Errorf("the next run: %+v", view.Run.Results)
+}
+
+// After USE, the tab belongs to the database that its session is in.
+func TestUseMovesTheTab(t *testing.T) {
+	w := newWorld(t)
+	id := w.open("sales")
+	view := w.run(id, "DELETE T; USE Archive")
+	if view.Database != "archive" || view.DatabaseName != "Archive" || !view.Transaction.Open {
+		t.Fatalf("after USE: %+v", view)
 	}
-	if !slices.Contains(w.sent, "use") {
-		t.Error("the session was not moved back")
+	wantText(t, texts(view), "This tab is now in Archive")
+	if view = w.run(id, "SELECT 3"); view.Run.Results[0].Database != "Archive" || w.opened != 1 || slices.Contains(w.sent, "use") {
+		t.Errorf("the next run: %+v, %d sessions", view.Run.Results, w.opened)
+	}
+}
+
+// A tab never moves to a database that is not the one Troth knows by the name.
+func TestUseOfAReplacedDatabase(t *testing.T) {
+	w := newWorld(t)
+	w.replaced = "Archive"
+	id := w.open("sales")
+	view := w.run(id, "USE Archive; SELECT 1")
+	if view.Database != "sales" {
+		t.Fatalf("after USE: %+v", view)
+	}
+	wantText(t, texts(view), "Another database than expected")
+	if view = w.run(id, "SELECT 3"); view.Run.Results[0].Database != "Sales" || !slices.Contains(w.sent, "use") {
+		t.Errorf("the next run: %+v", view.Run.Results)
 	}
 }
 

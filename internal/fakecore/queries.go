@@ -31,6 +31,8 @@ func (h queryHost) QueryChanged(id m.ProfileID, changed api.QueryID) {
 
 func (h queryHost) SessionLost(query.Target) {} // the demo's server never goes away by itself
 
+func (h queryHost) CheckPlace(query.Target, m.QueryPlace) error { return nil }
+
 func (h queryHost) Target(id m.ProfileID, dbID m.DatabaseID) (query.Target, error) {
 	h.fake.mu.Lock()
 	defer h.fake.mu.Unlock()
