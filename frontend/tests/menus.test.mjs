@@ -254,6 +254,12 @@ describe("Search and the keys of the window", { skip }, () => {
     );
     assert.ok(new Set(places).size > 1, "each hit says where it is: " + places);
     await page.press("Escape");
+    // The focus goes back once the window has drawn. The next test must not be overtaken by that.
+    await page.waitFor(
+      `document.activeElement?.closest('#tree, #panel')`,
+      2000,
+      "the focus back where it was",
+    );
   });
 
   it("F6 goes round the parts of the window", async () => {

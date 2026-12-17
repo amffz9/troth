@@ -1,7 +1,7 @@
 # The Troth window
 
-This folder holds the window's source: Preact components in TypeScript, plus one
-stylesheet. The window decides nothing. Every state word, reason, refusal and
+This folder holds the window's source: Preact components in TypeScript, plus
+style sheets. The window decides nothing. Every state, reason, refusal and
 "known / stale / missing" mark arrives from the core (through `internal/shell`)
 and is drawn as given. The window only keeps what it was last sent, so that it
 can draw it.
@@ -23,66 +23,95 @@ differs from the committed files.
   its error and for what to open next, and then ask `heldViews.ts` for a fresh
   fetch. They never write a held view themselves.
 - `contact.ts` listens for core events and passes them to `heldViews.ts`. When
-  the program does not answer, it says so in a banner until everything has been
-  fetched again.
+  the program does not answer, it says so above everything until all of it has
+  been fetched again.
+- `waits.ts` keeps the calls that have no answer yet. The window goes on
+  meanwhile, and an answer never moves the open tab or the focus.
 - The components read the state and draw it. They change it only by calling
   actions.
 
-## Files in reading order
+Three words have one meaning throughout. A **place** is a connection, one of its
+databases, or an object in that. A **tab** belongs to one place, and only the
+tabs of the place you are in are shown. A **step** is the one thing to do next
+about something that is not as it should be.
+
+## Files by subject
+
+Each file says at its top what it is for; the small helpers are not listed here.
 
 Start-up and plumbing:
 
-1. `main.tsx`: the entry point.
-2. `types.ts`: the shapes the core sends, mirroring `internal/api`.
-3. `bridge.ts`: `invoke` (one request, one reply), `invokeHeld` (the same, with
-   a deadline, for calls that read no database) and `pollEvents`.
-4. `store.ts`: the state, tab types, ids, and opening and closing tabs.
-5. `heldViews.ts`: fetching, retrying and dropping held views.
-6. `contact.ts`: the first load, core events, and losing contact.
+- `main.tsx`: the entry point.
+- `types.ts`: the shapes the core sends, mirroring `internal/api`.
+- `bridge.ts`: `invoke` (one request, one reply), `invokeHeld` (the same, with
+  a deadline, for calls that read no database) and `pollEvents`.
+- `store.ts`, `heldViews.ts`, `contact.ts`, `waits.ts`: see above.
+- `settings.ts` and `storage.ts`: what the window remembers, such as the theme.
+- `layout.ts`: the sizes that the window computes with.
+
+Tabs and the way back:
+
+- `opentabs.ts`: opening, closing and moving between tabs. Each place has one
+  preview tab, which the next object takes over unless it is kept.
+- `trail.ts` and `reopen.ts`: Back, Forward, Ctrl+Tab and reopening.
+- `navigation.ts` and `places.ts`: going to a place, and what it is called.
 
 Actions, one subject each:
 
-7. `connectionActions.ts`: connect, disconnect, and the connection form;
-   `connectionSwatch.ts` suggests its colour and glyph.
-8. `certificateActions.ts`: accepting a changed server certificate.
-9. `nameActions.ts`: expanding a database and loading its names.
-10. `objectActions.ts`: opening an object and its source.
-11. `databaseActions.ts`: accepting a database that became another one, and
-    setting environments.
-12. `lookupActions.ts`: verify, details and search.
+- `connectionActions.ts`: connect, disconnect and save; `connectionDraft.ts` is
+  what the form holds, and `connectionSwatch.ts` suggests colour and letters.
+- `certificateActions.ts`: accepting a changed server certificate.
+- `databaseActions.ts`: accepting a database that became another one.
+- `environments.ts`: choosing an environment, and asking before it gets looser.
+- `nameActions.ts` and `objectActions.ts`: reading names, objects and sources.
+- `lookupActions.ts`: Verify, details and search.
 
 Words and text safety:
 
-13. `text.ts`: shows control and direction characters as visible escapes, and
-    puts brackets around names that would be ambiguous in a list.
-14. `words.ts`: one word and one glyph for every state.
-15. `ui.tsx`: small shared components. `T` is the only way database text reaches
-    the page.
+- `text.ts`: shows control and direction characters as visible escapes, and
+  puts brackets around names that would be ambiguous in a list.
+- `states.ts`: the one place that turns what the core reports into a word, a
+  colour and a reason. Rows, tabs and bands all ask it. Nothing that is healthy
+  has a word.
+- `nextstep.ts` and `attention.ts`: the next step, and the list of all that
+  needs a look.
+- `ui.tsx`: small shared components. `T` is the only way database text reaches
+  the page. `icons.tsx` has the icons.
+
+What can be done:
+
+- `menu.ts` and `menuview.tsx`: what a menu is, and how it is drawn.
+- `connectionmenu.ts`, `databasemenu.ts`, `objectmenu.ts`, `partmenus.ts`,
+  `explorermenu.ts`, `tabmenu.ts`, `sourcemenu.ts`, `trothmenu.ts`: what can be
+  done with each thing. An entry that cannot run now says why.
+- `commands.ts` makes the list of actions from those menus, so add an action to
+  a menu and nowhere else. `palettebox.tsx` draws that list
+  (`commandpalette.tsx`) and the search (`searchpalette.tsx`).
+- `keys.ts` and `windowactions.ts`: the shortcuts of the whole window. The
+  shortcut of one thing is in its menu.
+- `focus.ts` moves the focus after a change of screen, and never takes it from
+  a field the user is typing in.
 
 The window, from the outside in:
 
-16. `app.tsx`: the layout, context bar, welcome text and status line.
-17. `keys.ts` and `commands.ts`: the keyboard shortcuts and the command list.
-    `focus.ts` moves the focus after a change of screen, and never takes it from
-    a field the user is typing in.
-18. `splitter.tsx`: the explorer's draggable border, which also works by keyboard.
-19. `treerows.ts`, then `tree.tsx`: the explorer's rows, then how they are drawn.
-    `tableParts.ts` says which objects belong to their table.
-20. `vlist.tsx`: draws only the rows in view; `domids.ts` gives each row its
-    element id.
-21. `tabs.tsx`: the tab strip.
-22. `objectview.tsx`, `structure.tsx` and `sourceview.tsx`: an open object.
-23. `changeddatabases.tsx`: the databases that are not the ones seen before.
-24. `connectionform.tsx`, `certificatepanel.tsx` and `verify.tsx`: the other
-    tabs.
-25. `details.tsx`: the details panel.
-26. `palettes.tsx`: the search and command palettes.
-27. `styles.css` lists the files in `styles/`. `theme.css` names the colours and
-    sizes, `base.css` styles plain elements, `shared.css` holds what several
-    screens use, and then there is one file per screen. Look in `shared.css`
-    before adding a rule: buttons, state words, tags, banners, tables, fields,
-    panel heads and small headings are there. `quiet`, `small` and `pad` are
-    for muted text, small text and padding.
+- `app.tsx`: the layout, and which page belongs to which tab.
+- `placerow.tsx` and `tabrow.tsx`: the two rows above the page.
+- `tree.tsx`, `treerows.ts`, `treerow.tsx`, `treestate.ts`, `treekeys.ts`,
+  `treefoot.tsx`: the explorer. `vlist.tsx` draws only the rows in view, and
+  `splitter.tsx` is its border.
+- `objectview.tsx` with `structure.tsx`, `sourceview.tsx` and `neighbours.tsx`:
+  an open object.
+- `overview.tsx`, `differentdatabase.tsx`, `attentionpage.tsx`,
+  `certificatepage.tsx`, `verify.tsx`, `connectionform.tsx`, `settingspage.tsx`
+  and `nothingopen.tsx`: the other pages.
+- `page.tsx`, `bands.tsx` and `formfields.tsx`: what pages are made of.
+- `details.tsx`, `messagelist.tsx`, `questionbar.tsx` and `statusline.tsx`:
+  what stands around the page. Nothing in the window is a dialog that blocks it.
+
+Styles: `styles.css` lists the files in `styles/`. `theme.css` names every
+colour, type size and width, once for both themes. `base.css` and
+`controls.css` hold what everything uses, and then there is one file for each
+part of the window. Use a name from `theme.css` before adding a value.
 
 ## Tests
 
@@ -90,3 +119,4 @@ The window, from the outside in:
 `npm test`. Each test sets up the scene, acts as a user would by keyboard or
 click, and then checks what the user sees. `wire.mjs` lets a test hold, fail or
 change single answers from the program; `scene.mjs` holds the steps tests share.
+`node tests/screens.mjs <folder> [width]` takes pictures of every page.
