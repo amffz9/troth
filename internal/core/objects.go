@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"troth/internal/api"
 	m "troth/internal/model"
@@ -10,7 +11,58 @@ import (
 
 // OpenObject reads the object live and marks it displayed.
 func (c *Core) OpenObject(ctx context.Context, profileID m.ProfileID, key m.ObjectKey) (api.ObjectView, error) {
-	return c.readDetail(ctx, profileID, key, true, byUser)
+	view, err := c.readDetail(ctx, profileID, key, true, byUser)
+	waited := false
+	for _, wait := range c.limits.ReopenAfter {
+		if err != nil || !c.waitsForDatabase(profileID, key) {
+			break
+		}
+		waited = true
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return view, nil
+		case <-c.root.Done():
+			return view, nil
+		}
+		view, err = c.readDetail(ctx, profileID, key, true, byUser)
+	}
+	if !waited || err != nil {
+		return view, err
+	}
+	c.loadNamesOnceOpen(profileID, key.DB)
+	return c.Object(ctx, profileID, key)
+}
+
+// waitsForDatabase reports whether an object that the user still has open could
+// not be read only because its database did not open, although the server lists
+// it as online. That passes by itself (reopenLater in open.go).
+func (c *Core) waitsForDatabase(profileID m.ProfileID, key m.ObjectKey) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, database, err := c.dbLocked(profileID, key.DB)
+	if err != nil || !database.displayed[key] || database.observed == nil || database.observed.State != "ONLINE" {
+		return false
+	}
+	// Either the read failed, or it was not sent because the check before it did.
+	unit := database.details[key]
+	isClosed := database.availability == api.AvailNotReady || (unit != nil && unit.notOpen)
+	return isClosed && database.comparison.identity == api.Matching
+}
+
+// loadNamesOnceOpen reads the names of a database that did not open at first:
+// the failed attempt has made those that are held stale. It does nothing if
+// they are current, or if the database is still closed.
+func (c *Core) loadNamesOnceOpen(profileID m.ProfileID, databaseID m.DatabaseID) {
+	c.mu.Lock()
+	profile, _, err := c.dbLocked(profileID, databaseID)
+	if err != nil || !c.loadsNames {
+		c.mu.Unlock()
+		return
+	}
+	session := profile.session
+	c.mu.Unlock()
+	c.loadAfterConnecting(profile, session, databaseID)
 }
 
 // Object returns the held view. No I/O.

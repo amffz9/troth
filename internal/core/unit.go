@@ -24,6 +24,7 @@ type unitState struct {
 	generation   uint64   // advanced by every publish; Verify findings name the generation they checked
 	stale        []string // reasons; cleared only by a new accepted read
 	errorText    string
+	notOpen      bool // the last read failed because the database did not open
 	inconsistent bool
 	verify       []string // Verify findings; cleared by a new accepted read
 

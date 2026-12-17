@@ -114,6 +114,7 @@ func (c *Core) readFailedLocked(profile *profileState, database *databaseState, 
 		reason = "no answer within the limit: " + modelErr.Message
 	}
 	c.failUnitLocked(unit, reason, false)
+	unit.notOpen = kind == m.ErrNotReady
 	return nil
 }
 
@@ -191,6 +192,7 @@ func (c *Core) publishCommon(unit *unitState, readEvidence m.ReadEvidence, cover
 	unit.state = api.UnitRead
 	unit.stale = nil
 	unit.errorText = ""
+	unit.notOpen = false
 	unit.inconsistent = false
 	unit.verify = nil
 	unit.readStart, unit.readEnd = start, end
@@ -203,6 +205,7 @@ func (c *Core) publishCommon(unit *unitState, readEvidence m.ReadEvidence, cover
 // stale with the reason; a unit with nothing held is failed.
 func (c *Core) failUnitLocked(unit *unitState, reason string, inconsistent bool) {
 	unit.errorText = reason
+	unit.notOpen = false
 	unit.inconsistent = inconsistent
 	if unit.hasData {
 		unit.state = api.UnitStale

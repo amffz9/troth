@@ -132,6 +132,34 @@ func TestADatabaseThatOpensLate(t *testing.T) {
 	})
 }
 
+// The same goes for an object that the user opens in that moment: it is read as
+// soon as the database opens, also on live, where nothing is read unasked.
+func TestAnObjectOfADatabaseThatOpensLate(t *testing.T) {
+	f := newFixture(t, m.EnvLive)
+	f.loadNames(f.profileID, f.billingID)
+	f.core.limits.ReopenAfter = []time.Duration{time.Millisecond, time.Millisecond}
+	f.core.loadsNames = true
+	closed := &m.Error{Kind: m.ErrNotReady, Message: "Cannot open database"}
+
+	// Set up: the read itself fails, and then so does the check before the next.
+	f.catalog.FailNext("detail", closed)
+	f.catalog.FailNext("probe", closed)
+
+	view := f.openObject(f.profileID, f.billingKey("Orders"))
+
+	if view.Detail == nil || view.Unit.Mark.Kind != api.MarkRead {
+		t.Errorf("not read again: %+v", view.Unit)
+	}
+
+	// One that fails for another reason is not tried again by itself.
+	before := countCalls(f.catalog, "detail")
+	f.catalog.FailNext("detail", &m.Error{Kind: m.ErrOther, Message: "no"})
+	f.openObject(f.profileID, f.billingKey("Customers"))
+	if tries := countCalls(f.catalog, "detail") - before; tries != 1 {
+		t.Errorf("%d tries", tries)
+	}
+}
+
 // A database that stays closed is tried only so often, and one that the server
 // itself calls offline is not tried at all.
 func TestADatabaseThatStaysClosed(t *testing.T) {
