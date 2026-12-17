@@ -45,7 +45,7 @@ async function fill(id, text) {
 
 /** Accepts one database on its own page, which shows before and now. */
 async function accept(database) {
-  await page.rowKey(database, "Enter", { exact: true });
+  await command(page, "Open overview", `${database}, throwaway`);
   await page.waitFor(
     `document.querySelector('#accept-database:not(:disabled)')`,
     30000,
@@ -126,7 +126,9 @@ async function afterReplacement() {
   const everything = await page.text("body");
   assert.ok(!everything.includes(expected.onlyOnReplacement), "a table of the new server is on screen");
   await accept("Shop");
-  await command(page, "Read the names", "Shop, throwaway");
+  // Right opens its row. F5 reads its names, whichever row of Shop is selected then.
+  await page.rowKey("Shop", "ArrowRight", { exact: true });
+  await page.press("F5");
   await page.waitFor(
     `document.getElementById('tree').textContent.includes(${JSON.stringify(expected.onlyOnReplacement)})`,
     30000,
