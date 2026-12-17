@@ -154,7 +154,10 @@ func (s *Session) one(ctx context.Context, statement sqltext.Statement, text str
 		s.database = name
 		receive.Database(name)
 	case "BEGIN":
-		s.open++
+		if statement.Has("TRAN", "TRANSACTION") {
+			s.open++
+		}
+	case "END", "PRINT":
 	case "COMMIT", "ROLLBACK":
 		if s.open == 0 {
 			return &m.QueryMessage{Number: 3902, Text: "The " + statement.First + " TRANSACTION request has no corresponding BEGIN TRANSACTION."}, nil

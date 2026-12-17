@@ -18,8 +18,12 @@ func TestRandomTextsKeepNothingUnasked(t *testing.T) {
 	for range 20_000 {
 		program := randomBlock(random, 3, false)
 		var text strings.Builder
-		write(&text, program)
-		uses := transactionsIn(sqltext.Batches(text.String())[0])
+		write(&text, random, program)
+		batches := sqltext.Batches(text.String())
+		if len(batches) == 0 {
+			continue // only a comment
+		}
+		uses := transactionsIn(batches[0])
 		if len(uses.late) > 0 {
 			continue // refused
 		}
@@ -74,23 +78,42 @@ func randomBlock(random *rand.Rand, depth int, inLoop bool) []step {
 	return steps
 }
 
-func write(text *strings.Builder, steps []step) {
+// Statements that are easily taken for the beginning or the end of another, all
+// without a semicolon. Those that need one before or after them have it.
+var (
+	changes = []string{"UPDATE T SET a = 1", "UPDATE T SET a = DEFAULT", "INSERT T DEFAULT VALUES", "INSERT INTO T (a) VALUES (1)", "INSERT T SELECT 1",
+		"DELETE FROM T WHERE a = CASE WHEN b = 1 THEN 2 ELSE 3 END", "GRANT SELECT, UPDATE ON dbo.T TO public", "REVOKE INSERT ON dbo.T FROM public",
+		"GRANT SELECT ON dbo.T TO public WITH GRANT OPTION", "DENY EXECUTE TO public", "ALTER TABLE T DISABLE TRIGGER ALL", "ALTER TABLE T ENABLE TRIGGER x",
+		"ALTER TABLE T ADD b int DEFAULT 1", "DROP TABLE IF EXISTS T", "ALTER TABLE T DROP COLUMN IF EXISTS b", "CREATE TABLE U (a int REFERENCES T ON DELETE CASCADE)",
+		"CREATE INDEX i ON T (a)", "TRUNCATE TABLE T", "SELECT * INTO U FROM T", "EXEC dbo.P 1, DEFAULT", "EXEC sp_rename 'a', 'b'",
+		";WITH x AS (SELECT 1 AS a) UPDATE x SET a = 2", "MERGE T USING U ON T.a = U.a WHEN MATCHED THEN UPDATE SET a = 1 WHEN NOT MATCHED THEN INSERT VALUES (1);",
+		";END CONVERSATION @h", ";BEGIN DIALOG CONVERSATION @h FROM SERVICE a TO SERVICE 'b'", "WAITFOR (RECEIVE * FROM q)",
+		";ENABLE TRIGGER x ON T;", ";SEND ON CONVERSATION @h;", "DECLARE @x int UPDATE T SET a = @x"}
+	reads = []string{"SELECT 1", "SELECT CASE WHEN 1 = 1 THEN 2 ELSE 3 END", "SELECT a FROM T UNION ALL SELECT a FROM U", "SET NOCOUNT ON", "SET XACT_ABORT OFF",
+		"DECLARE @b int = 1", "SET @a = 2", "PRINT 'x'", "SELECT a AS b FROM T WITH (NOLOCK) ORDER BY a OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY",
+		"FETCH NEXT FROM c INTO @a", "OPEN c", "RAISERROR('x', 0, 1)", "SELECT a FROM T FOR XML AUTO", "-- COMMIT", "/* ROLLBACK */ PRINT 'COMMIT'", "SELECT [commit] FROM T",
+		"CLOSE c", "DEALLOCATE c", "DECLARE c CURSOR FOR SELECT a FROM T", "SELECT @a = (SELECT 1)", ";WITH x AS (SELECT 1 AS a) SELECT a FROM x"}
+	conditions = []string{"@a = 1", "EXISTS (SELECT 1 FROM T)", "@a = CASE WHEN 1 = 1 THEN 2 ELSE 3 END", "@@TRANCOUNT > 0", "NOT EXISTS (SELECT 1) AND @a IS NULL"}
+)
+
+func write(text *strings.Builder, random *rand.Rand, steps []step) {
+	any := func(choices []string) string { return choices[random.IntN(len(choices))] }
 	// One statement after IF, ELSE or WHILE needs no BEGIN and END.
 	body := func(steps []step) {
-		if len(steps) == 1 && steps[0].kind != "if" {
-			write(text, steps)
+		if len(steps) == 1 && steps[0].kind != "if" && steps[0].kind != "read" && steps[0].kind != "change" {
+			write(text, random, steps)
 			return
 		}
 		text.WriteString("BEGIN\n")
-		write(text, steps)
+		write(text, random, steps)
 		text.WriteString("END\n")
 	}
 	for _, step := range steps {
 		switch step.kind {
 		case "change":
-			text.WriteString("UPDATE T SET a = 1\n")
+			text.WriteString(any(changes) + "\n")
 		case "read":
-			text.WriteString("SELECT 1\n")
+			text.WriteString(any(reads) + "\n")
 		case "begin":
 			text.WriteString("BEGIN TRAN\n")
 		case "commit":
@@ -101,23 +124,23 @@ func write(text *strings.Builder, steps []step) {
 			text.WriteString(strings.ToUpper(step.kind) + "\n")
 		case "block":
 			text.WriteString("BEGIN\n")
-			write(text, step.inside)
+			write(text, random, step.inside)
 			text.WriteString("END\n")
 		case "if":
-			text.WriteString("IF @a = 1\n")
+			text.WriteString("IF " + any(conditions) + "\n")
 			body(step.inside)
 			if step.then != nil {
 				text.WriteString("ELSE\n")
 				body(step.then)
 			}
 		case "while":
-			text.WriteString("WHILE @a = 1\n")
+			text.WriteString("WHILE " + any(conditions) + "\n")
 			body(step.inside)
 		case "try":
 			text.WriteString("BEGIN TRY\n")
-			write(text, step.inside)
+			write(text, random, step.inside)
 			text.WriteString("END TRY\nBEGIN CATCH\n")
-			write(text, step.then)
+			write(text, random, step.then)
 			text.WriteString("END CATCH\n")
 		}
 	}

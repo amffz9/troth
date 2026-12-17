@@ -1,6 +1,7 @@
 package query
 
 import (
+	"maps"
 	"strings"
 
 	"troth/internal/sqltext"
@@ -38,9 +39,9 @@ type transactionWalk struct {
 	begun      int                // transactions that the batch has begun itself and not ended, at least
 	lowest     int                // the lowest that begun was in the current block
 	ended      *sqltext.Statement // may have ended the transaction that was open before the batch
-	savepoints map[string]bool
-	hasJumps   bool // with GOTO, no BEGIN TRANSACTION is certain to have run
-	inLoopOnce bool // it only looks at what one round of a loop does
+	savepoints map[string]bool    // the ones that certainly exist
+	hasJumps   bool               // with GOTO, no BEGIN TRANSACTION is certain to have run
+	inLoopOnce bool               // it only looks at what one round of a loop does
 	found      transactionUse
 }
 
@@ -70,9 +71,10 @@ func (w *transactionWalk) through(statements []sqltext.Statement) {
 
 // sometimes goes through statements that may not run, or not to their end.
 func (w *transactionWalk) sometimes(statements []sqltext.Statement) {
-	outside := w.lowest
+	outside, before := w.lowest, maps.Clone(w.savepoints)
 	w.lowest = w.begun
 	w.through(statements)
+	maps.DeleteFunc(w.savepoints, func(name string, _ bool) bool { return !before[name] })
 	w.begun = w.lowest
 	w.lowest = min(outside, w.lowest)
 }
@@ -80,11 +82,12 @@ func (w *transactionWalk) sometimes(statements []sqltext.Statement) {
 // beforeLoop finds out whether one round of a loop can end a transaction that
 // was open before it. Then the next round begins without one.
 func (w *transactionWalk) beforeLoop(body []sqltext.Statement) {
-	if w.inLoopOnce { // inside another loop: expect the worst instead of looking again
+	clear(w.savepoints) // a round can end what the next one counts on
+	if w.inLoopOnce {   // inside another loop: expect the worst instead of looking again
 		w.begun, w.lowest = 0, 0
 		return
 	}
-	round := &transactionWalk{savepoints: w.savepoints, hasJumps: w.hasJumps, inLoopOnce: true}
+	round := &transactionWalk{savepoints: map[string]bool{}, hasJumps: w.hasJumps, inLoopOnce: true}
 	round.through(body)
 	if round.ended != nil {
 		w.begun, w.lowest, w.ended = 0, 0, round.ended
@@ -98,20 +101,40 @@ func (w *transactionWalk) one(statement sqltext.Statement) {
 			w.begun++
 		}
 	case statement.First == "SAVE":
-		w.savepoints[lastName(statement)] = true
+		if name, isFixed := savepointIn(statement); isFixed && !w.hasJumps {
+			w.savepoints[name] = true
+		}
 	case statement.First == "COMMIT" && w.begun > 0:
 		w.begun--
 		w.lowest = min(w.lowest, w.begun)
-	case statement.First == "ROLLBACK" && w.savepoints[lastName(statement)]:
-		// It goes back to the savepoint, and the transaction stays open.
+	case w.goesBackToSavepoint(statement):
+		// The transaction stays open. Later savepoints are gone.
+		name, _ := savepointIn(statement)
+		clear(w.savepoints)
+		w.savepoints[name] = true
 	case endsTransaction(statement):
 		w.begun, w.lowest, w.ended = 0, 0, &statement
+		clear(w.savepoints)
 	case w.begun == 0 && statement.MayChange() && !onlyReports(statement):
 		w.found.uncovered = true
 		if w.ended != nil && len(w.found.late) == 0 { // one is enough to say why
 			w.found.late = append(w.found.late, lateChange{change: statement, end: *w.ended})
 		}
 	}
+}
+
+func (w *transactionWalk) goesBackToSavepoint(statement sqltext.Statement) bool {
+	name, isFixed := savepointIn(statement)
+	return statement.First == "ROLLBACK" && isFixed && w.savepoints[name]
+}
+
+// savepointIn returns the name in SAVE or ROLLBACK TRANSACTION, if the text
+// itself says it: a variable can have another value by then.
+func savepointIn(statement sqltext.Statement) (name string, isFixed bool) {
+	if len(statement.Tokens) != 3 || !statement.Tokens[2].IsName() {
+		return "", false
+	}
+	return statement.Tokens[2].Name, true
 }
 
 // lookForJumps notes whether there is a GOTO. After one that goes back, all of
@@ -229,8 +252,7 @@ func endsTransaction(statement sqltext.Statement) bool {
 	return statement.First == "COMMIT" || statement.First == "ROLLBACK"
 }
 
-// lastName is the last word of a statement in lower case: the savepoint in
-// SAVE TRANSACTION x, the label in GOTO x.
+// lastName is the last word of a statement in lower case: the label in GOTO x.
 func lastName(statement sqltext.Statement) string {
 	return strings.ToLower(statement.Tokens[len(statement.Tokens)-1].Name)
 }

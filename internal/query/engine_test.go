@@ -33,8 +33,10 @@ type world struct {
 	sent       []string
 	opened     int
 	careful    bool // how the last session was opened
-	lostNotice int
-	now        time.Time
+
+	lastSession *madeup.Session
+	lostNotice  int
+	now         time.Time
 }
 
 func newWorld(t *testing.T) *world {
@@ -89,6 +91,7 @@ func (w *world) OpenSession(ctx context.Context, target Target, options m.QueryO
 		},
 	}
 	stamp, _ := session.Stamp(target.Ref.Name)
+	w.lastSession = session
 	return session.Open(target.Ref.Name), m.QueryPlace{Stamp: stamp}, nil
 }
 

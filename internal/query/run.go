@@ -34,9 +34,9 @@ type run struct {
 	failed   bool // the server reported an error
 	held     int  // bytes of values that are kept
 
-	// Whether COMMIT and ROLLBACK stand in what was sent since the server was
-	// last asked about the transaction.
-	commits, rollsBack bool
+	// Whether COMMIT, ROLLBACK and a CATCH stand in what was sent since the
+	// server was last asked about the transaction.
+	commits, rollsBack, catches bool
 }
 
 // chosenText is what the user runs: a text, or the selected part of it.
@@ -296,6 +296,8 @@ func (e *Engine) noteStatements(receiver *receiver) {
 			receiver.run.commits = true
 		case statement.First == "ROLLBACK":
 			receiver.run.rollsBack = true
+		case isPartOf(statement, "CATCH"):
+			receiver.run.catches = true
 		case receiver.tab.transaction != nil && statement.MayChange():
 			receiver.tab.transaction.look = changedRows(receiver.chosen.text, statement)
 		}

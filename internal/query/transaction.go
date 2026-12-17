@@ -103,7 +103,7 @@ func (e *Engine) adopt(tab *tab, on *run, session *openSession, place m.QueryPla
 			on.add(api.RunMessage{Text: "Because of the error, this transaction can only be rolled back."})
 		}
 	}
-	on.commits, on.rollsBack = false, false
+	on.commits, on.rollsBack, on.catches = false, false, false
 }
 
 // howItEnded words the end of a transaction that the text brought about. The
@@ -112,8 +112,8 @@ func (e *Engine) howItEnded(on *run, held *transaction) string {
 	switch {
 	case on.failed || (!on.commits && !on.rollsBack):
 		return "The transaction has ended: the text ended it, or the server undid it because of an error."
-	case on.commits && on.rollsBack:
-		return "The transaction has ended. The text has both COMMIT and ROLLBACK, and the server does not say which of them ended it."
+	case on.commits && (on.rollsBack || on.catches):
+		return "The transaction has ended. The server does not say whether the text committed it or it was rolled back."
 	}
 	return held.endedWords(on.commits, e.host.Now())
 }
@@ -221,10 +221,15 @@ func (e *Engine) end(ctx context.Context, tab *tab, session *openSession, open *
 		return
 	}
 	tab.transaction = nil
+	if err != nil && commit && ctx.Err() != nil {
+		tab.notice = &api.QueryNotice{Bad: true, Title: "Not known whether the changes were kept", Look: open.look,
+			Text: "You stopped waiting for the commit. The transaction has ended, and the server does not say how. Look at the data before you run this again."}
+		return
+	}
 	if tab.run == nil {
 		return
 	}
-	if err != nil && commit && ctx.Err() == nil {
+	if err != nil && commit {
 		// The server refused the commit and undid the transaction.
 		tab.run.add(api.RunMessage{Text: wordsOf(err) + " Nothing was kept.", Error: true})
 		return

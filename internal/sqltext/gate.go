@@ -121,7 +121,7 @@ func badSetting(statement Statement) (Finding, bool) {
 // changing are the keywords of statements that change data or structure. EXEC is
 // one of them because a procedure can.
 var changing = []string{"INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "CREATE", "ALTER", "DROP", "INTO", "EXEC", "EXECUTE",
-	"GRANT", "REVOKE", "DENY", "BULK", "WRITETEXT", "UPDATETEXT"}
+	"GRANT", "REVOKE", "DENY", "BULK", "WRITETEXT", "UPDATETEXT", "TRIGGER"}
 
 // MayChange reports a statement that changes data or structure, or may.
 func (s Statement) MayChange() bool {
@@ -130,9 +130,14 @@ func (s Statement) MayChange() bool {
 		return false
 	case len(s.Tokens) == 2 && s.Tokens[1].IsOp(":"): // the place that a GOTO names
 		return false
+	case s.Is("BEGIN", "END", "WAITFOR", "IF", "WHILE") && s.Has("CONVERSATION", "RECEIVE", "SEND"):
+		return true // the messages of Service Broker are data too
 	}
 	return s.Has(changing...) || !starters[s.First] // a procedure can be called without EXEC
 }
+
+// Is reports whether the statement begins with one of these words.
+func (s Statement) Is(words ...string) bool { return slices.Contains(words, s.First) }
 
 // MovesSequence reports NEXT VALUE FOR. No rollback takes that back.
 func (s Statement) MovesSequence() bool {

@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,16 @@ func TestChangesOutsideAnyTransaction(t *testing.T) {
 		{"INSERT T VALUES (1); COMMIT; BEGIN TRAN; INSERT T VALUES (2); COMMIT", opens},
 		{"BEGIN TRAN a; UPDATE T SET a = 1; ROLLBACK TRAN a; UPDATE T SET a = 2", refused},
 		{"UPDATE T SET a = 1; SAVE TRAN s; DELETE T; ROLLBACK TRAN s; UPDATE T SET a = 2", opens},
+
+		// A savepoint lasts only as long as its transaction.
+		{"BEGIN TRAN; SAVE TRAN s; ROLLBACK; BEGIN TRAN s; ROLLBACK TRAN s; INSERT T VALUES (1)", refused},
+		{"UPDATE T SET a = 1; IF 1 = 0 SAVE TRAN s; ROLLBACK TRAN s; UPDATE T SET a = 2", refused},
+		{"SAVE TRAN @s; ROLLBACK TRAN @s; UPDATE T SET a = 2", refused},
+		{"SAVE TRAN [tran]; ROLLBACK TRAN; UPDATE T SET a = 2", refused},
+
+		// Without semicolons.
+		{"GRANT SELECT ON T TO public COMMIT TRANSACTION INSERT INTO T VALUES (1)", refused},
+		{"SET NOCOUNT ON COMMIT INSERT INTO T VALUES (1)", refused},
 
 		// A BEGIN that may not run protects nothing.
 		{"IF 1 = 0 BEGIN TRANSACTION; INSERT T VALUES (1)", opens},
@@ -131,7 +142,36 @@ func TestHowATransactionEndedIsNotGuessed(t *testing.T) {
 	if said := texts(view); strings.Contains(said, "Committed") || strings.Contains(said, "Rolled back,") {
 		t.Errorf("it claims to know: %s", said)
 	}
-	wantText(t, texts(view), "both COMMIT and ROLLBACK")
+	wantText(t, texts(view), "does not say whether")
+
+	// A CATCH can hide that the server undid it.
+	w.run(id, "DELETE dbo.T")
+	view = w.run(id, "BEGIN TRY; COMMIT; END TRY; BEGIN CATCH; PRINT 'x'; END CATCH")
+	wantText(t, texts(view), "does not say whether")
+}
+
+// To stop waiting for a commit can undo it, and can also come too late.
+func TestStoppedCommitThatIsOver(t *testing.T) {
+	w := newWorld(t)
+	id := w.open("sales")
+	w.run(id, "DELETE dbo.T")
+	w.set(func() {
+		w.before = func(ctx context.Context, text string) error {
+			if text == "commit" {
+				<-ctx.Done()
+				w.lastSession.Rollback(context.Background())
+				return &m.Error{Kind: m.ErrDeadline, Message: "cancelled"}
+			}
+			return nil
+		}
+	})
+	w.engine.EndTransaction(t.Context(), id, true)
+	w.until(id, "it waits", func(view api.QueryView) bool { return view.Transaction.Ending == "commit" })
+	w.engine.StopQuery(t.Context(), id)
+	view := w.until(id, "a notice", func(view api.QueryView) bool { return view.Notice != nil })
+	if !view.Notice.Bad || view.Transaction.Open || strings.Contains(texts(view), "Committed") {
+		t.Errorf("%+v %s", view.Notice, texts(view))
+	}
 }
 
 func TestSequenceIsNotTakenBack(t *testing.T) {

@@ -72,6 +72,19 @@ func TestStatements(t *testing.T) {
 		{"CREATE PROCEDURE p AS SELECT 1 DELETE t", []string{"CREATE PROCEDURE p AS SELECT 1 DELETE t"}},
 		{"MERGE t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET a = 1 WHEN NOT MATCHED THEN INSERT (a) VALUES (1);", []string{"MERGE t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET a = 1 WHEN NOT MATCHED THEN INSERT (a) VALUES (1);"}},
 		{"BEGIN TRAN UPDATE t SET a = 1 COMMIT", []string{"BEGIN TRAN", "UPDATE t SET a = 1", "COMMIT"}},
+		{"SET NOCOUNT ON COMMIT INSERT t SELECT 1", []string{"SET NOCOUNT ON", "COMMIT", "INSERT t SELECT 1"}},
+		{"SET XACT_ABORT ON IF 1 = 0 BEGIN TRAN", []string{"SET XACT_ABORT ON", "IF 1 = 0", "BEGIN TRAN"}},
+		{"GRANT SELECT, UPDATE ON t TO u WITH GRANT OPTION COMMIT DELETE t", []string{"GRANT SELECT, UPDATE ON t TO u WITH GRANT OPTION", "COMMIT", "DELETE t"}},
+		{"ALTER TABLE t DISABLE TRIGGER ALL COMMIT DELETE t", []string{"ALTER TABLE t DISABLE TRIGGER ALL", "COMMIT", "DELETE t"}},
+		{"UPDATE t SET a = DEFAULT ROLLBACK", []string{"UPDATE t SET a = DEFAULT", "ROLLBACK"}},
+		{"SELECT CASE WHEN 1 = 1 THEN 2 ELSE 3 END IF 1 = 1 SELECT 4 ELSE SELECT 5", []string{"SELECT CASE WHEN 1 = 1 THEN 2 ELSE 3 END", "IF 1 = 1 SELECT 4", "ELSE", "SELECT 5"}},
+		{"DROP TABLE IF EXISTS t IF 1 = 1 DROP TABLE u", []string{"DROP TABLE IF EXISTS t", "IF 1 = 1", "DROP TABLE u"}},
+		{"CREATE OR ALTER PROC p AS BEGIN COMMIT END", []string{"CREATE OR ALTER PROC p AS BEGIN COMMIT END"}},
+		{"ALTER DATABASE d SET SINGLE_USER WITH ROLLBACK IMMEDIATE", []string{"ALTER DATABASE d SET SINGLE_USER WITH ROLLBACK IMMEDIATE"}},
+		{"BEGIN FETCH NEXT FROM c INTO @a END FETCH NEXT FROM c INTO @a", []string{"BEGIN", "FETCH NEXT FROM c INTO @a", "END", "FETCH NEXT FROM c INTO @a"}},
+		{"BEGIN THROW END Past: PRINT 1", []string{"BEGIN", "THROW", "END", "Past:", "PRINT 1"}},
+		{"BEGIN WITH x AS (SELECT 1 a) UPDATE x SET a = 2 END", []string{"BEGIN", "WITH x AS (SELECT 1 a) UPDATE x SET a = 2", "END"}},
+		{"BEGIN TRY THROW END TRY BEGIN CATCH ENABLE TRIGGER a ON b END CATCH", []string{"BEGIN TRY", "THROW", "END TRY", "BEGIN CATCH", "ENABLE TRIGGER a ON b", "END CATCH"}},
 		{"-- only a comment", nil},
 		{";;", nil},
 	}
@@ -199,6 +212,9 @@ func TestDatabaseNames(t *testing.T) {
 func TestMayChange(t *testing.T) {
 	for text, want := range map[string]bool{
 		"SELECT 1": false, "SELECT * INTO t FROM u": true, "EXEC p": true, "sp_who": true, "SET NOCOUNT ON": false, "UPDATE t SET a = 1": true,
+		"END CONVERSATION @h": true, "BEGIN DIALOG CONVERSATION @h FROM SERVICE a TO SERVICE 'b'": true, "WAITFOR (RECEIVE * FROM q)": true,
+		"BEGIN TRAN": false, "WAITFOR DELAY '0:01'": false, "FETCH NEXT FROM c INTO @a": false, "THROW": false, "Again:": false,
+		"IF 1 = 1 DISABLE TRIGGER a ON b": true, "IF 1 = 1 SEND ON CONVERSATION @h": true,
 	} {
 		if got := Statements(text)[0].MayChange(); got != want {
 			t.Errorf("%s: %v", text, got)
