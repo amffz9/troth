@@ -91,8 +91,12 @@ type Unit struct {
 }
 
 type DatabaseView struct {
-	ID             m.DatabaseID  `json:"id"`
-	Name           string        `json:"name"`
+	ID   m.DatabaseID `json:"id"`
+	Name string       `json:"name"`
+	// Generation advances whenever everything held for this entry is thrown
+	// away, because another database, or another name, took its place. Views of
+	// different generations must never be shown together.
+	Generation     uint64        `json:"generation"`
 	Environment    m.Environment `json:"environment"`    // the one that applies
 	OwnEnvironment m.Environment `json:"ownEnvironment"` // its exception to the connection's, or empty
 	Identity       IdentityState `json:"identity"`
@@ -156,7 +160,7 @@ type ProfileInput struct {
 
 type ObjectRow struct {
 	Object m.Object  `json:"object"`
-	State  UnitState `json:"state"` // detail state, or no-longer-listed / dropped
+	State  UnitState `json:"state"` // its detail's state
 	Mark   Mark      `json:"mark"`
 }
 

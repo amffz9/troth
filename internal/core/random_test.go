@@ -104,9 +104,7 @@ func (w *world) pickKey(databaseID m.DatabaseID) (m.ObjectKey, bool) {
 	}
 	var keys []m.ObjectKey
 	for _, row := range view.Objects {
-		if row.State != api.UnitDropped && row.State != api.UnitNoLongerListed {
-			keys = append(keys, row.Object.Key)
-		}
+		keys = append(keys, row.Object.Key)
 	}
 	if len(keys) == 0 {
 		return m.ObjectKey{}, false

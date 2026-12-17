@@ -180,7 +180,7 @@ func TestConnectionLossLeavesStaleUntilReread(t *testing.T) {
 	if connection := f.connectionView(f.profileID); connection.Transport != api.Unreachable || !strings.Contains(connection.Message, "connection lost") {
 		t.Fatalf("lost connection shown: %+v", connection)
 	}
-	if len(currentRows(view)) == 0 || view.Database.Names.Mark.Kind != api.MarkStale {
+	if len(listedNames(view)) == 0 || view.Database.Names.Mark.Kind != api.MarkStale {
 		t.Fatal("units stay, marked stale")
 	}
 	f.connect(f.profileID)

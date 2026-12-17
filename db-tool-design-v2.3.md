@@ -190,9 +190,10 @@ SQL Server limits metadata to objects the user owns or has some permission on, s
 
 | Coverage | When | Effect |
 |---|---|---|
-| **Full** | The login is a `sysadmin` member or enters the database as `dbo`. DENY does not apply to `sysadmin` members [V], and `dbo` "has all permissions in the database and can't be limited" [V]. Test C10. | Counts are totals. An object absent from a refresh is shown as "dropped". |
-| **Not proven** | Every other login, including `db_owner` members, for whom the pages checked give no such promise | Counts read "96 visible to this login". An absent object is "no longer listed". "Referenced by" says "2 visible". |
+| **Full** | The login is a `sysadmin` member or enters the database as `dbo`. DENY does not apply to `sysadmin` members [V], and `dbo` "has all permissions in the database and can't be limited" [V]. Test C10. | Counts are totals. The page of an open object that is absent from a refresh says "dropped". |
+| **Not proven** | Every other login, including `db_owner` members, for whom the pages checked give no such promise | Counts read "96 visible to this login". The page of an open object that is absent says "no longer listed". "Referenced by" says "2 visible". |
 
+- **A new list replaces the old one whole.** An object it does not have leaves the explorer, search and completion at once, and nothing about it is remembered, unless its page is open: only that page says what became of it. Earlier versions kept a row for every removed object, so a table that was dropped and created again was listed twice, old beside new.
 - Coverage is probed on connect, on refresh and when the principal changes. "Dropped" requires full coverage for both reads.
 - If coverage was full and no longer is, everything held for that database is stale until it is read again: the login may see less now.
 - The tool never states how many objects are hidden, because the server does not say.
@@ -242,7 +243,7 @@ Nothing inside a read is retried. A reset or timeout discards everything.
 
 ### 5.2 What a SQL Server read proves
 
-SQL Server does not version metadata [V], so there is no snapshot to read from. `modify_date` is documented as moving on `ALTER` and on index changes to a table or view [V]. Nothing there says it moves for every change, so an equal `modify_date` is never used to accept a read or as proof that nothing changed. A different one in a later name list does prove a change, and marks what is held as stale.
+SQL Server does not version metadata [V], so there is no snapshot to read from. `modify_date` is documented as moving on `ALTER` and on index changes to a table or view [V]. Nothing there says it moves for every change, so an equal `modify_date` is never used to accept a read or as proof that nothing changed. A different one in a later name list does prove a change, and marks what is held as stale. So do other columns or parameters in the list than in an open object.
 
 Instead, every content section is read twice in the same batch, in the same order, and the two passes are compared field by field in the core. If all sections match, then barring a change that was also reversed in between, there was a moment at which all of them were true together [E].
 
@@ -252,7 +253,7 @@ Instead, every content section is read twice in the same batch, in the same orde
 
 Comparison is of typed values. Null, hidden and missing are three different values. Every field that is displayed or used to generate DDL is compared.
 
-Checks on every accepted read: each child's parent is present, no key repeats, every index part is one of the kinds in §4.3, and a table has at least one column. Zero columns on SQL Server is a failed read, never an empty table. Other engines declare their own legal exceptions, such as PostgreSQL's zero-column tables.
+Checks on every accepted read: each child's parent is present, no key repeats, no two objects of one class in one schema share a name, every index part is one of the kinds in §4.3, and a table has at least one column. Zero columns on SQL Server is a failed read, never an empty table. Other engines declare their own legal exceptions, such as PostgreSQL's zero-column tables.
 
 ### 5.3 Publishing: one gate per database
 
@@ -267,6 +268,8 @@ When it finishes, under one lock:
 5. After a new name list, keep a loaded detail only if its key, schema and name are unchanged. Otherwise drop it, or if it is on screen, mark it stale with the reason.
 
 Discarded results have no effect of any kind: they do not clear a warning, set an error or change a connection's state. Equivalent requests share one read, which is cancelled only when nobody is waiting for it.
+
+The window asks for the connection list and for each name list separately, so their answers can be of different ages. Each carries the database's **generation**, a number that advances whenever everything held for that database is thrown away. The window never shows a list under a database entry of another generation.
 
 ### 5.4 Refresh
 
@@ -320,7 +323,7 @@ A blocked catalog combined with a changed identity is row 1: **identity always w
 | ✓ Consistent | The engine gave a real snapshot (other engines, later) | Quiet |
 | ◷ Read 14:02 | Read successfully; the engine's limits are in the details panel | Quiet. The normal state on SQL Server. |
 | ⚠ Stale | Earlier data; the reason is shown | Prominent |
-| ⚠ Partial | Something is known to be missing: a unit loading or failed, a hidden definition, an inaccessible foreign key end, or objects no longer listed | Prominent |
+| ⚠ Partial | Something is known to be missing: a unit loading or failed, a hidden definition, or an inaccessible foreign key end | Prominent |
 | ✕ Inconsistent | Reads disagreed, or Verify found a difference | Prominent |
 
 Unproven coverage alone is **not** a warning. It changes the wording to "visible to this login", so restricted logins do not show a permanent alarm. Every mark has a word as well as a glyph, and colour is never the only signal.
@@ -464,7 +467,7 @@ The structure, identity and publication rows also run on the oldest dev version 
 | C1 | `dbo.Orders` with different columns in two databases on one server | Each under its own database with its own columns |
 | C2 | `dbo.Orders` and `sales.Orders` in one database | Two nodes, each with its own detail |
 | C3 | Case-sensitive database with `Orders` and `orders` | Two nodes; V3 passes |
-| C4 | Drop and recreate a table with the same name | New key; old detail gone |
+| C4 | Drop and recreate a table with the same name | New key; listed once; old detail gone, or marked "dropped" where it is open |
 | C5 | Move `dbo.Orders` to `sales`, then refresh | One node, under `sales` |
 | C6 | Rename a table | One node, same key, new name |
 | C7a | Change a table between the two passes | Discarded and retried; nothing mixed is shown |
@@ -481,7 +484,7 @@ The structure, identity and publication rows also run on the oldest dev version 
 | C14 | A table listed with zero columns returned (stubbed) | Failed read, never an empty table |
 | C15 | Repeated index numbers on different tables; a synonym, view and routine with similar names | No collisions |
 | C19 | Restricted login; visible table with a foreign key to a hidden one | The list loads. The end says "a table this login cannot see". No "catalog changing". |
-| C20 | Restricted login; revoke access to one referencing table, then refresh | "No longer listed"; "Referenced by" claims only what is visible; never "dropped" |
+| C20 | Restricted login; revoke access to one referencing table, then refresh | It leaves the list; its open page says "no longer listed"; "Referenced by" claims only what is visible; never "dropped" |
 
 ### Databases and identity
 

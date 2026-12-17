@@ -50,8 +50,8 @@ func TestC2_SameNameInTwoSchemas(t *testing.T) {
 	dbo := f.openObject(f.profileID, f.keyOf(f.profileID, f.billingID, "dbo", "Orders"))
 	sales := f.openObject(f.profileID, f.keyOf(f.profileID, f.billingID, "sales", "Orders"))
 
-	if occurrences(currentRows(view), "dbo.Orders") != 1 || occurrences(currentRows(view), "sales.Orders") != 1 {
-		t.Fatalf("two nodes: %v", currentRows(view))
+	if occurrences(listedNames(view), "dbo.Orders") != 1 || occurrences(listedNames(view), "sales.Orders") != 1 {
+		t.Fatalf("two nodes: %v", listedNames(view))
 	}
 	if columnNames(dbo)[0] != "Id" || strings.Join(columnNames(sales), ",") != "SaleId" {
 		t.Fatalf("each has its own detail: %v / %v", columnNames(dbo), columnNames(sales))
@@ -75,8 +75,8 @@ func TestC3_CaseSensitiveNames(t *testing.T) {
 	lower := e.openObject(profileID, e.keyOf(profileID, databaseID, "dbo", "orders"))
 	verify, _ := e.core.Verify(e.ctx, profileID, databaseID)
 
-	if len(currentRows(view)) != 2 {
-		t.Fatalf("two nodes: %v", currentRows(view))
+	if len(listedNames(view)) != 2 {
+		t.Fatalf("two nodes: %v", listedNames(view))
 	}
 	if columnNames(upper)[0] != "Upper" || columnNames(lower)[0] != "Lower" {
 		t.Fatalf("each has its own detail: %v / %v", columnNames(upper), columnNames(lower))
@@ -101,11 +101,8 @@ func TestC4_DropAndRecreateGivesNewKey(t *testing.T) {
 	if newKey == old {
 		t.Fatal("a recreated table must have a new key")
 	}
-	if occurrences(currentRows(view), "dbo.Orders") != 1 {
-		t.Fatalf("one current node expected: %v", currentRows(view))
-	}
-	if goneRows(view)["dbo.Orders"] != api.UnitDropped {
-		t.Fatalf("full coverage in both reads: the old one is dropped, got %v", goneRows(view))
+	if occurrences(listedNames(view), "dbo.Orders") != 1 {
+		t.Fatalf("one current node expected: %v", listedNames(view))
 	}
 	objectView := f.heldObject(f.profileID, old)
 	if objectView.Unit.State != api.UnitDropped || objectView.Unit.Mark.Kind != api.MarkStale {
@@ -132,7 +129,7 @@ func TestC5_MoveThenRefreshGivesOneNodeUnderSales(t *testing.T) {
 	loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 	waitReached(t, paused)
 	view := f.heldNames(f.profileID, f.billingID)
-	r := currentRows(view)
+	r := listedNames(view)
 	if contains(r, "dbo.Orders") || occurrences(r, "sales.Orders") != 1 {
 		t.Fatalf("one node under sales expected: %v", r)
 	}
@@ -153,11 +150,11 @@ func TestC6_RenameKeepsKey(t *testing.T) {
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.catalog.Rename(f.orders, "Purchases")
 	view := f.loadNames(f.profileID, f.billingID)
-	if contains(currentRows(view), "dbo.Orders") || f.keyOf(f.profileID, f.billingID, "dbo", "Purchases") != key {
-		t.Fatalf("same key, new name expected: %v", currentRows(view))
+	if contains(listedNames(view), "dbo.Orders") || f.keyOf(f.profileID, f.billingID, "dbo", "Purchases") != key {
+		t.Fatalf("same key, new name expected: %v", listedNames(view))
 	}
-	if len(goneRows(view)) != 0 {
-		t.Fatalf("a rename is not a removal: %v", goneRows(view))
+	if len(view.Objects) != 3 {
+		t.Fatalf("a rename neither adds nor removes: %v", listedNames(view))
 	}
 }
 
@@ -185,13 +182,13 @@ func TestC7a_ChangeBetweenPassesIsRetried(t *testing.T) {
 	if databaseView.Names.Attempt != 2 || !strings.Contains(databaseView.Names.Error, "catalog changing, retrying") {
 		t.Fatalf("the retry must be visible: %+v", databaseView.Names)
 	}
-	if contains(currentRows(f.heldNames(f.profileID, f.billingID)), "dbo.Changed") {
+	if contains(listedNames(f.heldNames(f.profileID, f.billingID)), "dbo.Changed") {
 		t.Fatal("the mismatched read was shown")
 	}
 	paused.Release()
 	view := receive(t, loading)
-	if !contains(currentRows(view), "dbo.Changed") || contains(currentRows(view), "dbo.Orders") || view.Database.Names.Mark.Kind != api.MarkRead {
-		t.Fatalf("the retry should publish the consistent state: %v %+v", currentRows(view), view.Database.Names.Mark)
+	if !contains(listedNames(view), "dbo.Changed") || contains(listedNames(view), "dbo.Orders") || view.Database.Names.Mark.Kind != api.MarkRead {
+		t.Fatalf("the retry should publish the consistent state: %v %+v", listedNames(view), view.Database.Names.Mark)
 	}
 }
 
@@ -209,7 +206,7 @@ func TestC7b_LockTimeoutAndDeadlineAreVisible(t *testing.T) {
 		if databaseView.Availability != api.AvailBlocked || !strings.Contains(databaseView.Read.Reason, "timed out waiting for a lock") || !databaseView.Read.Allow {
 			t.Fatalf("blocked with retry allowed expected: %+v", databaseView)
 		}
-		if databaseView.Names.Mark.Kind != api.MarkStale || len(currentRows(view)) == 0 {
+		if databaseView.Names.Mark.Kind != api.MarkStale || len(listedNames(view)) == 0 {
 			t.Fatalf("held names stay, marked stale: %+v", databaseView.Names)
 		}
 		// Retry: probe then read.
@@ -300,9 +297,9 @@ func TestC7e_ContinuousChangeFailsAfterThreeAttempts(t *testing.T) {
 	if got := countCalls(f.catalog, "names") - before; got != 3 {
 		t.Fatalf("three attempts expected, got %d", got)
 	}
-	if !contains(currentRows(view), "dbo.Orders") || view.Database.Names.State != api.UnitStale || view.Database.Names.Mark.Kind != api.MarkStale ||
+	if !contains(listedNames(view), "dbo.Orders") || view.Database.Names.State != api.UnitStale || view.Database.Names.Mark.Kind != api.MarkStale ||
 		!strings.Contains(view.Database.Names.Error, "catalog changing, 3 attempts failed") {
-		t.Fatalf("previous unit should stay, stale, with the reason: %v %+v", currentRows(view), view.Database.Names)
+		t.Fatalf("previous unit should stay, stale, with the reason: %v %+v", listedNames(view), view.Database.Names)
 	}
 	// Without a previous unit: Archive has never been read.
 	remove()

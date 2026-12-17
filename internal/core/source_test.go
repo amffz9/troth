@@ -121,8 +121,8 @@ func TestSourceRefusalAndMove(t *testing.T) {
 
 	f.catalog.Move(view, "sales")
 	f.core.Source(f.ctx, f.profileID, key)
-	if !contains(currentRows(f.heldNames(f.profileID, f.billingID)), "sales.OpenOrders") {
-		t.Fatalf("a move found by a source read re-reads the names on dev: %v", currentRows(f.heldNames(f.profileID, f.billingID)))
+	if !contains(listedNames(f.heldNames(f.profileID, f.billingID)), "sales.OpenOrders") {
+		t.Fatalf("a move found by a source read re-reads the names on dev: %v", listedNames(f.heldNames(f.profileID, f.billingID)))
 	}
 
 	f.catalog.Drop(view)

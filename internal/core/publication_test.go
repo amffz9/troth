@@ -21,14 +21,14 @@ func TestP1_OlderRefreshFinishingLastChangesNothing(t *testing.T) {
 	waitReached(t, paused) // the older read has both passes: it saw dbo.Orders
 	f.catalog.Rename(f.orders, "Orders2")
 	newer := f.loadNames(f.profileID, f.billingID)
-	if !contains(currentRows(newer), "dbo.Orders2") {
-		t.Fatalf("newer refresh should show Orders2: %v", currentRows(newer))
+	if !contains(listedNames(newer), "dbo.Orders2") {
+		t.Fatalf("newer refresh should show Orders2: %v", listedNames(newer))
 	}
 	paused.Release()
 	receive(t, older)
 	view := f.heldNames(f.profileID, f.billingID)
-	if contains(currentRows(view), "dbo.Orders") || !contains(currentRows(view), "dbo.Orders2") {
-		t.Fatalf("the older read changed what is shown: %v", currentRows(view))
+	if contains(listedNames(view), "dbo.Orders") || !contains(listedNames(view), "dbo.Orders2") {
+		t.Fatalf("the older read changed what is shown: %v", listedNames(view))
 	}
 	if view.Database.Names.Mark.Kind != api.MarkRead {
 		t.Fatalf("mark changed by a discarded read: %+v", view.Database.Names.Mark)
@@ -74,8 +74,8 @@ func TestOlderSuccessAfterNewerFailureIsDiscarded(t *testing.T) {
 		t.Fatalf("setup: the newer read failed: %+v", newer.Database.Names.Mark)
 	}
 	view := f.heldNames(f.profileID, f.billingID)
-	if contains(currentRows(view), "dbo.Fresh") || view.Database.Names.Mark.Kind != api.MarkStale {
-		t.Fatalf("an older success overtook a newer failure: %v %+v", currentRows(view), view.Database.Names.Mark)
+	if contains(listedNames(view), "dbo.Fresh") || view.Database.Names.Mark.Kind != api.MarkStale {
+		t.Fatalf("an older success overtook a newer failure: %v %+v", listedNames(view), view.Database.Names.Mark)
 	}
 }
 
@@ -106,8 +106,8 @@ func TestP3_DetailReadWhileTableMoves(t *testing.T) {
 				if after != namesCalls+1 {
 					t.Fatalf("dev: names should be re-read once, calls %d -> %d", namesCalls, after)
 				}
-				if !contains(currentRows(names), "sales.Orders") || contains(currentRows(names), "dbo.Orders") {
-					t.Fatalf("dev: after the re-read Orders must be under sales only: %v", currentRows(names))
+				if !contains(listedNames(names), "sales.Orders") || contains(listedNames(names), "dbo.Orders") {
+					t.Fatalf("dev: after the re-read Orders must be under sales only: %v", listedNames(names))
 				}
 			} else {
 				if after != namesCalls {
@@ -138,8 +138,8 @@ func TestP4_ReconnectDuringReadDiscards(t *testing.T) {
 	paused.Release()
 	receive(t, loading)
 	view := f.heldNames(f.profileID, f.billingID)
-	if contains(currentRows(view), "dbo.Renamed") {
-		t.Fatalf("a read from the replaced session was published: %v", currentRows(view))
+	if contains(listedNames(view), "dbo.Renamed") {
+		t.Fatalf("a read from the replaced session was published: %v", listedNames(view))
 	}
 	if view.Database.Names.Mark.Kind != api.MarkStale {
 		t.Fatalf("held names should be stale after a reconnect, got %+v", view.Database.Names.Mark)
@@ -168,7 +168,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		}
 		paused.Release()
 		receive(t, loading)
-		if contains(currentRows(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
+		if contains(listedNames(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
 			t.Fatal("a read from before the change was published")
 		}
 	})
@@ -183,7 +183,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		f.refresh(f.profileID)
 		paused.Release()
 		receive(t, loading)
-		if contains(currentRows(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
+		if contains(listedNames(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
 			t.Fatal("a read made under the previous principal was published")
 		}
 	})
@@ -198,7 +198,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		paused.Release()
 		receive(t, loading)
 		view := f.heldNames(f.profileID, f.billingID)
-		if contains(currentRows(view), "dbo.Renamed") {
+		if contains(listedNames(view), "dbo.Renamed") {
 			t.Fatal("a read whose principal changed mid-read was published")
 		}
 		if view.Database.Availability == api.AvailOnline {
@@ -318,7 +318,7 @@ func TestP8_CutAtEveryPointShowsNothingPartial(t *testing.T) {
 				f.loadNames(f.profileID, f.billingID)
 				key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 				f.openObject(f.profileID, key)
-				before := currentRows(f.heldNames(f.profileID, f.billingID))
+				before := listedNames(f.heldNames(f.profileID, f.billingID))
 				beforeCols := len(f.heldObject(f.profileID, key).Detail.Columns)
 				f.catalog.Rename(f.orders, "Renamed")
 				f.catalog.SetColumns(f.orders)
@@ -330,8 +330,8 @@ func TestP8_CutAtEveryPointShowsNothingPartial(t *testing.T) {
 				}
 				remove()
 				view := f.heldNames(f.profileID, f.billingID)
-				if strings.Join(currentRows(view), ",") != strings.Join(before, ",") {
-					t.Fatalf("names changed by a cut read: %v -> %v", before, currentRows(view))
+				if strings.Join(listedNames(view), ",") != strings.Join(before, ",") {
+					t.Fatalf("names changed by a cut read: %v -> %v", before, listedNames(view))
 				}
 				objectView := f.heldObject(f.profileID, key)
 				if objectView.Detail == nil || len(objectView.Detail.Columns) != beforeCols {
