@@ -6,6 +6,7 @@ package fakecore
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"troth/internal/api"
@@ -54,20 +55,18 @@ func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchVi
 				if needle != "" {
 					columnHits = append(columnHits, columnsFound(object, hit, needle)...)
 				}
-				full := strings.ToLower(object.obj.Schema + "." + object.obj.Name)
-				if needle != "" && !strings.Contains(full, needle) {
-					continue
+				if object.obj.Match(needle) != m.NoMatch {
+					view.Hits = append(view.Hits, hit)
 				}
-				view.Total++
-				if len(view.Hits) >= limit {
-					continue
-				}
-				view.Hits = append(view.Hits, hit)
 			}
 		}
 	}
-	view.Total += len(columnHits)
-	view.Hits = append(view.Hits, columnHits[:min(len(columnHits), limit-len(view.Hits))]...)
+	sort.SliceStable(view.Hits, func(i, j int) bool { // the best match first, as in the real core
+		return view.Hits[i].Object.Match(needle) < view.Hits[j].Object.Match(needle)
+	})
+	view.Hits = append(view.Hits, columnHits...)
+	view.Total = len(view.Hits)
+	view.Hits = view.Hits[:min(view.Total, limit)]
 	cov := fmt.Sprintf("Searched names in %d of %d databases", searched, total)
 	if stale > 0 {
 		cov += fmt.Sprintf(" (%d from held, stale names)", stale)

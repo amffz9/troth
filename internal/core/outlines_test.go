@@ -91,6 +91,32 @@ func TestSearchFindsColumnsAfterNames(t *testing.T) {
 	}
 }
 
+// The best match comes first and is never cut off by the limit, whichever
+// database it is in.
+func TestSearchPutsTheBestMatchFirst(t *testing.T) {
+	f := newFixture(t, m.EnvDev)
+	f.billing.AddTable("dbo", "AllOrders", fake.Col{Name: "Id", Type: "int"})
+	f.billing.AddTable("dbo", "OrdersOld", fake.Col{Name: "Orders", Type: "int"})
+	f.loadNames(f.profileID, f.billingID)
+
+	names := func(query string, limit int) (found []string) {
+		for _, hit := range f.core.Search(f.ctx, query, limit).Hits {
+			name := hit.Object.Name
+			if hit.Column != nil {
+				name += "." + hit.Column.Name
+			}
+			found = append(found, name)
+		}
+		return found
+	}
+	if got := strings.Join(names("orders", 0), " "); got != "Orders OrdersOld AllOrders OrdersOld.Orders" {
+		t.Errorf("order: %s", got)
+	}
+	if got := strings.Join(names("dbo.orders", 1), " "); got != "Orders" {
+		t.Errorf("with a limit of one: %s", got)
+	}
+}
+
 // Verify compares the columns of every table, also of those nobody opened.
 func TestVerifyChecksTheColumnsOfUnopenedTables(t *testing.T) {
 	f := newFixture(t, m.EnvDev)

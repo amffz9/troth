@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -12,45 +13,57 @@ import (
 
 // Search looks through held names and columns only; it does no I/O, so it never
 // touches a live database. The coverage line always says what was and was not
-// searched. Matching names come first, then matching columns.
+// searched. Matching names come first, then matching columns, and in each the
+// best match first.
 func (c *Core) Search(ctx context.Context, query string, limit int) api.SearchView {
 	lists, coverage := c.searchLists()
 	// From here on without the lock: a search through 100,000 columns must not
 	// hold up a read or the window. A published list never changes; a new read
 	// replaces it.
 	needle := strings.ToLower(strings.TrimSpace(query))
-	view := api.SearchView{Coverage: coverage}
-	add := func(list searchList, object m.Object, column *m.OutlineColumn) {
-		view.Total++
-		if limit > 0 && len(view.Hits) >= limit {
-			return
-		}
-		hit := list.hit
-		hit.Object, hit.Column = object, column
-		view.Hits = append(view.Hits, hit)
-	}
+	var names, columns hitList
 	for _, list := range lists {
 		for _, object := range list.names.Objects {
-			if matchesNeedle(object, needle) {
-				add(list, object, nil)
+			hit := list.hit
+			hit.Object = object
+			names.add(hit, object.Match(needle), limit)
+			if needle == "" {
+				continue // everything matches; the columns would only be noise
 			}
-		}
-	}
-	if needle == "" {
-		return view // everything matches; the columns would only be noise
-	}
-	for _, list := range lists {
-		for _, object := range list.names.Objects {
 			for _, column := range list.names.Outlines[object.Key].Columns {
-				if strings.Contains(strings.ToLower(column.Name), needle) {
+				if match := m.MatchName(column.Name, needle); match != m.NoMatch {
 					found := column
-					add(list, object, &found)
+					hit.Column = &found
+					columns.add(hit, match, limit)
 				}
 			}
 		}
 	}
-	return view
+	hits := append(names.inOrder(), columns.inOrder()...)
+	if limit > 0 && len(hits) > limit {
+		hits = hits[:limit]
+	}
+	return api.SearchView{Hits: hits, Total: names.total + columns.total, Coverage: coverage}
 }
+
+// hitList collects hits by how well they match, so that the limit never cuts
+// off a better one for a worse one.
+type hitList struct {
+	total int
+	hits  [m.Matches][]api.SearchHit
+}
+
+func (list *hitList) add(hit api.SearchHit, match m.Match, limit int) {
+	if match == m.NoMatch {
+		return
+	}
+	list.total++
+	if limit <= 0 || len(list.hits[match]) < limit {
+		list.hits[match] = append(list.hits[match], hit)
+	}
+}
+
+func (list *hitList) inOrder() []api.SearchHit { return slices.Concat(list.hits[:]...) }
 
 // searchList is the list of one database to search in, with the parts every
 // hit in it shares.
@@ -130,13 +143,6 @@ func notSearchable(profile *profileState, database *databaseState) string {
 		return "catalog blocked"
 	}
 	return "names not loaded"
-}
-
-func matchesNeedle(object m.Object, needle string) bool {
-	if needle == "" {
-		return true
-	}
-	return strings.Contains(strings.ToLower(object.Name), needle) || strings.Contains(strings.ToLower(object.Schema+"."+object.Name), needle)
 }
 
 // searchCoverage collects what the coverage line says about the databases.
