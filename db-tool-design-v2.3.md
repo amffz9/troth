@@ -619,6 +619,24 @@ All 39 findings have a place. Items marked **stage 1** are specified above. The 
 - **X13:** with `Customers` still loading, `o.Id` may be offered and a bare `Id` may not.
 - **X14:** a rule's schema or search path must match the session, or names are qualified or withheld. A `USE` above a selection that is not being run has no effect.
 - **X15:** text the parser cannot place yields keywords only. An unfinished inner query never borrows an outer alias. Forbidden items are tested per dialect.
+- **Full names are the normal case** [R]: queries name tables as `Database.dbo.Table`, also several databases in one query, without `USE`.
+  - After `FROM` and `JOIN`, the databases of the connection are offered beside schemas and tables. After `Database.` its schemas, after `Database.dbo.` or `Database..` its tables.
+  - A name that fits both a schema and a database of the connection offers both, each marked as what it is.
+  - A setting inserts tables with their full name. Without it, completion writes full names in a query that already uses them.
+  - A column written with a full name is matched on every part that was written. With `Billing.dbo.Customers` and `Audit.dbo.Customers` in one query, `Audit.dbo.Customers.` offers only the columns of Audit's table. If that one is not known, nothing is offered.
+  - No foreign key crosses databases, so a join condition between two of them is never presented as one.
+- **`AS` in every place it can stand:**
+
+| Text | Completion |
+|---|---|
+| `FROM dbo.Orders AS o`, `dbo.Orders o`, `AS [my o]` | `o.` offers the columns of Orders, also in the select list above |
+| `(SELECT Id AS OrderNo ...) AS x`, `WITH x AS (...)` | `x.` offers `OrderNo` |
+| `(...) AS x (A, B)`, `WITH x (A, B) AS (...)` | `x.` offers `A` and `B`, not the inner names |
+| `Id AS 'OrderNo'`, `OrderNo = Id` | Same as `Id AS OrderNo` |
+| `SELECT Id AS \|`, `FROM dbo.Orders AS \|` | Nothing: a new name is being typed, and Enter must not replace it |
+| `CAST(Id AS \|` | Data types |
+| `SELECT Id AS OrderNo ... ORDER BY \|` | `OrderNo` as well as the columns; not in `WHERE`, where the server does not know it |
+| `UPDATE o SET ... FROM dbo.Orders AS o`, `DELETE o FROM dbo.Orders AS o` | `o` is the table in `FROM` |
 
 ### 10.3 Stage 3: table changes
 
