@@ -22,16 +22,17 @@ var (
 	finished        = api.QueryView{Run: &api.QueryRun{State: api.RunDone}}
 )
 
-// The window may close at once unless something would be undone, and then only
-// after the page has been asked and has answered.
-func TestClosingAsksOnlyWhenSomethingWouldBeUndone(t *testing.T) {
+// The page is told before the window closes: it saves the texts of the queries,
+// and asks the user if something would be undone.
+func TestClosingTellsThePageFirst(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		query    api.QueryView
 		isPage   bool
 		mayClose bool
 	}{
-		{"nothing open", finished, true, true},
+		{"nothing open", finished, true, false},
+		{"nothing open, and the page is gone", finished, false, true},
 		{"an open transaction", withTransaction, true, false},
 		{"a running statement", withStatement, true, false},
 		{"an open transaction, but the page is gone", withTransaction, false, true},
@@ -63,5 +64,33 @@ func TestClosingAsksOnlyWhenSomethingWouldBeUndone(t *testing.T) {
 				t.Fatal("the window must close after the answer")
 			}
 		})
+	}
+}
+
+// A page that does not answer keeps the window open only if something would be
+// undone.
+func TestClosingWithoutAnAnswer(t *testing.T) {
+	for _, test := range []struct {
+		query  api.QueryView
+		closes bool
+	}{{finished, true}, {withTransaction, false}} {
+		// Set up: a page that listens and then says nothing.
+		bridge := NewBridge(&busyCore{query: test.query}, Info{})
+		bridge.Events(context.Background(), 0, time.Millisecond)
+		closed := make(chan struct{})
+		bridge.closeNow = func() { close(closed) }
+
+		bridge.mayClose()
+
+		select {
+		case <-closed:
+			if !test.closes {
+				t.Error("it closed over an open transaction")
+			}
+		case <-time.After(savesWithin + time.Second):
+			if test.closes {
+				t.Error("the window stays open")
+			}
+		}
 	}
 }

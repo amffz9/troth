@@ -4,7 +4,7 @@
 import { invoke } from "./bridge";
 import { focusSoon } from "./focus";
 import { ask } from "./questions";
-import { rememberClosed } from "./savedQueries";
+import { rememberClosed, saveQueriesNow } from "./savedQueries";
 import { EDITOR_ID } from "./sqleditor";
 import { activeTab, changed, isOpen, placeId, type QueryTab, state, type Tab, tabPlace } from "./store";
 import { leavingPage } from "./trail";
@@ -86,8 +86,9 @@ export function closeTabs(tabs: Tab[]) {
   else closeAtOnce(tabs);
 }
 
-/** The program asks before the window closes, since every open transaction is then rolled back. */
-export function askToCloseWindow() {
+/** The program asks before the window closes: texts are saved, and an open transaction would be rolled back. */
+export async function askToCloseWindow() {
+  await saveQueriesNow();
   const closeWindow = () => void invoke("closeWindow");
   const unfinished = state.tabs.filter((tab): tab is QueryTab => tab.kind === "query" && isUnfinished(tab));
   if (unfinished.length) askToDiscard(unfinished, closeWindow);

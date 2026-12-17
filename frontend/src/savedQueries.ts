@@ -24,6 +24,11 @@ export function saveQueriesSoon() {
   saveTimer = window.setTimeout(() => void saveQueries(), SAVE_AFTER);
 }
 
+/** Saves what is still waiting to be saved. */
+export async function saveQueriesNow() {
+  if (saveTimer !== undefined) await saveQueries();
+}
+
 async function saveQueries() {
   window.clearTimeout(saveTimer);
   saveTimer = undefined;
@@ -138,9 +143,9 @@ export function keepQueries() {
     keepTab(tab); // somebody works with it now
     saveQueriesSoon();
   });
-  // The window closes, or is put away: there may be no later.
-  window.addEventListener("pagehide", () => void (saveTimer !== undefined && saveQueries()));
+  // The window is put away, or the page goes: there may be no later.
+  window.addEventListener("pagehide", () => void saveQueriesNow());
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && saveTimer !== undefined) void saveQueries();
+    if (document.visibilityState === "hidden") void saveQueriesNow();
   });
 }

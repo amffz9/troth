@@ -250,20 +250,25 @@ describe("Changes", { skip }, () => {
     await page.waitFor(`!document.querySelector('.query-transaction')`);
   });
 
-  it("are not thrown away by closing the window either", async () => {
-    // Set up: the program passes on that the user wants to close the window.
-    await openTransaction();
-    const requestToClose = (reply) =>
-      page.eval(`(() => { const { changes } = window.__wire; let isSent = false;
-        changes.events = reply => { if (isSent) return; isSent = true; return ${reply}; }; })()`);
-    await requestToClose(
-      `{ ...reply, events: [...(reply.events ?? []), { seq: reply.seq, event: {}, closing: true }] }`,
-    );
+  /** The program passes on that the user wants to close the window. */
+  async function requestToClose() {
+    await page.eval(`(() => { const { changes } = window.__wire; let isSent = false;
+      changes.events = reply => {
+        if (isSent) return;
+        isSent = true;
+        return { ...reply, events: [...(reply.events ?? []), { seq: reply.seq, event: {}, closing: true }] };
+      }; })()`);
     await page.core("setEnvironment", {
       profile: "p-billing",
       database: "p-billing/archive",
       environment: "dev",
     }); // ends the wait for events
+  }
+
+  it("are not thrown away by closing the window either", async () => {
+    // Set up.
+    await openTransaction();
+    await requestToClose();
 
     // Expect: a question, and nothing closes until it is answered.
     await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
@@ -274,6 +279,18 @@ describe("Changes", { skip }, () => {
     await wire.unchange("events");
     await pressButton(page, "#query-rollback");
     await page.waitFor(`!document.querySelector('.query-transaction')`);
+  });
+
+  it("and what was just typed is saved before the window closes", async () => {
+    const closed = `window.__wire.calls.findLastIndex(call => call.method === 'closeWindow')`;
+    const before = await page.eval(closed);
+    await write(page, "SELECT 'typed last'");
+    await requestToClose();
+    await page.waitFor(`${closed} > ${before}`);
+    const saved = `window.__wire.calls.findLastIndex(call =>
+      call.method === 'saveQueries' && JSON.stringify(call.args).includes('typed last'))`;
+    assert.ok(await page.eval(`${saved} >= 0 && ${saved} < ${closed}`));
+    await wire.unchange("events");
   });
 
   it("can each be kept at once, when that is chosen", async () => {

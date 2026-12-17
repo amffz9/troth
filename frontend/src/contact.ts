@@ -43,7 +43,7 @@ async function listenForever() {
       since = batch.seq;
       if (batch.reset) void startOver();
       else applyEvents(batch.events ?? []);
-      if (batch.events?.some(({ closing }) => closing)) askToCloseWindow();
+      if (batch.events?.some(({ closing }) => closing)) void askToCloseWindow();
     } catch {
       contactLost();
       since = START_OVER;
