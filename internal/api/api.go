@@ -244,6 +244,8 @@ type Event struct {
 	Profile  m.ProfileID  `json:"profile"`
 	Database m.DatabaseID `json:"database,omitempty"`
 	Key      *m.ObjectKey `json:"key,omitempty"`
+	// Query is set alone with Profile when a query tab's view has changed.
+	Query QueryID `json:"query,omitempty"`
 }
 
 // Core is implemented by internal/core. Calls that read block until the read is
@@ -281,6 +283,8 @@ type Core interface {
 	Search(ctx context.Context, query string, limit int) SearchView
 	Details(ctx context.Context, id m.ProfileID, db m.DatabaseID, key *m.ObjectKey) (DetailsView, error)
 	Verify(ctx context.Context, id m.ProfileID, db m.DatabaseID) (VerifyView, error)
+
+	Queries // the user's own SQL (query.go)
 
 	// Warnings lists problems with the program's own files that the user should
 	// know about, such as a damaged last line in the log.
