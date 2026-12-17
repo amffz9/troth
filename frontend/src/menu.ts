@@ -2,6 +2,7 @@
 // selected one. A menu begins with a heading that names the thing and its place
 // in full, so it can never act on a namesake somewhere else. An entry that
 // cannot run now stays in the list and says why.
+import { say } from "./messages";
 import { changed, state } from "./store";
 import type { Environment } from "./types";
 
@@ -26,9 +27,13 @@ export interface MenuHead {
   environment?: Environment;
 }
 
-export interface OpenMenu {
+/** What can be done with one thing: the heading that names it, and the entries in groups. */
+export interface Menu {
   head?: MenuHead;
   groups: MenuItem[][];
+}
+
+export interface OpenMenu extends Menu {
   /** The corner of the pointer, or of the button that opened it. */
   x: number;
   y: number;
@@ -36,16 +41,44 @@ export interface OpenMenu {
   from: HTMLElement | null;
 }
 
-export function openMenuAt(x: number, y: number, groups: MenuItem[][], head?: MenuHead) {
+export function openMenuAt(x: number, y: number, { head, groups }: Menu) {
   const from = state.menu ? state.menu.from : (document.activeElement as HTMLElement | null);
   state.menu = { head, groups: groups.filter((group) => group.length > 0), x, y, from };
   changed();
 }
 
 /** Opens a menu under an element, for example the button that stands for it. */
-export function openMenuUnder(element: Element, groups: MenuItem[][], head?: MenuHead) {
+export function openMenuUnder(element: Element, menu: Menu) {
   const box = element.getBoundingClientRect();
-  openMenuAt(box.left, box.bottom, groups, head);
+  openMenuAt(box.left, box.bottom, menu);
+}
+
+const RIGHT_BUTTON = 2;
+
+/**
+ * Opens a menu where the user asked for it: at the pointer, or under the thing
+ * that has the focus when a key asked (the menu key, or Shift+F10).
+ */
+export function openMenuFor(event: MouseEvent, menu: Menu, element = event.currentTarget as Element) {
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.button === RIGHT_BUTTON) openMenuAt(event.clientX, event.clientY, menu);
+  else openMenuUnder(element, menu);
+}
+
+/**
+ * Runs the entry that has this shortcut, also one in a submenu, if it is one of
+ * those wanted here. So a shortcut does what the menu says, and no more.
+ * Returns whether there is one.
+ */
+export function runShortcut(menu: Menu, keys: string, wanted: string[]): boolean {
+  if (!wanted.includes(keys)) return false;
+  const entries = menu.groups.flat().flatMap((item) => [item, ...(item.items ?? [])]);
+  const entry = entries.find((item) => item.keys === keys);
+  if (!entry) return false;
+  if (entry.off !== undefined) say(entry.off);
+  else entry.run?.();
+  return true;
 }
 
 export function closeMenu() {

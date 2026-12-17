@@ -8,6 +8,7 @@ import { classIcon, Icon } from "./icons";
 import { openVerify } from "./lookupActions";
 import { loadNames } from "./nameActions";
 import { databaseStep } from "./nextstep";
+import { objectMenu } from "./objectmenu";
 import { openObject } from "./objectActions";
 import { EmptyPage, Note, Row, Rows, Section } from "./page";
 import { databaseState, isTrouble, type ItemState } from "./states";
@@ -116,7 +117,11 @@ function ToLookAt(props: { tab: OverviewTab }) {
         {objects.map(({ object, state }) => {
           const { key, schema, name } = object!.object;
           return (
-            <Row key={key.id} sign={<Icon name={classIcon[key.class] ?? "info"} />}>
+            <Row
+              key={key.id}
+              sign={<Icon name={classIcon[key.class] ?? "info"} />}
+              menu={() => objectMenu(profile, object!.object)}
+            >
               <td class="code">
                 <button
                   type="button"

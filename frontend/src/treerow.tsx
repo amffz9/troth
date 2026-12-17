@@ -2,6 +2,8 @@
 // something is not as it should be, a word.
 import type { ComponentChildren } from "preact";
 import type { State } from "./store";
+import { openMenuFor } from "./menu";
+import { rowMenu } from "./explorermenu";
 import { rowDomId } from "./domids";
 import { classIcon, Icon } from "./icons";
 import { connectionState, databaseState, type ItemState } from "./states";
@@ -59,6 +61,10 @@ export function RowView(props: RowProps) {
       title={describeRow(row)}
       onClick={() => select(row.node)}
       onDblClick={() => activateRow(row)}
+      onContextMenu={(event) => {
+        select(row.node);
+        openMenuFor(event, rowMenu(row));
+      }}
       onAuxClick={(event) => event.button === 1 && activateRow(row, { keep: true })}
     >
       <span
@@ -103,9 +109,7 @@ function rowFace(row: Row, appState: State): Face {
         isOld: !!state?.old,
         end: (
           <>
-            {(profile.environment !== "dev" || appState.settings.showDev) && (
-              <Env env={profile.environment ?? ""} />
-            )}
+            <Env env={profile.environment ?? ""} onlyIfNotable />
             {profile.tlsPolicy === "trust-unverified" && <span class="word t-bad">not verified</span>}
             <Word state={state} row={row} />
             {!row.isOpen && <ToLookAt count={different.length} tone="bad" />}

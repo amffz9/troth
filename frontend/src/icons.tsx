@@ -32,6 +32,7 @@ const paths = {
   forward: "M3 8h10M9 4l4 4-4 4",
   waiting: "M8 2.5A5.5 5.5 0 1 1 2.5 8",
   tick: "m3.5 8.5 3 3 6-7",
+  column: "M5 2.5h6v11H5zM5 6h6M5 9.5h6",
   plug: "M5.5 2v3.5M10.5 2v3.5M3.5 5.5h9V8a4.5 4.5 0 0 1-9 0zM8 12.5V15",
   menu: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11",
   certificate:

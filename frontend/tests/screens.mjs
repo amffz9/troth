@@ -18,7 +18,7 @@ async function warningScreens(shot) {
   await b.rowKey("edge-mac", null);
   await shot("18-unverified-certificate-badge");
 
-  await command(b, "Review the changed certificate of restarted-dev");
+  await command(b, "Review…", "restarted-dev,");
   await b.waitFor(`document.querySelector('.certificate-panel')`);
   await shot("19-changed-certificate");
 
@@ -88,7 +88,7 @@ try {
     await b.press("k", ["Ctrl"]);
     await b.waitFor(`document.activeElement && document.activeElement.id === 'palette-input'`);
     await b.type("orders");
-    await b.waitFor(`document.querySelectorAll('.palette .hits li').length > 2`);
+    await b.waitFor(`document.querySelectorAll('#palette-list li').length > 2`);
     await shot("03-search");
     await b.press("Escape");
 
@@ -101,7 +101,7 @@ try {
 
     await openSearch(b, "gpj");
     const n = await b.eval(
-      `[...document.querySelectorAll('.palette .hits li')].findIndex(x => x.textContent.includes('javascript'))`,
+      `[...document.querySelectorAll('#palette-list li')].findIndex(x => x.textContent.includes('javascript'))`,
     );
     for (let i = 0; i < n; i++) await b.press("ArrowDown");
     await b.press("Enter");

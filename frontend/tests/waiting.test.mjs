@@ -22,7 +22,7 @@ describe("Waiting for the program", { skip }, () => {
 
   it("a slow connection is told in the status line, and everything else goes on", async () => {
     await wire.hold("connect");
-    await command(page, "Retry connecting ci-sql");
+    await command(page, "Try again", "ci-sql,");
     await page.waitFor(`document.getElementById('waits')?.textContent.includes('Waiting for 1 answer')`);
     await openRow(page, "Discounts");
     assert.match(await activeTab(), /Discounts/);
@@ -44,7 +44,7 @@ describe("Waiting for the program", { skip }, () => {
 
   it("a message that only passes by leaves by itself, and an error stays until it is closed", async () => {
     await wire.fail("refreshServer");
-    await command(page, "Read the server list again: billing-dev");
+    await command(page, "Read the server list again", "billing-dev, 127");
     await page.waitFor(
       `document.querySelector('.messages').textContent.includes('made to fail by the test')`,
     );

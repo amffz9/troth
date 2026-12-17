@@ -1,0 +1,53 @@
+// What can be done with a database.
+import { disconnect, refreshServer } from "./connectionActions";
+import { acceptStep, openOverview } from "./databaseActions";
+import { openVerify } from "./lookupActions";
+import type { Menu, MenuItem } from "./menu";
+import { copyItem, copyMenu, detailsItem, environmentItem, noRead, noServer } from "./menuitems";
+import { loadNames } from "./nameActions";
+import { bracketed } from "./sqlnames";
+import type { ConnectionView, DatabaseView } from "./types";
+
+export function databaseMenu(connection: ConnectionView, database: DatabaseView): Menu {
+  const { id, label } = connection.profile;
+  const place = { profile: id, db: database.id };
+  return {
+    head: { title: database.name, place: label, environment: database.environment },
+    groups: [
+      [
+        { label: "Open overview", keys: "Ctrl+Enter", run: () => openOverview(id, database.id) },
+        ...reading(connection, database),
+      ],
+      [environmentItem(place)],
+      [
+        copyMenu(
+          copyItem("Name", database.name, { keys: "Ctrl+C" }),
+          copyItem("Name in brackets", bracketed(database.name)),
+          copyItem("USE statement", `USE ${bracketed(database.name)};`),
+        ),
+        detailsItem(place),
+      ],
+    ],
+  };
+}
+
+function reading(connection: ConnectionView, database: DatabaseView): MenuItem[] {
+  const { id, label } = connection.profile;
+  if (database.difference)
+    return [
+      { ...acceptStep(connection, database), off: noServer(id) },
+      { label: `Disconnect ${label}`, off: noServer(id), run: () => void disconnect(id) },
+    ];
+  if (database.identity === "not-listed")
+    return [{ label: "Read the server list again", off: noServer(id), run: () => void refreshServer(id) }];
+  const off = noRead(database);
+  return [
+    {
+      label: database.names.state === "not-loaded" ? "Read the names" : "Read the names again",
+      keys: "F5",
+      off,
+      run: () => void loadNames(id, database.id),
+    },
+    { label: "Verify", off, run: () => void openVerify(id, database.id) },
+  ];
+}

@@ -88,7 +88,7 @@ describe(
     it("row 1 and row 2 in search: excluded, and the coverage line says so even with no results", async () => {
       await openSearch(page, "Entries");
       const paletteText = await page.text(".palette");
-      assert.ok(paletteText.includes("No results."), "expected no results");
+      assert.ok(paletteText.includes("Nothing found in what was searched."), "expected no results");
       const coverage = await page.text(".palette .coverage");
       assert.match(coverage, /Ledger on billing-dev \(a different database\)/);
       assert.match(coverage, /Shop on billing-dev \(not known yet\)/);
@@ -120,15 +120,15 @@ describe(
       const foot = await footOf(page, "Inventory");
       assert.ok(foot.includes(inventory.read.reason), "read reason not shown as given: " + foot);
       await openSearch(page, "Bins");
-      const hit = await page.text(".palette .hits li");
-      assert.ok(hit.includes("old-dev") && hit.includes("⚠STALE"), hit);
+      const hit = await page.text("#palette-list li");
+      assert.ok(hit.includes("old-dev") && hit.includes("stale"), hit);
       await closePalette(page);
     });
 
     it("row 4, not ready: engine word and retry-only reason; a retry shows the engine's message", async () => {
       assert.equal(await rowWords(page, "Archive"), "recovering");
       assert.match(await footOf(page, "Archive"), /Retry only/);
-      await command(page, "Load names: Archive on billing-dev");
+      await command(page, "Read the names again", "Archive, billing-dev");
       await page.waitFor(
         `document.getElementById('tree-foot')?.textContent.includes('Not ready: the engine reports Archive as RECOVERING')`,
         5000,
@@ -139,7 +139,7 @@ describe(
     it("row 5, blocked: word and retry-allowed reason; a retry shows the lock timeout", async () => {
       assert.equal(await rowWords(page, "Stock"), "blocked");
       assert.match(await footOf(page, "Stock"), /Retry allowed/);
-      await command(page, "Load names: Stock on billing-dev");
+      await command(page, "Read the names again", "Stock, billing-dev");
       await page.waitFor(
         `document.getElementById('tree-foot')?.textContent.includes('Timed out waiting for a lock')`,
         5000,
@@ -273,7 +273,7 @@ describe(
       ]) {
         await openSearch(page, name);
         await page.waitFor(
-          `document.querySelector('.palette .hits li.sel')?.textContent.includes(${JSON.stringify(name)})`,
+          `document.querySelector('#palette-list li[aria-selected=true]')?.textContent.includes(${JSON.stringify(name)})`,
           3000,
         );
         await page.press("Enter");
@@ -430,7 +430,7 @@ describe("U2: keyboard only: connect, find a table, open it, follow a foreign ke
     await page.waitFor(`document.activeElement?.id === 'tree'`);
     await focusIsVisible("in the explorer");
 
-    await command(page, "Connect staging-copy");
+    await command(page, "Connect…", "staging-copy, 127");
     await page.waitFor(`document.activeElement?.id === 'conn-password'`, 5000, "password field focused");
     await focusIsVisible("on the password field");
     await page.type("secret");
@@ -453,7 +453,7 @@ describe("U2: keyboard only: connect, find a table, open it, follow a foreign ke
 
     // Find and open: search, open the hit.
     await openSearch(page, "Contacts");
-    const hit = await page.text(".palette .hits li.sel");
+    const hit = await page.text("#palette-list li[aria-selected=true]");
     assert.ok(hit.includes("staging-copy") && hit.includes("Crm"), hit);
     await focusIsVisible("in the search palette");
     await page.press("Enter");
@@ -506,7 +506,7 @@ describe("X2 in the window: hostile names and definitions are text, with control
     // Set up: open the hostile table, and expand the hostile database in the tree.
     await openSearch(page, "gpj");
     const hitIndex = await page.eval(
-      `[...document.querySelectorAll('.palette .hits li')].findIndex(x => x.textContent.includes('javascript'))`,
+      `[...document.querySelectorAll('#palette-list li')].findIndex(x => x.textContent.includes('javascript'))`,
     );
     for (let i = 0; i < hitIndex; i++) await page.press("ArrowDown");
     await page.press("Enter");
@@ -560,7 +560,7 @@ describe("X2 in the window: hostile names and definitions are text, with control
     assert.ok(view);
     await openSearch(page, "<script>");
     const hitIndex = await page.eval(
-      `[...document.querySelectorAll('.palette .hits li')].findIndex(x => x.textContent.includes('**bold**'))`,
+      `[...document.querySelectorAll('#palette-list li')].findIndex(x => x.textContent.includes('**bold**'))`,
     );
     assert.ok(hitIndex >= 0, "view not found by search");
     for (let i = 0; i < hitIndex; i++) await page.press("ArrowDown");
@@ -611,7 +611,7 @@ describe("Layout: places are named in full and nothing that tells two things apa
     await page.waitFor(isOpen("Orders"));
     await openSearch(page, "Orders");
     const n = await page.eval(
-      `[...document.querySelectorAll('.palette .hits li')].findIndex(x => x.textContent.includes('Reporting') && x.textContent.includes('dbo.Orders'))`,
+      `[...document.querySelectorAll('#palette-list li')].findIndex(x => x.textContent.includes('Reporting') && x.textContent.includes('dbo.Orders'))`,
     );
     for (let i = 0; i < n; i++) await page.press("ArrowDown");
     await page.press("Enter");

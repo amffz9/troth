@@ -17,6 +17,7 @@ export interface VListProps {
   active?: string;
   tabIndex?: number;
   onKeyDown?: (e: KeyboardEvent) => void;
+  onContextMenu?: (e: MouseEvent) => void;
   onFocus?: () => void;
 }
 
@@ -72,6 +73,7 @@ export function VList(props: VListProps) {
       tabIndex={props.tabIndex}
       onScroll={(e) => setTop((e.currentTarget as HTMLDivElement).scrollTop)}
       onKeyDown={props.onKeyDown}
+      onContextMenu={props.onContextMenu}
       onFocus={props.onFocus}
     >
       {stuck.length > 0 && (

@@ -71,18 +71,21 @@ export async function closePalette(page) {
   await page.waitFor(`!document.querySelector('.palette')`);
 }
 
-/** Runs a command by typing its name into the command palette. */
-export async function command(page, text) {
+/**
+ * Runs an action by typing its name into the list of actions. where is the
+ * beginning of what it is about, for an action that many things have.
+ */
+export async function command(page, label, where = "") {
   await page.press("p", ["Ctrl", "Shift"]);
-  await page.waitFor(`document.activeElement?.id === 'palette-input'`, 3000, "command input focused");
-  await page.type(text);
-  // Other commands can match the same words; move down to the one asked for.
-  const place = await page.waitFor(
-    `1 + [...document.querySelectorAll('#palette-list [role=option]')].findIndex(li => li.textContent.toLowerCase().includes(${JSON.stringify(text.toLowerCase())}))`,
+  await page.waitFor(`document.activeElement?.id === 'palette-input'`, 3000, "action input focused");
+  await page.type(`${label} ${where}`.trim());
+  // Others can have the same words; move down to the one asked for.
+  const position = await page.waitFor(
+    `1 + [...document.querySelectorAll('#palette-list [role=option]')].findIndex((li) => li.title.startsWith(${JSON.stringify(`${label}, ${where}`)}))`,
     3000,
-    "command " + text,
+    `action ${label}, ${where}`,
   );
-  for (let i = 1; i < place; i++) await page.press("ArrowDown");
+  for (let i = 1; i < position; i++) await page.press("ArrowDown");
   await page.press("Enter");
 }
 

@@ -8,7 +8,10 @@ import { Band } from "./bands";
 import { FindBar } from "./findbar";
 import { Icon } from "./icons";
 import { readSource } from "./objectActions";
+import { openMenuFor } from "./menu";
+import { nameOfKey } from "./keys";
 import { EmptyPage } from "./page";
+import { selectAllOf, sourceMenu } from "./sourcemenu";
 import { sqlLines } from "./sqltext";
 import { type ItemState, unitState } from "./states";
 import { isUnconfirmed, objectTitle, type ObjectTab, state, tabPlace, viewOf } from "./store";
@@ -113,6 +116,12 @@ function Definition(props: { tab: ObjectTab; source: SourceView; isOld: boolean 
           class={"code" + (state.settings.wrapSource ? " wrap" : "")}
           tabIndex={0}
           aria-label="Source text"
+          onContextMenu={(event) => openMenuFor(event, sourceMenu(tab, event.currentTarget))}
+          onKeyDown={(event) => {
+            if (nameOfKey(event) !== "Ctrl+A") return;
+            selectAllOf(event.currentTarget);
+            event.preventDefault();
+          }}
         >
           <Sql text={definition.text ?? ""} />
         </pre>

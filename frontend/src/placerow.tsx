@@ -2,10 +2,11 @@
 // the connection, the database and the environment, so a page never has to, and
 // it is red for as long as that is a live database.
 import { useRef } from "preact/hooks";
-import { toggleDetails } from "./commands";
+import { toggleDetails } from "./windowactions";
+import { placeMenu } from "./tabmenu";
 import { databaseOf } from "./tabtext";
 import { useOverflow } from "./fits";
-import { openMenuUnder } from "./menu";
+import { openMenuFor, openMenuUnder } from "./menu";
 import { readObject } from "./objectActions";
 import { goToTabsOf, openPlaces, placeOfTab, tabsIn } from "./opentabs";
 import { placeName } from "./places";
@@ -60,9 +61,9 @@ export function PlaceRow(props: { appState: State }) {
           icon="down"
           label="All places"
           onClick={(event) =>
-            openMenuUnder(
-              event.currentTarget,
-              [
+            openMenuUnder(event.currentTarget, {
+              head: { title: "Places" },
+              groups: [
                 places.map((id) => ({
                   label: nameOfPlace(tabPlace(tabsIn(id)[0])),
                   note: counted(tabsIn(id).length, "tab"),
@@ -71,8 +72,7 @@ export function PlaceRow(props: { appState: State }) {
                   run: () => goToTabsOf(id),
                 })),
               ],
-              { title: "Places" },
-            )
+            })
           }
         />
       )}
@@ -122,10 +122,16 @@ function PlaceTab(props: { id: string; isHere: boolean }) {
       role="tab"
       class={"place" + (isHere ? " here" : "")}
       aria-selected={isHere}
+      aria-haspopup={isHere ? "menu" : undefined}
       aria-controls="panel"
       tabIndex={isHere ? 0 : -1}
       title={said}
-      onClick={() => goToTabsOf(id)}
+      onClick={(event) => {
+        // The place that is open already has nowhere to go to, so it opens its menu.
+        if (isHere) openMenuUnder(event.currentTarget, placeMenu(id));
+        else goToTabsOf(id);
+      }}
+      onContextMenu={(event) => openMenuFor(event, placeMenu(id))}
     >
       {connection && <Glyph profile={connection.profile} />}
       <span class="place-name">
@@ -140,6 +146,7 @@ function PlaceTab(props: { id: string; isHere: boolean }) {
       {environment !== undefined && <Env env={environment} inFull />}
       {onLiveServer && <span class="env env-live">on a live server</span>}
       {isUnverified && <span class="word">certificate not verified</span>}
+      {isHere && <Icon name="down" />}
     </button>
   );
 }

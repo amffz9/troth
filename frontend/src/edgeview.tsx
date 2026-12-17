@@ -1,6 +1,6 @@
 // Parts of a foreign key, as the structure and the neighbours show them.
+import { endText } from "./edgetext";
 import { openObject } from "./objectActions";
-import { endWords } from "./states";
 import { joinNames, qualifiedName, vis } from "./text";
 import type { Edge, EdgeEnd } from "./types";
 import { T } from "./ui";
@@ -30,13 +30,6 @@ export function EndView(props: { end: EdgeEnd; profile: string }) {
       </span>
     </>
   );
-}
-
-/** An end as text: its table, or why it leads to none that the window can open. */
-export function endText(end: EdgeEnd): string {
-  if (end.state === "resolved") return vis(qualifiedName(end.schema, end.name));
-  const name = end.state === "outside-scope" && end.name ? ` ${qualifiedName(end.schema, end.name)}` : "";
-  return vis(endWords[end.state] + name);
 }
 
 /** The name of a foreign key, what is unusual about it, and what the core says about one of its ends. */

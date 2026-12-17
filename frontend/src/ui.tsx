@@ -3,6 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { Icon, type IconName } from "./icons";
 import { colourNames } from "./connectionSwatch";
+import { state } from "./store";
 import { joinNames, qualifiedName, segments, vis } from "./text";
 import type { Definition, Environment, Mark, Profile, Unit } from "./types";
 import {
@@ -89,7 +90,13 @@ export function UnitWord(props: {
 }
 
 /** The environment. Live, and not set, which is treated as live, stand out everywhere. */
-export function Env(props: { env: Environment; inFull?: boolean }) {
+export function Env(props: {
+  env: Environment;
+  inFull?: boolean;
+  /** Leaves "dev" out, unless the user wants it too. */
+  onlyIfNotable?: boolean;
+}) {
+  if (props.onlyIfNotable && props.env === "dev" && !state.settings.showDev) return null;
   return (
     <span class={`env env-${props.env || "unset"}`} title={`Environment: ${environmentWord(props.env)}`}>
       {props.env || (props.inFull ? "not set: treated as live" : "not set")}

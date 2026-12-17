@@ -67,7 +67,7 @@ const shownColumns = () =>
   return [...section.querySelectorAll('tbody tr')].map(tr => [...tr.cells].slice(1, 3).map(td => td.textContent.trim()).join(' ')).join(', '); })()`);
 
 async function firstConnection() {
-  await command(page, "New connection");
+  await command(page, "New connection…");
   await page.waitFor(`document.querySelector('.connform')`);
   await fill("Label", "throwaway");
   await fill("Port", port);
@@ -93,7 +93,7 @@ async function firstConnection() {
 async function afterRestart() {
   await askGo("restart the server");
   // The window cannot know yet. The first thing that asks the server finds out.
-  await command(page, "Read the server list again: throwaway");
+  await command(page, "Read the server list again", "throwaway,");
   await page.waitFor(
     `!/●\\s*CONNECTED/.test(document.getElementById('tree').textContent)`,
     30000,
@@ -116,7 +116,7 @@ async function afterRestart() {
     "Shop open again",
   );
   await openRow(page, "Orders");
-  await command(page, "Refresh dbo.Orders");
+  await command(page, "Read again", "dbo.Orders,");
   await page.waitFor(
     `!/STALE/.test(document.querySelector('.objpanel .ohead').textContent)`,
     30000,
@@ -127,7 +127,7 @@ async function afterRestart() {
 
 async function afterReplacement() {
   await askGo("replace the server");
-  await command(page, "Read the server list again: throwaway");
+  await command(page, "Read the server list again", "throwaway,");
   await page.waitFor(
     `!/●\\s*CONNECTED/.test(document.getElementById('tree').textContent)`,
     30000,
@@ -146,7 +146,7 @@ async function afterReplacement() {
   const everything = await page.text("body");
   assert.ok(!everything.includes(expected.onlyOnReplacement), "a table of the new server is on screen");
   await accept("Shop");
-  await command(page, "Load names: Shop on throwaway");
+  await command(page, "Read the names", "Shop, throwaway");
   await page.waitFor(
     `document.getElementById('tree').textContent.includes(${JSON.stringify(expected.onlyOnReplacement)})`,
     30000,
@@ -159,11 +159,11 @@ async function afterReplacement() {
 async function reviewCertificate() {
   const waiting = `/CERTIFICATE CHANGED/.test(document.getElementById('tree').textContent)`;
   for (let attempt = 0; attempt < 100 && !(await page.eval(waiting)); attempt++) {
-    await command(page, "Retry connecting throwaway");
+    await command(page, "Try again", "throwaway,");
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   await page.waitFor(waiting, 1000, "CERTIFICATE CHANGED in the explorer");
-  await command(page, "Review the changed certificate of throwaway");
+  await command(page, "Review…", "throwaway,");
   await page.waitFor(`document.querySelector('.certificate-panel')`);
 }
 

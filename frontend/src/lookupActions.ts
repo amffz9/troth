@@ -1,8 +1,20 @@
 // Verify, details and search: views opened on request.
 import { invoke, invokeHeld } from "./bridge";
 import type { DbObject, SearchView, VerifyView } from "./types";
-import { connNode, dbKey, dbNode, keyId } from "./ids";
-import { changed, currentTarget, heldNames, state, type VerifyTab, viewOf } from "./store";
+import { dbKey, keyId } from "./ids";
+import {
+  activeTab,
+  changed,
+  currentTarget,
+  heldNames,
+  type Place,
+  samePlace,
+  state,
+  tabPlace,
+  type VerifyTab,
+  viewOf,
+} from "./store";
+import { selectPlace } from "./treestate";
 import { refetchNames, showDetailsOf } from "./heldViews";
 import { say } from "./messages";
 import { activate, openTab } from "./opentabs";
@@ -37,26 +49,20 @@ export async function openVerify(profileId: string, db: string) {
   changed();
 }
 
-/** Opens the details panel for the open tab. */
-export function openDetailsOfTab() {
-  state.area = "content";
-  openDetails();
-}
-
 /** Opens the details panel for whatever the user is looking at. */
 export function openDetails() {
   state.detailsOpen = true;
   showDetailsOf(currentTarget());
 }
 
-/**
- * Opens the details of a connection or database that is not the current one.
- * The panel always follows the current target, so this selects it first.
- */
-export function openDetailsOf(profileId: string, db?: string) {
-  state.expanded.add(connNode(profileId));
-  state.selected = db === undefined ? connNode(profileId) : dbNode(profileId, db);
-  state.area = "tree";
+/** Opens the details of a thing. The panel follows what is current, so this makes it that first. */
+export function openDetailsOf(place: Place) {
+  const tab = activeTab();
+  if (tab && samePlace(tabPlace(tab), place)) state.area = "content";
+  else {
+    selectPlace(place);
+    state.area = "tree";
+  }
   openDetails();
 }
 

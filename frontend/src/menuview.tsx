@@ -6,6 +6,7 @@ import { Icon } from "./icons";
 import { closeMenu, type MenuHead, type MenuItem, type OpenMenu, runItem } from "./menu";
 import type { State } from "./store";
 import { Env, T } from "./ui";
+import { shownKeys } from "./words";
 
 export function MenuLayer(props: { appState: State }) {
   const { menu } = props.appState;
@@ -181,7 +182,7 @@ function Entry(props: { item: MenuItem; isOpened: boolean; onOpen: () => void; o
             <T text={item.note} />
           </span>
         )}
-        {item.keys && <kbd>{item.keys}</kbd>}
+        {item.keys && <kbd>{shownKeys(item.keys)}</kbd>}
         {item.items && <Icon name="right" />}
       </button>
       {isOpened && (
