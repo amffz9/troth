@@ -65,7 +65,8 @@ const shownColumns = () =>
 
 async function firstConnection() {
   await command(page, "New connection…");
-  await page.waitFor(`document.querySelector('.connform')`);
+  // The form gives the focus to its first field; typing before that would be lost.
+  await page.waitFor(`document.querySelector('.connform')?.contains(document.activeElement)`);
   await fill("conn-label", "throwaway");
   await fill("conn-port", port);
   await fill("conn-login", "sa");
@@ -155,11 +156,15 @@ async function queryAfterRestart() {
   assert.deepEqual(await cells(page, 1), ["2"]);
 }
 
+/** The window cannot know of a loss by itself. The first thing that asks the server finds out. */
+async function noticeLoss() {
+  if (await page.eval(hasDot)) await command(page, "Read the server list again", "throwaway,");
+  await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
+}
+
 async function afterRestart() {
   await askGo("restart the server");
-  // The window cannot know yet. The first thing that asks the server finds out.
-  await command(page, "Read the server list again", "throwaway,");
-  await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
+  await noticeLoss();
   await command(page, "Go to throwaway › Shop › dbo.Orders");
   await page.waitFor(
     `/stale/.test(document.querySelector('.tab.on').textContent)`,
@@ -185,8 +190,7 @@ async function afterRestart() {
 
 async function afterReplacement() {
   await askGo("replace the server");
-  await command(page, "Read the server list again", "throwaway,");
-  await page.waitFor(`!${hasDot}`, 30000, "the lost connection shown");
+  await noticeLoss();
   await reviewCertificate();
   await pressButton(page, "#accept-certificate");
   await connected();
