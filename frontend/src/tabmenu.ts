@@ -4,8 +4,9 @@ import { connectionMenu } from "./connectionmenu";
 import { databaseMenu } from "./databasemenu";
 import type { Menu, MenuItem } from "./menu";
 import { objectMenu } from "./objectmenu";
-import { closeTabs, keepTab, placeOfTab, tabsIn } from "./opentabs";
+import { closeTabs, isPreview, keepTab, placeOfTab, tabsIn } from "./opentabs";
 import { placeName } from "./places";
+import { queryMenu } from "./querymenu";
 import { reopenClosed } from "./reopen";
 import { conn, dbView, objectTitle, type Place, state, type Tab, tabPlace } from "./store";
 import { tabInFull, tabName } from "./tabtext";
@@ -27,7 +28,6 @@ export function tabMenu(tab: Tab): Menu {
   const others = beside.filter((open) => open !== tab);
   const toTheRight = beside.slice(beside.indexOf(tab) + 1);
   const place = tabPlace(tab);
-  const isPreview = tab.kind === "object" && tab.isPreview;
   return {
     head: {
       title: tab.kind === "object" ? objectTitle(tab) : tabName(tab),
@@ -48,8 +48,9 @@ export function tabMenu(tab: Tab): Menu {
         },
         reopenItem(),
       ],
-      isPreview ? [{ label: "Keep this tab", run: () => keepTab(tab) }] : [],
+      isPreview(tab) ? [{ label: "Keep this tab", run: () => keepTab(tab) }] : [],
       ...(tab.kind === "object" ? pageMenu(tab).groups.slice(1) : []),
+      ...(tab.kind === "query" ? pageMenu(tab).groups : []),
     ],
   };
 }
@@ -58,6 +59,7 @@ export function tabMenu(tab: Tab): Menu {
 export function pageMenu(tab: Tab): Menu {
   if (tab.kind === "object")
     return objectMenu(tab.profile, { key: tab.key, schema: tab.schema, name: tab.name });
+  if (tab.kind === "query") return queryMenu(tab);
   const place = tabPlace(tab);
   return (place && menuOfPlace(place)) || trothMenu();
 }

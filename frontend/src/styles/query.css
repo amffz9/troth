@@ -1,0 +1,79 @@
+/* The page of a query: the text, and the bar that runs it (querypage.tsx,
+   querybar.tsx). The inside of the text field is styled in editortheme.ts. */
+
+.panel:has(> .query-page) {
+  overflow: hidden;
+}
+.query-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.sql-editor {
+  flex: none;
+  min-height: 0;
+}
+.query-split {
+  flex: none;
+  height: 6px;
+  background: var(--nav);
+  cursor: row-resize;
+}
+.query-split:hover,
+.query-split:focus-visible {
+  outline: none;
+  background: var(--accent);
+}
+
+.query-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 4px 12px 8px;
+  background: var(--nav);
+}
+.btn.on-live-button:not(:disabled) {
+  border-color: var(--live);
+  background: var(--live);
+  color: var(--on-live);
+  font: var(--t-strong);
+}
+.query-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.query-right.t-warn {
+  font-weight: 600;
+}
+.query-transaction {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 4px 2px 8px;
+  background: var(--warn-field);
+  color: var(--warn);
+  font-variant-numeric: tabular-nums;
+}
+.query-transaction .since {
+  color: inherit;
+  font-weight: 600;
+}
+
+.allow-question {
+  flex: none;
+  max-width: 84ch;
+  padding: 16px;
+}
+.allow-question h3 {
+  font: var(--t-fact);
+}
+.allow-question p {
+  margin-top: 8px;
+}
+.allow-question .actions {
+  margin-top: 16px;
+}

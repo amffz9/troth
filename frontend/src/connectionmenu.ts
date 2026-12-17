@@ -4,6 +4,7 @@ import { acceptAll } from "./databaseActions";
 import type { Menu, MenuItem } from "./menu";
 import { copyItem, copyMenu, detailsItem, environmentItem, noContact } from "./menuitems";
 import { connectionStep } from "./nextstep";
+import { newQueryOn } from "./queryActions";
 import type { ConnectionView } from "./types";
 
 export function connectionMenu(connection: ConnectionView): Menu {
@@ -27,6 +28,14 @@ export function connectionMenu(connection: ConnectionView): Menu {
           ]
         : [],
       reaching(connection),
+      [
+        {
+          label: "New query…",
+          keys: "Ctrl+Q",
+          off: isConnected ? noContact() : "It is not connected",
+          run: () => newQueryOn(profile.id),
+        },
+      ],
       [
         { label: "Connection settings…", keys: "Alt+Enter", run: () => editConnection(profile.id) },
         { label: "Duplicate…", run: () => duplicateConnection(profile) },

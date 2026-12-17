@@ -10,7 +10,7 @@ import type { DbObject } from "./types";
 import { changed, conn, type Place, samePlace, state, tabPlace } from "./store";
 
 export function goToPlace(place: Place) {
-  const tab = state.tabs.find((open) => samePlace(tabPlace(open), place));
+  const tab = state.tabs.find((open) => open.kind !== "query" && samePlace(tabPlace(open), place));
   if (tab) activate(tab.id);
   else showInExplorer(place);
 }

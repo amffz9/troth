@@ -3,6 +3,7 @@
 // What the core holds (connections, names, object views and so on) is written
 // here by heldViews.ts only.
 import { useLayoutEffect, useState } from "preact/hooks";
+import type { EditorState, StateEffect } from "@codemirror/state";
 import type { ConnectionDraft } from "./connectionDraft";
 import type {
   CertificateChange,
@@ -13,6 +14,7 @@ import type {
   NamesView,
   ObjectKey,
   ObjectView,
+  QueryView,
   VerifyView,
 } from "./types";
 import type { OpenMenu } from "./menu";
@@ -96,7 +98,39 @@ export interface VerifyTab {
   error?: string;
   busy: boolean;
 }
-export type Tab = ObjectTab | OverviewTab | AttentionTab | CertificateTab | ConnectionTab | VerifyTab;
+/** A query. Its text is kept here; its session, its results and its transaction are in the program. */
+export interface QueryTab {
+  id: string;
+  kind: "query";
+  title: string;
+  /** Shows the first rows of a table. The next one takes its place, until somebody writes in it. */
+  isPreview: boolean;
+  /** That table, which the explorer then marks. */
+  rowsOf?: ObjectKey;
+  /** Where it runs. A USE in its text can change that. */
+  profile: string;
+  db: string;
+  /** The same in words, for when the connection is removed. */
+  placeWords: string;
+  /** The text, the cursor, and what can be undone. */
+  editor: EditorState;
+  scroll?: StateEffect<unknown>;
+  /** How much of the page the text takes, in percent. */
+  split: number;
+  /** What the program calls it, once it knows of it. */
+  query?: string;
+  held?: QueryView;
+  /** Why the program does not know of it. */
+  error?: string;
+  /** What was run last, to run it again or to show its errors in the text. */
+  ran?: { text: string; from: number; to: number };
+  /** What stands below: one of the results, or the messages. */
+  shown: number | "messages";
+  /** The marked value of the result that is shown. */
+  cell: { row: number; column: number };
+}
+export type Tab =
+  ObjectTab | OverviewTab | AttentionTab | CertificateTab | ConnectionTab | VerifyTab | QueryTab;
 
 /** A connection, one of its databases, or an object in that. */
 export interface Place {
@@ -120,6 +154,10 @@ export interface State {
   trail: { steps: Tab[]; at: number };
   /** Closed tabs and where they were, the last one closed at the end. */
   closed: Array<{ tab: Tab; index: number }>;
+  /** Queries with a text that were closed, also before the last start. The last one is at the end. */
+  closedQueries: Array<{ tab: QueryTab; closed: string }>;
+  /** Whether the program keeps the texts of queries on disk. */
+  keepsQueries: boolean;
   selected: string | null;
   area: "tree" | "content";
   detailsOpen: boolean;
@@ -157,6 +195,8 @@ export const state: State = {
   recent: [],
   trail: { steps: [], at: -1 },
   closed: [],
+  closedQueries: [],
+  keepsQueries: true,
   selected: null,
   area: "tree",
   detailsOpen: false,
@@ -272,6 +312,8 @@ export function tabPlace(tab: Tab): Place | undefined {
     case "overview":
     case "verify":
       return { profile: tab.profile, db: tab.db };
+    case "query":
+      return { profile: tab.profile, db: tab.db, key: tab.rowsOf };
     case "certificate":
       return { profile: tab.profile };
     case "attention":

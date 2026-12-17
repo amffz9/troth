@@ -16,6 +16,8 @@ export interface Settings {
   showDev: boolean;
   /** Whether long lines of SQL are wrapped. */
   wrapSource: boolean;
+  /** Whether a query names every table in full: Database.schema.Table. */
+  fullNames: boolean;
 }
 
 /** The choices of a setting that has more than two, in the order they are offered. */
@@ -35,6 +37,7 @@ export const defaultSettings: Settings = {
   groupByKind: true,
   showDev: false,
   wrapSource: false,
+  fullNames: false,
 };
 
 const STORED_AS = "settings";
@@ -49,6 +52,7 @@ export function restoreSettings() {
     if (typeof stored.groupByKind === "boolean") settings.groupByKind = stored.groupByKind;
     if (typeof stored.showDev === "boolean") settings.showDev = stored.showDev;
     if (typeof stored.wrapSource === "boolean") settings.wrapSource = stored.wrapSource;
+    if (typeof stored.fullNames === "boolean") settings.fullNames = stored.fullNames;
   }
   state.settings = settings;
   showTheme();

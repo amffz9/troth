@@ -1,0 +1,246 @@
+// One result as a table. Only the rows in sight are drawn. One value is always
+// marked; the arrow keys move the mark, and the foot shows that value in full.
+// No value, an empty text and the word NULL are three different things and look
+// like it.
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { openMenuFor } from "./menu";
+import { nextLimit, runForMoreRows } from "./queryActions";
+import { copyCell, resultMenu } from "./querymenu";
+import { fullLength, rowAt, rowsError } from "./resultrows";
+import { changed, type QueryTab } from "./store";
+import { vis } from "./text";
+import type { QueryColumn, QueryRun, QueryValue } from "./types";
+import { Btn, T } from "./ui";
+
+const ROW_HEIGHT = 22;
+const HEAD_HEIGHT = 27;
+const OVERSCAN = 10;
+
+/** In characters. */
+const NARROWEST = 5;
+const WIDEST = 44;
+/** The widths follow from the first rows, so that they stay the same while the table scrolls. */
+const ROWS_MEASURED = 100;
+
+export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number }) {
+  const { tab, run, index } = props;
+  const box = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  const [height, setHeight] = useState(600);
+  const result = run.results![index];
+  const columns = result.columns ?? [];
+  const { cell } = tab;
+
+  useLayoutEffect(() => {
+    const element = box.current!;
+    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    box.current?.querySelector(".marked")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [cell.row, cell.column]);
+
+  const inSight = Math.max(1, Math.floor((height - HEAD_HEIGHT) / ROW_HEIGHT));
+  const first = Math.max(0, Math.floor(top / ROW_HEIGHT) - OVERSCAN);
+  const last = Math.min(result.rows, Math.ceil((top + height) / ROW_HEIGHT) + OVERSCAN);
+  const rows = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
+  const widths = useWidths(tab, run, index, columns);
+
+  const mark = (row: number, column: number) => {
+    tab.cell = {
+      row: Math.max(0, Math.min(result.rows - 1, row)),
+      column: Math.max(0, Math.min(columns.length - 1, column)),
+    };
+    // A row far away is not drawn yet, so the table is scrolled to where it will be.
+    const element = box.current!;
+    const place = tab.cell.row * ROW_HEIGHT;
+    if (place < element.scrollTop) element.scrollTop = place;
+    else if (place > element.scrollTop + (inSight - 1) * ROW_HEIGHT)
+      element.scrollTop = place - (inSight - 1) * ROW_HEIGHT;
+    changed();
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const isFar = event.ctrlKey || event.metaKey;
+    const { row, column } = cell;
+    const steps: Record<string, () => void> = {
+      ArrowUp: () => mark(row - 1, column),
+      ArrowDown: () => mark(row + 1, column),
+      ArrowLeft: () => mark(row, column - 1),
+      ArrowRight: () => mark(row, column + 1),
+      PageUp: () => mark(row - inSight, column),
+      PageDown: () => mark(row + inSight, column),
+      Home: () => mark(isFar ? 0 : row, 0),
+      End: () => mark(isFar ? result.rows - 1 : row, columns.length - 1),
+    };
+    if (isFar && event.key.toLowerCase() === "c") copyCell(tab, run, index);
+    else if (event.key in steps && !event.altKey) steps[event.key]();
+    else return;
+    event.preventDefault();
+  };
+
+  const error = rowsError(tab);
+  return (
+    <>
+      <div
+        ref={box}
+        id="result-grid"
+        class="result-grid"
+        role="grid"
+        tabIndex={0}
+        aria-label={`Result ${index + 1}`}
+        aria-rowcount={result.rows + 1}
+        aria-colcount={columns.length}
+        aria-activedescendant={result.rows ? "marked-cell" : undefined}
+        onScroll={(event) => setTop(event.currentTarget.scrollTop)}
+        onKeyDown={onKeyDown}
+        onContextMenu={(event) => openMenuFor(event, resultMenu(tab, run, index))}
+      >
+        <table style={{ width: `${NUMBER_WIDTH + widths.reduce((sum, width) => sum + width, 0)}px` }}>
+          <colgroup>
+            <col style={{ width: `${NUMBER_WIDTH}px` }} />
+            {widths.map((width, i) => (
+              <col key={i} style={{ width: `${width}px` }} />
+            ))}
+          </colgroup>
+          <thead>
+            <tr>
+              <th />
+              {columns.map((column, i) => (
+                <th
+                  key={i}
+                  scope="col"
+                  class={isNumeric(column.type) ? "right" : ""}
+                  title={vis(`${column.name || "(no name)"} ${column.type}`)}
+                >
+                  {column.name ? <T text={column.name} /> : <i>no name</i>} <small>{vis(column.type)}</small>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr aria-hidden="true" style={{ height: `${first * ROW_HEIGHT}px` }} />
+            {rows.map((row) => {
+              const values = rowAt(tab, run, index, row);
+              return (
+                <tr key={row} aria-rowindex={row + 2}>
+                  <th scope="row">{row + 1}</th>
+                  {columns.map((column, i) => {
+                    const isMarked = row === cell.row && i === cell.column;
+                    return (
+                      <td
+                        key={i}
+                        id={isMarked ? "marked-cell" : undefined}
+                        class={(isNumeric(column.type) ? "right" : "") + (isMarked ? " marked" : "")}
+                        onPointerDown={() => mark(row, i)}
+                      >
+                        {values ? <Value value={values[i]} /> : ""}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+            <tr aria-hidden="true" style={{ height: `${(result.rows - last) * ROW_HEIGHT}px` }} />
+          </tbody>
+        </table>
+        {!result.rows && run.state !== "running" && <p class="query-hint">The query gave no rows.</p>}
+      </div>
+      {error !== undefined && (
+        <p class="query-hint t-bad" role="alert">
+          <T text={error} />
+        </p>
+      )}
+      <Foot tab={tab} run={run} index={index} />
+    </>
+  );
+}
+
+function Value(props: { value: QueryValue }) {
+  if (props.value === null)
+    return (
+      <i class="no-value" title="No value">
+        NULL
+      </i>
+    );
+  if (props.value === "")
+    return (
+      <i class="no-value is-empty" title="A text of length 0">
+        empty text
+      </i>
+    );
+  return <T text={props.value} />;
+}
+
+const isNumeric = (type: string) =>
+  /^((big|small|tiny)?int|decimal|numeric|(small)?money|float|real)\b/i.test(type);
+
+// ---- widths ---------------------------------------------------------------------------
+
+const NUMBER_WIDTH = 52;
+const CHARACTER = 7.4;
+const PADDING = 25;
+
+function useWidths(tab: QueryTab, run: QueryRun, index: number, columns: QueryColumn[]): number[] {
+  const measured = useRef<{ rows: number; widths: number[] }>({ rows: -1, widths: [] });
+  const rows = Math.min(ROWS_MEASURED, run.results![index].rows);
+  const held = Array.from({ length: rows }, (_, row) => rowAt(tab, run, index, row)).filter((row) => !!row);
+  if (held.length > measured.current.rows) {
+    const widths = columns.map(({ name, type }, i) => {
+      const longest = Math.max(name.length + type.length + 1, ...held.map((row) => row[i]?.length || 6));
+      return Math.round(Math.min(WIDEST, Math.max(NARROWEST, longest)) * CHARACTER + PADDING);
+    });
+    measured.current = { rows: held.length, widths };
+  }
+  return measured.current.widths;
+}
+
+// ---- the foot ---------------------------------------------------------------------------
+
+/** That more rows exist, and the marked value as far as the table cannot show it. */
+function Foot(props: { tab: QueryTab; run: QueryRun; index: number }) {
+  const { tab, run, index } = props;
+  const result = run.results![index];
+  const about = aboutMarked(tab, run, index);
+  const hasMore = result.more && run.state !== "running";
+  if (!hasMore && !about) return null;
+  return (
+    <div class="result-foot">
+      {hasMore && (
+        <>
+          <span>
+            <b>More rows exist.</b> These are the first {result.rows.toLocaleString("en")}.
+          </span>
+          <Btn onClick={() => runForMoreRows(tab)}>
+            {`Run again for ${nextLimit(tab).toLocaleString("en")}`}
+          </Btn>
+        </>
+      )}
+      <span class="grow" />
+      {about && (
+        <span class="marked-value">
+          <T text={about} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+const FITS = 24;
+
+function aboutMarked(tab: QueryTab, run: QueryRun, index: number): string | undefined {
+  const { row, column } = tab.cell;
+  const result = run.results![index];
+  const name = result.columns?.[column]?.name || "no name";
+  const values = row < result.rows ? rowAt(tab, run, index, row) : undefined;
+  const value = values?.[column];
+  if (value === undefined) return undefined;
+  if (value === null) return `${name}: no value (NULL)`;
+  if (value === "") return `${name}: a text of length 0`;
+  if (value.toUpperCase() === "NULL") return `${name}: the text “${value}”, 4 characters`;
+  const length = fullLength(tab, index, row, column);
+  if (length !== undefined)
+    return `${name}: ${value}… (the first ${value.length.toLocaleString("en")} of ${length.toLocaleString("en")} characters)`;
+  return value.length > FITS ? `${name}: ${value}` : undefined;
+}

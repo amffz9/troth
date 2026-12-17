@@ -3,7 +3,10 @@
 // side, so that two tables of the same name in two databases never are.
 import { invoke } from "./bridge";
 import { focusSoon } from "./focus";
-import { activeTab, changed, placeId, state, type Tab, tabPlace } from "./store";
+import { ask } from "./questions";
+import { rememberClosed } from "./savedQueries";
+import { EDITOR_ID } from "./sqleditor";
+import { activeTab, changed, isOpen, placeId, type QueryTab, state, type Tab, tabPlace } from "./store";
 import { leavingPage } from "./trail";
 
 /** The place a tab stands in, as text: its database, its connection, or Troth itself. */
@@ -22,12 +25,13 @@ const usedLast = (tabs: Tab[]) => state.recent.find((tab) => tabs.includes(tab))
 
 // ---- opening -------------------------------------------------------------------
 
+export const isPreview = (tab: Tab) => "isPreview" in tab && tab.isPreview;
+
 /** Adds a tab and shows it. A preview takes the place of the one before it. */
 export function openTab(tab: Tab, at = state.tabs.length) {
-  const previewBefore =
-    tab.kind === "object" && tab.isPreview
-      ? tabsIn(placeOfTab(tab)).find((open) => open.kind === "object" && open.isPreview)
-      : undefined;
+  const previewBefore = isPreview(tab)
+    ? tabsIn(placeOfTab(tab)).find((open) => open.kind === tab.kind && isPreview(open))
+    : undefined;
   if (previewBefore) {
     leavingPage();
     letGo(previewBefore);
@@ -52,7 +56,7 @@ export function goToTabsOf(place: string) {
 
 /** Makes a preview stay. */
 export function keepTab(tab: Tab) {
-  if (tab.kind !== "object" || !tab.isPreview) return;
+  if (!("isPreview" in tab) || !tab.isPreview) return;
   tab.isPreview = false;
   changed();
 }
@@ -62,7 +66,7 @@ export function focusPageSoon() {
     if (state.palette) return null; // opened meanwhile, and it keeps the focus
     const tab = activeTab();
     if (tab?.kind === "connection" && tab.focus) return null; // the form focuses its own field
-    return document.getElementById("panel");
+    return document.getElementById(tab?.kind === "query" ? EDITOR_ID : "panel");
   });
 }
 
@@ -72,10 +76,36 @@ export function closeTab(tab: Tab | undefined) {
   if (tab) closeTabs([tab]);
 }
 
-/** Closes tabs at the user's request. They can be opened again (reopenClosed in reopen.ts). */
+/**
+ * Closes tabs at the user's request. They can be opened again (reopenClosed in
+ * reopen.ts). An open transaction would be rolled back, so that is asked first.
+ */
 export function closeTabs(tabs: Tab[]) {
+  const unfinished = tabs.filter((tab): tab is QueryTab => tab.kind === "query" && isUnfinished(tab));
+  if (unfinished.length) askToDiscard(unfinished, () => closeAtOnce(tabs.filter(isOpen)));
+  else closeAtOnce(tabs);
+}
+
+const isUnfinished = ({ held }: QueryTab) => !!held?.transaction.open || held?.run?.state === "running";
+
+function askToDiscard(queries: QueryTab[], run: () => void) {
+  const titles = queries.map((query) => query.title).join(", ");
+  const hasChanges = queries.some(({ held }) => held?.transaction.open);
+  ask({
+    title: hasChanges ? `${titles}: a transaction is open` : `${titles}: a statement is running`,
+    text: hasChanges
+      ? "Closing rolls it back. What was changed in it is not kept."
+      : "Closing stops it. What it has changed until then may be kept or not.",
+    safe: "Keep it open",
+    answer: { label: hasChanges ? "Roll back and close" : "Stop and close", run },
+    stillOpen: () => queries.some((query) => isOpen(query) && isUnfinished(query)),
+  });
+}
+
+function closeAtOnce(tabs: Tab[]) {
   for (const tab of tabs) {
     state.closed.push({ tab, index: state.tabs.indexOf(tab) });
+    if (tab.kind === "query") rememberClosed(tab);
     letGo(tab);
   }
   removeTabs((tab) => tabs.includes(tab));
@@ -83,9 +113,13 @@ export function closeTabs(tabs: Tab[]) {
   else document.getElementById("tree")?.focus();
 }
 
-/** Tells the core that nobody looks at the object any more, so that it need not keep it. */
+/** Tells the core that nobody looks at it any more, so that it need not keep it. */
 function letGo(tab: Tab) {
   if (tab.kind === "object") void invoke("closeObject", { profile: tab.profile, key: tab.key });
+  if (tab.kind === "query" && tab.query !== undefined) {
+    void invoke("closeQuery", { query: tab.query, discard: true });
+    Object.assign(tab, { query: undefined, held: undefined }); // only the text can come back
+  }
   forgetMarks(tab);
 }
 

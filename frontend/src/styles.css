@@ -11,6 +11,8 @@
 @import "./styles/rows-above.css";
 @import "./styles/page.css";
 @import "./styles/source.css";
+@import "./styles/query.css";
+@import "./styles/results.css";
 @import "./styles/neighbours.css";
 @import "./styles/overview.css";
 @import "./styles/attention.css";

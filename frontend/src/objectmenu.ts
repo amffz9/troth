@@ -3,12 +3,13 @@
 // are while the object is open.
 import { openFound } from "./lookupActions";
 import type { Menu, MenuItem } from "./menu";
-import { copyItem, copyMenu, detailsItem, noRead } from "./menuitems";
+import { copyItem, copyMenu, detailsItem, noRead, queryItem } from "./menuitems";
 import { showInExplorer } from "./navigation";
 import { openObject, readObject } from "./objectActions";
 import { openPalette } from "./palette";
 import { placeName } from "./places";
-import { selectList, selectStatement } from "./sqlnames";
+import { queryObject, showRows } from "./queryActions";
+import { selectList, selectStatement, tableName } from "./sqlnames";
 import { dbView, type ObjectTab, openObjectTab, viewOf } from "./store";
 import { joinNames, qualifiedName } from "./text";
 import type { DbObject, Edge, EdgeEnd } from "./types";
@@ -28,6 +29,7 @@ export function objectMenu(profileId: string, object: DbObject): Menu {
     },
     groups: [
       opening(profileId, object),
+      querying(profileId, object),
       key.class === "table" ? neighbours(profileId, tab) : [],
       [copying(object, tab)],
       [
@@ -55,6 +57,25 @@ function opening(profileId: string, object: DbObject): MenuItem[] {
     { label: isTable ? "Open generated DDL" : "Open definition", keys: "Shift+Enter", run: open("source") },
     ...(isTable ? [{ label: "Show neighbours", run: open("neighbours") }] : []),
     { label: `Find ${shown} in other databases…`, run: () => openPalette("search", name) },
+  ];
+}
+
+/** Only tables and views have rows, and a procedure is called. */
+function querying(profileId: string, object: DbObject): MenuItem[] {
+  const { key } = object;
+  const database = dbView(profileId, key.db);
+  if (!database) return [];
+  if (key.class === "procedure")
+    return [queryItem("Write a call of it", database, () => queryObject(profileId, object))];
+  if (key.class !== "table" && key.class !== "view") return [];
+  return [
+    {
+      label: "Show its first rows",
+      keys: "Alt+Enter",
+      off: noRead(database),
+      run: () => void showRows(profileId, object),
+    },
+    queryItem(`Query this ${key.class}`, database, () => queryObject(profileId, object)),
   ];
 }
 
@@ -98,9 +119,13 @@ function copying(object: DbObject, tab: ObjectTab | undefined): MenuItem {
           copyItem("Columns for a SELECT", columns?.length ? selectList(columns) : undefined, {
             off: NOT_HELD,
           }),
-          copyItem("SELECT statement", columns?.length ? selectStatement(schema, name, columns) : undefined, {
-            off: NOT_HELD,
-          }),
+          copyItem(
+            "SELECT statement",
+            columns?.length ? selectStatement(tableName(undefined, schema, name), columns) : undefined,
+            {
+              off: NOT_HELD,
+            },
+          ),
         ]
       : []),
     copyItem(key.class === "table" ? "Generated DDL" : "Definition", definition?.text, {

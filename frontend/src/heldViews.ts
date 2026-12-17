@@ -1,6 +1,6 @@
 // Held views: everything on screen that the core holds in memory and answers
 // without reading a database. These are the connection list, the names of each
-// expanded database, the view of each open object, the
+// expanded database, the view of each open object and query, the
 // details panel and the program's warnings.
 //
 // This module is the only one that writes them into the window's state. Actions
@@ -30,8 +30,11 @@ import type {
   NamesView,
   NumberedEvent,
   ObjectView,
+  QueryView,
 } from "./types";
 import { removeTabs } from "./opentabs";
+import { placeName } from "./places";
+import { closeQueriesOf, saveQueriesSoon } from "./savedQueries";
 import { dbKey, keyId, kindNode, nodeParts, schemaNode } from "./ids";
 import {
   changed,
@@ -41,6 +44,7 @@ import {
   isOpen,
   isUnconfirmed,
   type ObjectTab,
+  type QueryTab,
   state,
   samePlace,
 } from "./store";
@@ -230,6 +234,23 @@ function objectView(tab: ObjectTab): HeldView<ObjectView> {
   };
 }
 
+function queryView(tab: QueryTab): HeldView<QueryView> {
+  return {
+    id: tab.id,
+    holder: tab.query,
+    wanted: () => isOpen(tab) && tab.query !== undefined,
+    ask: () => invokeHeld<QueryView>("query", { query: tab.query }),
+    accept: (view) => {
+      const { profile, database: db } = view;
+      const isMoved = tab.profile !== profile || tab.db !== db;
+      Object.assign(tab, { held: view, profile, db });
+      if (isMoved) tab.rowsOf = undefined;
+      if (isMoved || conn(profile)) tab.placeWords = placeName({ profile, db });
+      if (isMoved) saveQueriesSoon();
+    },
+  };
+}
+
 function detailsView(target: Place): HeldView<DetailsView> {
   return {
     id: DETAILS,
@@ -254,6 +275,8 @@ export const connectionsUnconfirmed = () => isUnconfirmed(CONNECTIONS);
 
 export const refetchConnections = () => refetch(connectionsView);
 export const refetchObject = (tab: ObjectTab) => refetch(objectView(tab));
+
+export const refetchQuery = (tab: QueryTab) => refetch(queryView(tab));
 
 /**
  * The core reports a failed write to its own files only in the warnings, and
@@ -283,6 +306,7 @@ export async function refetchEverything() {
     refetchConnections(),
     refetchWarnings(),
     ...refetchWhere(() => true),
+    ...state.tabs.filter((tab) => tab.kind === "query").map(refetchQuery),
   ]);
 }
 
@@ -290,7 +314,9 @@ export async function refetchEverything() {
 
 export function applyEvents(events: NumberedEvent[]) {
   if (!events.length) return;
-  void refetchConnections();
+  if (events.some(({ event }) => !event.query)) void refetchConnections();
+  for (const tab of state.tabs)
+    if (tab.kind === "query" && events.some(({ event }) => concernsQuery(event, tab))) void refetchQuery(tab);
   refetchWhere((profileId, db, key) => events.some(({ event }) => concerns(event, profileId, db, key)));
   changed();
 }
@@ -301,10 +327,14 @@ export function applyEvents(events: NumberedEvent[]) {
  * connection is concerned by an event about one of them.
  */
 function concerns(event: CoreEvent, profileId: string, db?: string, key?: string): boolean {
-  if (event.profile !== profileId) return false;
+  if (event.profile !== profileId || event.query) return false;
   if (event.database && db && event.database !== db) return false;
   return !(event.key && key && keyId(event.key) !== key);
 }
+
+/** Whether a query may run also depends on its connection and on its database. */
+const concernsQuery = (event: CoreEvent, tab: QueryTab) =>
+  event.query ? event.query === tab.query : event.profile === tab.profile;
 
 /** Fetches the names, object and details views whose place matches. */
 function refetchWhere(matches: (profileId: string, db?: string, key?: string) => boolean): Promise<void>[] {
@@ -327,6 +357,7 @@ function refetchWhere(matches: (profileId: string, db?: string, key?: string) =>
 
 /** Takes everything of a deleted connection off the screen. */
 export function forgetConnection(profileId: string) {
+  closeQueriesOf(profileId);
   removeTabs((tab) => "profile" in tab && tab.profile === profileId);
   for (const wanted of [...namesWanted]) {
     if ((JSON.parse(wanted) as string[])[0] !== profileId) continue;

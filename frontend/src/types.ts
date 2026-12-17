@@ -316,6 +316,8 @@ export interface CoreEvent {
   profile: string;
   database?: string;
   key?: ObjectKey;
+  /** Set when only the view of this query has changed. */
+  query?: string;
 }
 /** Events are numbered in the order the core sent them; replies carry the same numbers. */
 export interface NumberedEvent {
@@ -327,4 +329,144 @@ export interface Info {
   platform: { os: string; arch: string; modifier: "Ctrl" | "Cmd" };
   demo: boolean;
   version: string;
+}
+
+// ---- queries (internal/api/query.go) ------------------------------------------
+
+/** "ask" opens a transaction before the first change, "manual" before any statement, "each" none. */
+export type TransactionMode = "ask" | "each" | "manual";
+export type RunState = "running" | "done" | "failed" | "cancelled" | "finished-first" | "unknown";
+
+export interface QueryView {
+  id: string;
+  profile: string;
+  database: string;
+  databaseName: string;
+  right: QueryRight;
+  transaction: TransactionView;
+  run: QueryRun | null;
+  notice: QueryNotice | null;
+}
+/** Whether the query may run, and how. */
+export interface QueryRight {
+  allow: boolean;
+  reason?: string;
+  live: boolean;
+  words?: string;
+  warn: boolean;
+  mayAllow: boolean;
+  rights: string[] | null;
+}
+export interface TransactionView {
+  mode: TransactionMode;
+  open: boolean;
+  since: string | null;
+  rows: number;
+  onlyRollback: boolean;
+  ending: "" | "commit" | "rollback";
+}
+export interface QueryNotice {
+  bad: boolean;
+  title: string;
+  text: string;
+  /** SQL that shows the data concerned, or empty. */
+  look: string;
+}
+export interface QueryRun {
+  number: number;
+  state: RunState;
+  waiting: string;
+  stopping: boolean;
+  began: string;
+  ended: string | null;
+  limit: number;
+  results: QueryResult[] | null;
+  messages: RunMessage[] | null;
+}
+export interface QueryColumn {
+  name: string;
+  type: string;
+}
+export interface QueryResult {
+  columns: QueryColumn[] | null;
+  /** How many rows the program holds. */
+  rows: number;
+  /** One more row was really read. */
+  more: boolean;
+  database: string;
+  mayBeElsewhere: boolean;
+}
+export interface RunMessage {
+  text: string;
+  error: boolean;
+  refused: boolean;
+  outdated: boolean;
+  /** In the text that was run; 0 if unknown. */
+  line: number;
+  from: number;
+  to: number;
+}
+/** A value as text; null is NULL. */
+export type QueryValue = string | null;
+export interface QueryRows {
+  rows: QueryValue[][] | null;
+  cut: CutValue[] | null;
+}
+/** A value longer than what was sent of it. */
+export interface CutValue {
+  row: number;
+  column: number;
+  length: number;
+}
+
+export interface Completion {
+  from: number;
+  to: number;
+  expected: string;
+  items: Suggestion[] | null;
+  more: number;
+  notes: string[] | null;
+  left: LeftOut[] | null;
+}
+export type SuggestionKind =
+  | "column"
+  | "columns"
+  | "table"
+  | "view"
+  | "synonym"
+  | "function"
+  | "procedure"
+  | "with"
+  | "alias"
+  | "schema"
+  | "database"
+  | "join"
+  | "keyword"
+  | "type";
+export interface Suggestion {
+  kind: SuggestionKind;
+  label: string;
+  insert: string;
+  type: string;
+  source: string;
+  facts: string[] | null;
+  again: boolean;
+}
+export interface LeftOut {
+  what: string;
+  reason: string;
+}
+
+/** The texts of query tabs, as the program keeps them. */
+export interface SavedQueries {
+  off: boolean;
+  queries: SavedQuery[] | null;
+}
+export interface SavedQuery {
+  title: string;
+  profile: string;
+  database: string;
+  place: string;
+  text: string;
+  closed: string | null;
 }

@@ -2,7 +2,7 @@
 // is never changed: the tokens of a text, put together, are the text again.
 
 export type SqlKind = "" | "keyword" | "string" | "comment" | "number";
-export interface SqlToken {
+export interface SqlPart {
   text: string;
   kind: SqlKind;
 }
@@ -21,9 +21,36 @@ const keywords = new Set(
   UPDATE USING VALUES VIEW WHEN WHERE WHILE WITH`.split(/\s+/),
 );
 
+/** A part of a text that has a colour, and where in the text it begins. */
+export interface SqlToken extends SqlPart {
+  from: number;
+}
+
+/** The parts that have a colour, in their order. */
+export function sqlTokens(text: string): SqlToken[] {
+  const coloured: SqlToken[] = [];
+  for (const match of text.matchAll(tokens)) {
+    const kind = kindOf(match);
+    if (kind) coloured.push({ from: match.index, text: match[0], kind });
+  }
+  return coloured;
+}
+
+const changing = new Set(
+  `ALTER BACKUP BULK CREATE DBCC DELETE DENY DROP EXEC EXECUTE GRANT INSERT INTO KILL MERGE RESTORE REVOKE
+  SHUTDOWN TRUNCATE UPDATE UPDATETEXT WRITETEXT`.split(/\s+/),
+);
+
+/** Whether a text may change something: it names such a statement outside its comments and strings. */
+export function changesSomething(text: string): boolean {
+  for (const { groups } of text.matchAll(tokens))
+    if (groups?.name && changing.has(groups.name.toUpperCase())) return true;
+  return false;
+}
+
 /** A carriage return before a line feed is an ordinary line break in SQL Server's texts. */
-export function sqlLines(text: string): SqlToken[][] {
-  const lines: SqlToken[][] = [[]];
+export function sqlLines(text: string): SqlPart[][] {
+  const lines: SqlPart[][] = [[]];
   const add = (part: string, kind: SqlKind) => {
     const [first, ...more] = part.split("\n");
     if (first) lines.at(-1)!.push({ text: first, kind });
@@ -31,10 +58,10 @@ export function sqlLines(text: string): SqlToken[][] {
   };
   const source = text.replaceAll("\r\n", "\n").replace(/\n$/, "");
   let end = 0;
-  for (const match of source.matchAll(tokens)) {
-    add(source.slice(end, match.index), "");
-    add(match[0], kindOf(match));
-    end = match.index + match[0].length;
+  for (const token of sqlTokens(source)) {
+    add(source.slice(end, token.from), "");
+    add(token.text, token.kind);
+    end = token.from + token.text.length;
   }
   add(source.slice(end), "");
   return lines;

@@ -5,6 +5,8 @@ import { refetchConnections } from "./heldViews";
 import { openDetails } from "./lookupActions";
 import { loadNames } from "./nameActions";
 import { readObject } from "./objectActions";
+import { runQuery } from "./queryActions";
+import { findInEditor, focusEditor } from "./sqleditor";
 import { activeTab, changed, currentTarget, state } from "./store";
 
 export function focusTree() {
@@ -12,7 +14,8 @@ export function focusTree() {
 }
 
 export function focusPage() {
-  document.getElementById("panel")?.focus();
+  if (activeTab()?.kind === "query") focusEditor();
+  else document.getElementById("panel")?.focus();
 }
 
 export function focusFilter() {
@@ -29,6 +32,7 @@ export function closeFilter() {
 /** Finds in the text that is open, or else filters the explorer. */
 export function find() {
   const tab = activeTab();
+  if (state.area === "content" && tab?.kind === "query") return findInEditor();
   if (state.area !== "content" || tab?.kind !== "object" || tab.sub !== "source") return focusFilter();
   tab.find ??= "";
   changed();
@@ -41,10 +45,11 @@ export function toggleDetails() {
   changed();
 }
 
-/** Reads what is open, or what is selected in the explorer, again. */
+/** Reads what is open, or what is selected in the explorer, again. A query runs. */
 export function refreshCurrent() {
   const tab = activeTab();
   if (state.area === "content" && tab?.kind === "object") return void readObject(tab);
+  if (state.area === "content" && tab?.kind === "query") return void runQuery(tab);
   const target = currentTarget();
   if (!target) void refetchConnections();
   else if (target.db) void loadNames(target.profile, target.db);

@@ -5,6 +5,7 @@
 // everything is fetched anew before the banner goes.
 import { invoke, onNoAnswer, pollEvents } from "./bridge";
 import { applyEvents, refetchEverything } from "./heldViews";
+import { restoreQueries } from "./savedQueries";
 import { changed, state } from "./store";
 
 /**
@@ -60,6 +61,7 @@ function contactLost() {
 async function startOver() {
   const round = ++contactRound;
   await refetchEverything();
+  await restoreQueries(); // the first time only, once the connections are known
   if (round !== contactRound) return; // contact was lost again meanwhile
   state.contactLost = undefined;
   changed();

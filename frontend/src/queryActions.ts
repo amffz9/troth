@@ -1,0 +1,239 @@
+// What can be done with queries. A query runs in the program (internal/query);
+// each action here asks for something and then fetches the query's view anew.
+import { invoke, invokeHeld } from "./bridge";
+import { refetchQuery } from "./heldViews";
+import { say, sayError } from "./messages";
+import { noRead } from "./menuitems";
+import { activate, keepTab, openTab } from "./opentabs";
+import { openPalette } from "./palette";
+import { placeName } from "./places";
+import { ask } from "./questions";
+import { focusEditor, newEditorState, selectionOf, textOf } from "./sqleditor";
+import { selectStatement, tableName } from "./sqlnames";
+import { changesSomething } from "./sqltext";
+import {
+  changed,
+  conn,
+  dbView,
+  isOpen,
+  openObjectTab,
+  type QueryTab,
+  samePlace,
+  state,
+  tabPlace,
+  viewOf,
+} from "./store";
+import type { DbObject, QueryView, TransactionMode } from "./types";
+import { qualifiedName } from "./text";
+import { environmentWord } from "./words";
+
+export interface DatabasePlace {
+  profile: string;
+  db: string;
+}
+
+// ---- opening ----------------------------------------------------------------------
+
+/** In percent of the page. The first rows of a table need little text and much room below it. */
+const SPLIT = 40;
+const SPLIT_FOR_ROWS = 22;
+
+let tabsSoFar = 0;
+
+export function makeQueryTab(place: DatabasePlace, title: string, text: string): QueryTab {
+  return {
+    id: `query:${++tabsSoFar}`,
+    kind: "query",
+    title,
+    isPreview: false,
+    ...place,
+    placeWords: placeName(place),
+    editor: newEditorState(text),
+    split: SPLIT,
+    shown: 0,
+    cell: { row: 0, column: 0 },
+  };
+}
+
+/** The lowest number that no query has, whether it is open or closed. */
+export function freeTitle(): string {
+  const taken = new Set(
+    [...state.tabs, ...state.closedQueries.map(({ tab }) => tab)].flatMap((tab) =>
+      tab.kind === "query" ? [tab.title] : [],
+    ),
+  );
+  let number = 1;
+  while (taken.has(`Query ${number}`)) number++;
+  return `Query ${number}`;
+}
+
+export function newQuery(place: DatabasePlace, text = "") {
+  openTab(makeQueryTab(place, freeTitle(), text));
+}
+
+/** Asks in which database, unless the connection has only one that can be read. */
+export function newQueryOn(profileId: string) {
+  const readable = (conn(profileId)?.databases ?? []).filter((database) => !noRead(database));
+  if (readable.length === 1) newQuery({ profile: profileId, db: readable[0].id });
+  else choosePlace("New query in", (place) => newQuery(place), conn(profileId)?.profile.label);
+}
+
+/** Lets the user choose a database. near is what stands in the field at first. */
+export function choosePlace(purpose: string, then: (place: DatabasePlace) => void, near = "") {
+  openPalette("place", near, { purpose, then });
+}
+
+/** A query that names the columns of a table if they are known, so that a new column changes nothing. */
+export function queryObject(profileId: string, { key, schema, name }: DbObject) {
+  const place = { profile: profileId, db: key.db };
+  const table = nameInQuery(place, schema, name);
+  if (key.class === "procedure") return newQuery(place, `EXEC ${table};\n`);
+  const open = openObjectTab(profileId, key);
+  const columns = (open && viewOf(open)?.detail?.columns) ?? [];
+  newQuery(place, selectStatement(table, columns) + "\n");
+}
+
+/** The first rows of a table, written as a query and run at once. */
+export async function showRows(profileId: string, { key, schema, name }: DbObject) {
+  const place = { profile: profileId, db: key.db };
+  const text = `SELECT *\nFROM ${nameInQuery(place, schema, name)};\n`;
+  const title = `Rows of ${qualifiedName(schema, name)}`;
+  const isSame = (tab: QueryTab) => tab.isPreview && samePlace(tabPlace(tab), { ...place, key });
+  const open = state.tabs.find((tab): tab is QueryTab => tab.kind === "query" && isSame(tab));
+  if (open) activate(open.id);
+  else openTab({ ...makeQueryTab(place, title, text), isPreview: true, rowsOf: key, split: SPLIT_FOR_ROWS });
+  const tab = open ?? (state.tabs.find(({ id }) => id === state.active) as QueryTab);
+  await runQuery(tab);
+}
+
+/** The name as it stands in a query of that database: with the database where the user wants that. */
+const nameInQuery = (place: DatabasePlace, schema: string | undefined, name: string) =>
+  tableName(state.settings.fullNames ? dbView(place.profile, place.db)?.name : undefined, schema, name);
+
+// ---- the query in the program --------------------------------------------------------
+
+const asking = new WeakMap<QueryTab, Promise<string | undefined>>();
+
+/**
+ * Makes the program know of a query, if it does not yet. This neither logs in
+ * nor runs anything on a database that is not live. Returns its id, or
+ * undefined when that failed; the tab then says why.
+ */
+export function knownToProgram(tab: QueryTab): Promise<string | undefined> {
+  if (tab.query !== undefined) return Promise.resolve(tab.query);
+  const answer = asking.get(tab) ?? askForQuery(tab).finally(() => asking.delete(tab));
+  asking.set(tab, answer);
+  return answer;
+}
+
+async function askForQuery(tab: QueryTab): Promise<string | undefined> {
+  const { profile, db } = tab;
+  const reply = await invokeHeld<QueryView>("openQuery", { profile, database: db });
+  tab.error = reply.error;
+  changed();
+  const query = reply.value?.id;
+  if (query === undefined) return undefined;
+  if (!isOpen(tab) || tab.profile !== profile || tab.db !== db) {
+    void invoke("closeQuery", { query, discard: true }); // closed or moved meanwhile
+    return undefined;
+  }
+  tab.query = query;
+  await refetchQuery(tab);
+  return query;
+}
+
+/** Calls a method for a query. What goes wrong is said. Returns whether it worked. */
+async function tell(tab: QueryTab, method: string, args: Record<string, unknown> = {}): Promise<boolean> {
+  const query = await knownToProgram(tab);
+  if (query === undefined) return false;
+  const reply = await invoke<QueryView>(method, { query, ...args });
+  if (reply.error) sayError(reply.error, `query:${tab.id}`);
+  if (isOpen(tab)) await refetchQuery(tab);
+  return !reply.error;
+}
+
+// ---- running ---------------------------------------------------------------------------
+
+/** Runs what is selected, or else everything. */
+export async function runQuery(tab: QueryTab) {
+  const text = textOf(tab);
+  const selected = selectionOf(tab);
+  const toRun = selected.from < selected.to ? text.slice(selected.from, selected.to) : text;
+  if (!toRun.trim()) return say("There is nothing to run yet.", { about: "run" });
+  await run(tab, { text, ...selected });
+}
+
+async function run(tab: QueryTab, ran: NonNullable<QueryTab["ran"]>, limit = 0) {
+  const before = tab.ran;
+  tab.ran = ran;
+  tab.shown = 0;
+  tab.cell = { row: 0, column: 0 };
+  changed();
+  if (!(await tell(tab, "runQuery", { input: { ...ran, limit } }))) tab.ran = before;
+}
+
+const MORE_ROWS = 5;
+
+/** How many rows "Run again" asks for. */
+export const nextLimit = (tab: QueryTab) => (tab.held?.run?.limit ?? 0) * MORE_ROWS;
+
+/** Runs the same text for more rows. What changes data would do that a second time, so this asks first. */
+export function runForMoreRows(tab: QueryTab) {
+  const { ran } = tab;
+  if (!ran) return;
+  const again = () => void run(tab, ran, nextLimit(tab));
+  const part = ran.from < ran.to ? ran.text.slice(ran.from, ran.to) : ran.text;
+  if (!changesSomething(part)) return again();
+  ask({
+    title: "This text may change data a second time",
+    text: "More rows can only be read by running the whole text again, with every statement in it.",
+    safe: "Do not run it again",
+    answer: { label: "Run everything again", run: again },
+    stillOpen: () => isOpen(tab) && tab.ran === ran,
+  });
+}
+
+export const stopQuery = (tab: QueryTab) => tell(tab, "stopQuery");
+
+// ---- transactions --------------------------------------------------------------------------
+
+export const setTransactionMode = (tab: QueryTab, mode: TransactionMode) =>
+  tell(tab, "setTransactionMode", { mode });
+
+/** The focus goes to the text, so that a second Enter does not run anything again. */
+export async function endTransaction(tab: QueryTab, commit: boolean) {
+  if (!tab.held?.transaction.open) return say("No transaction is open.", { about: "run" });
+  focusEditor();
+  await tell(tab, "endTransaction", { commit });
+}
+
+export const allowOnLive = (tab: QueryTab) => tell(tab, "allowOnLive");
+
+export const dismissNotice = (tab: QueryTab) => tell(tab, "dismissNotice");
+
+// ---- moving ----------------------------------------------------------------------------------
+
+/** Why a query has to stay where it is now. */
+export function cannotMove(tab: QueryTab): string | undefined {
+  if (tab.held?.transaction.open) return "Commit or roll back the open transaction first";
+  if (tab.held?.run?.state === "running") return "Stop the statement first";
+  return undefined;
+}
+
+export function chooseOtherPlace(tab: QueryTab) {
+  const off = cannotMove(tab);
+  if (off) return say(`${off}.`, { tone: "warn", about: "move" });
+  choosePlace(`Move ${tab.title} to`, (place) => void moveQuery(tab, place));
+}
+
+async function moveQuery(tab: QueryTab, place: DatabasePlace) {
+  keepTab(tab);
+  if (tab.query !== undefined) {
+    if (!(await tell(tab, "moveQuery", { profile: place.profile, database: place.db }))) return;
+  } else Object.assign(tab, place, { placeWords: placeName(place), error: undefined });
+  activate(tab.id);
+  const environment = dbView(place.profile, place.db)?.environment;
+  const isLive = environment === "live" || environment === "";
+  const warning = isLive ? `, which is ${environmentWord(environment)}` : "";
+  say(`${tab.title} now runs in ${placeName(place)}${warning}.`, { tone: isLive ? "warn" : "quiet" });
+}

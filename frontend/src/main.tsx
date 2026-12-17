@@ -3,11 +3,13 @@
 import { render } from "preact";
 import { App } from "./app";
 import { restoreExplorerWidth } from "./layout";
+import { keepQueries } from "./savedQueries";
 import { restoreSettings } from "./settings";
 import "./styles.css";
 import { start } from "./contact";
 
 restoreSettings();
+keepQueries();
 restoreExplorerWidth();
 render(<App />, document.getElementById("app")!);
 

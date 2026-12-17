@@ -3,8 +3,9 @@ import { disconnect, refreshServer } from "./connectionActions";
 import { acceptStep, openOverview } from "./databaseActions";
 import { openVerify } from "./lookupActions";
 import type { Menu, MenuItem } from "./menu";
-import { copyItem, copyMenu, detailsItem, environmentItem, noRead, noServer } from "./menuitems";
+import { copyItem, copyMenu, detailsItem, environmentItem, noRead, noServer, queryItem } from "./menuitems";
 import { loadNames } from "./nameActions";
+import { newQuery } from "./queryActions";
 import { bracketed } from "./sqlnames";
 import type { ConnectionView, DatabaseView } from "./types";
 
@@ -18,6 +19,7 @@ export function databaseMenu(connection: ConnectionView, database: DatabaseView)
         { label: "Open overview", keys: "Ctrl+Enter", run: () => openOverview(id, database.id) },
         ...reading(connection, database),
       ],
+      [queryItem("New query", database, () => newQuery(place))],
       [environmentItem(place)],
       [
         copyMenu(

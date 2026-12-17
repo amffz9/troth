@@ -47,6 +47,11 @@ export function copyItem(
   return { label, run: () => void copy(typeof text === "string" ? text : text()), ...rest };
 }
 
+/** Why no query can be opened for a place. One that can be opened may still be refused when it runs. */
+export function queryItem(label: string, database: DatabaseView, run: () => void): MenuItem {
+  return { label, keys: "Ctrl+Q", off: noRead(database), run };
+}
+
 export const copyMenu = (...items: MenuItem[]): MenuItem => ({ label: "Copy", items });
 
 // ---- shared entries --------------------------------------------------------------

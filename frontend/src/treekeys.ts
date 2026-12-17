@@ -10,7 +10,7 @@ import { select } from "./treestate";
 const PAGE = 15;
 
 /** The shortcuts in the menu of a row that work on the selected row. */
-const menuKeys = ["Shift+Enter", "Alt+Enter", "Ctrl+C", "Ctrl+Shift+C"];
+const menuKeys = ["Shift+Enter", "Alt+Enter", "Ctrl+Q", "Ctrl+C", "Ctrl+Shift+C"];
 
 export function handleTreeKey(event: KeyboardEvent, rows: Row[], selected: number) {
   const row = rows[selected] as Row | undefined;

@@ -16,7 +16,9 @@ import { NothingOpen } from "./nothingopen";
 import { ObjectPage } from "./objectview";
 import { OverviewPage } from "./overview";
 import { handlePageKey } from "./page";
+import { PlacePalette } from "./placepalette";
 import { PlaceRow } from "./placerow";
+import { QueryPage } from "./querypage";
 import { QuestionBar } from "./questionbar";
 import { SearchPalette } from "./searchpalette";
 import { Splitter } from "./splitter";
@@ -61,6 +63,7 @@ export function App() {
       {appState.palette?.kind === "search" && (
         <SearchPalette palette={appState.palette} appState={appState} />
       )}
+      {appState.palette?.kind === "place" && <PlacePalette palette={appState.palette} />}
       {appState.palette?.kind === "command" && <CommandPalette palette={appState.palette} />}
     </div>
   );
@@ -139,5 +142,7 @@ function PageOf(props: { tab: Tab }) {
       return <ConnectionForm tab={tab} />;
     case "verify":
       return <VerifyPage tab={tab} />;
+    case "query":
+      return <QueryPage tab={tab} />;
   }
 }

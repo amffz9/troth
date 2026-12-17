@@ -5,7 +5,7 @@ import { useOverflow } from "./fits";
 import { Icon } from "./icons";
 import { openMenuFor, openMenuUnder } from "./menu";
 import { isGenerated, showView } from "./objectActions";
-import { activate, closeTab, goToNextTab, keepTab, placeOfTab, tabsIn } from "./opentabs";
+import { activate, closeTab, goToNextTab, isPreview, keepTab, placeOfTab, tabsIn } from "./opentabs";
 import { goStep } from "./reopen";
 import { moveInRow } from "./rowkeys";
 import { isTrouble } from "./states";
@@ -86,12 +86,11 @@ function Steps() {
 
 function TabButton(props: { tab: Tab; isActive: boolean }) {
   const { tab, isActive } = props;
-  const isPreview = tab.kind === "object" && tab.isPreview;
   const former = tab.kind === "object" ? formerName(tab) : undefined;
   const state = tabState(tab);
   const name = tabInFull(tab);
   return (
-    <div class={"tab" + (isActive ? " on" : "") + (isPreview ? " preview" : "")}>
+    <div class={"tab" + (isActive ? " on" : "") + (isPreview(tab) ? " preview" : "")}>
       <button
         type="button"
         role="tab"
@@ -99,7 +98,7 @@ function TabButton(props: { tab: Tab; isActive: boolean }) {
         aria-controls="panel"
         aria-selected={isActive}
         tabIndex={isActive ? 0 : -1}
-        title={name + (isPreview ? ". A preview: the next one you open takes its place" : "")}
+        title={name + (isPreview(tab) ? ". A preview: the next one you open takes its place" : "")}
         onClick={() => activate(tab.id)}
         onDblClick={() => keepTab(tab)}
         onAuxClick={(event) => event.button === 1 && closeTab(tab)}

@@ -3,10 +3,15 @@ import { attentionCount } from "./attention";
 import { newConnection } from "./connectionActions";
 import { openAttention } from "./databaseActions";
 import { refetchConnections } from "./heldViews";
-import type { Menu } from "./menu";
+import type { Menu, MenuItem } from "./menu";
 import { groupItem, noContact } from "./menuitems";
 import { openPalette } from "./palette";
+import { choosePlace, newQuery } from "./queryActions";
+import { fullNamesItem } from "./querymenu";
+import { reopenQuery } from "./reopen";
+import { setKeepsQueries } from "./savedQueries";
 import { setSetting, themes } from "./settings";
+import { textOf } from "./sqleditor";
 import { changed, state } from "./store";
 import { reopenItem } from "./tabmenu";
 
@@ -21,7 +26,13 @@ export function trothMenu(): Menu {
       ],
       [
         { label: "New connection…", keys: "Ctrl+N", run: newConnection },
+        {
+          label: "New query…",
+          off: noContact(),
+          run: () => choosePlace("New query in", (place) => newQuery(place)),
+        },
         reopenItem(),
+        closedQueriesItem(),
         { label: "What to look at", note: String(attentionCount()), run: openAttention },
         {
           label: "Reload the connection list",
@@ -40,6 +51,15 @@ export function trothMenu(): Menu {
         { label: "Close everything in the explorer", run: closeAllRows },
       ],
       [
+        fullNamesItem(),
+        {
+          label: "Keep the texts of queries on disk",
+          choice: "checkbox",
+          on: state.keepsQueries,
+          run: () => setKeepsQueries(!state.keepsQueries),
+        },
+      ],
+      [
         {
           label: "Theme",
           items: themes.map(({ value, label }) => ({
@@ -51,6 +71,26 @@ export function trothMenu(): Menu {
         },
       ],
     ],
+  };
+}
+
+/** In characters, of the first line of a query. */
+const LONGEST_NAME = 48;
+
+function closedQueriesItem(): MenuItem {
+  const closed = [...state.closedQueries].reverse();
+  return {
+    label: "Closed queries",
+    note: closed.length ? String(closed.length) : undefined,
+    off: closed.length ? undefined : "None was closed yet",
+    items: closed.map(({ tab }) => {
+      const firstLine = textOf(tab).trim().split("\n")[0];
+      return {
+        label: firstLine.length > LONGEST_NAME ? firstLine.slice(0, LONGEST_NAME) + "…" : firstLine,
+        note: tab.placeWords,
+        run: () => reopenQuery(tab),
+      };
+    }),
   };
 }
 

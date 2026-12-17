@@ -33,4 +33,5 @@ export function focusSoon(choose: () => HTMLElement | null | undefined, frames =
   afterFrames(frames);
 }
 
-const isField = (element: Element | null) => !!element?.matches("input, select, textarea");
+/** A custom field, such as the text of a query, says with data-field that it is one. */
+const isField = (element: Element | null) => !!element?.matches("input, select, textarea, [data-field]");
