@@ -19,7 +19,7 @@ import { EditorView, highlightSpecialChars, keymap, lineNumbers, type ViewUpdate
 import { editorTheme } from "./editortheme";
 import { errorMarks, type ErrorMark, showErrors, sqlColours } from "./sqlmarks";
 import { suggest, type SuggestionOption, suggestionParts } from "./suggestions";
-import { changed, type QueryTab } from "./store";
+import { changed, type QueryTab, state } from "./store";
 
 /** The element that the editor is in. Focusing it focuses the text. */
 export const EDITOR_ID = "sql-editor";
@@ -101,8 +101,11 @@ function followUpdate(update: ViewUpdate) {
   const hadSelection = !update.startState.selection.main.empty;
   tab.editor = update.state;
   if (update.docChanged) textChanged(tab);
-  // Run says whether it runs all or only what is selected.
-  if (hadSelection !== !update.state.selection.main.empty) changed();
+  // Run says whether it runs all or only what is selected, and the panel at the
+  // right is about the place of the cursor.
+  const hasSelection = !update.state.selection.main.empty;
+  const hasMoved = update.docChanged || update.selectionSet;
+  if (hadSelection !== hasSelection || (state.detailsOpen && hasMoved)) changed();
 }
 
 /** Tab writes spaces, or moves whole lines that are selected. After Escape it leaves the field. */

@@ -45,7 +45,7 @@ export function selectPlace(place: Place) {
 }
 
 /** The rows from the connection down to a place, whether they are drawn or not. */
-export function pathTo(place: Place): string[] {
+function pathTo(place: Place): string[] {
   const path = [connNode(place.profile)];
   if (place.db === undefined) return path;
   path.push(dbNode(place.profile, place.db));

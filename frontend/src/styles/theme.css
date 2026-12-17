@@ -58,24 +58,6 @@
 
   /* What a section is stands at the left, its rows beside it */
   --rail: 148px;
-
-  /* Sizes of the pages that do not use the roles above yet */
-  --size-tag: 10.5px;
-  --size-label: 11px;
-  --size-word: 11.5px;
-  --size-small: 12px;
-  --size-code: 12.5px;
-  --size-body: 13px;
-  --size-input: 14px;
-  --space-1: 2px;
-  --space-2: 4px;
-  --space-3: 6px;
-  --space-4: 8px;
-  --space-5: 10px;
-  --space-6: 12px;
-  --space-7: 16px;
-  --radius-small: 2px;
-  --radius: 3px;
 }
 :root[data-theme="light"] {
   color-scheme: light;

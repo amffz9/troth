@@ -107,12 +107,6 @@ export interface ConnectionView {
   databases: DatabaseView[] | null;
 }
 
-export interface ProfileInput {
-  profile: Profile;
-  password: string;
-  savePassword: boolean;
-}
-
 export interface DatabaseEvidence {
   name: string;
   guid: string | null;

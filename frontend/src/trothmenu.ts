@@ -7,13 +7,12 @@ import type { Menu, MenuItem } from "./menu";
 import { groupItem, noContact } from "./menuitems";
 import { openPalette } from "./palette";
 import { choosePlace, newQuery } from "./queryActions";
-import { fullNamesItem } from "./querymenu";
 import { reopenQuery } from "./reopen";
-import { setKeepsQueries } from "./savedQueries";
 import { setSetting, themes } from "./settings";
 import { textOf } from "./sqleditor";
 import { changed, state } from "./store";
 import { reopenItem } from "./tabmenu";
+import { openSettings } from "./windowactions";
 
 export function trothMenu(): Menu {
   const { theme, showDev } = state.settings;
@@ -51,15 +50,6 @@ export function trothMenu(): Menu {
         { label: "Close everything in the explorer", run: closeAllRows },
       ],
       [
-        fullNamesItem(),
-        {
-          label: "Keep the texts of queries on disk",
-          choice: "checkbox",
-          on: state.keepsQueries,
-          run: () => setKeepsQueries(!state.keepsQueries),
-        },
-      ],
-      [
         {
           label: "Theme",
           items: themes.map(({ value, label }) => ({
@@ -70,6 +60,7 @@ export function trothMenu(): Menu {
           })),
         },
       ],
+      [{ label: "Settings", keys: "Ctrl+,", run: openSettings }],
     ],
   };
 }

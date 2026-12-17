@@ -28,6 +28,8 @@ export function tabName(tab: Tab): string {
       return "Overview";
     case "attention":
       return "What to look at";
+    case "settings":
+      return "Settings";
     case "certificate":
       return "Changed certificate";
     case "query":
@@ -41,6 +43,7 @@ const tabIcons: Record<Exclude<Tab["kind"], "object">, IconName> = {
   verify: "check",
   overview: "database",
   attention: "warn",
+  settings: "gear",
   certificate: "certificate",
   connection: "plug",
   query: "query",

@@ -35,7 +35,7 @@ const TAB = 0x09;
 const LF = 0x0a;
 const CR = 0x0d;
 
-export function escapeCode(cp: number): string {
+function escapeCode(cp: number): string {
   const hex = cp.toString(16).toUpperCase();
   return cp > 0xffff ? "\\u{" + hex + "}" : "\\u" + hex.padStart(4, "0");
 }

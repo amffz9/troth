@@ -21,6 +21,10 @@ const DETAILS_WIDTH = 304;
 const ROOM_FOR_DETAILS = 1180;
 export const detailsAreOverlay = () => window.innerWidth < ROOM_FOR_DETAILS;
 
+/** Below this the explorer lies over the page too, and a button shows it. */
+const ROOM_FOR_EXPLORER = 760;
+export const explorerIsOverlay = () => window.innerWidth < ROOM_FOR_EXPLORER;
+
 const detailsTakeRoom = () => state.detailsOpen && !detailsAreOverlay();
 
 /** The widest the explorer may be, so that the page keeps its place beside it. */

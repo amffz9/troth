@@ -9,7 +9,7 @@ import type { DbObject, Edge, NamesView, ObjectKey } from "./types";
  * does not say which table it belongs to stays in the explorer, because
  * leaving it out would hide it.
  */
-export function isTablePart(key: ObjectKey): boolean {
+function isTablePart(key: ObjectKey): boolean {
   return (key.class === "constraint" || key.class === "trigger") && !!key.parent;
 }
 

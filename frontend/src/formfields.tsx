@@ -103,6 +103,37 @@ export function SelectField<V extends string>(props: {
   );
 }
 
+/** One of a few short choices, beside each other. The arrow keys change it, as with any radio button. */
+export function Segments<V extends string>(props: {
+  name: string;
+  label: string;
+  value: V;
+  options: Array<Option<V>>;
+  onChange: (value: V) => void;
+}) {
+  return (
+    <div class="form-field" role="radiogroup" aria-labelledby={`label-${props.name}`}>
+      <span class="label" id={`label-${props.name}`}>
+        {props.label}
+      </span>
+      <div class="segments">
+        {props.options.map(({ value, label }) => (
+          <label key={value}>
+            <input
+              type="radio"
+              name={props.name}
+              value={value}
+              checked={value === props.value}
+              onChange={() => props.onChange(value)}
+            />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** One of a few choices, each with what it means. */
 export function Choices<V extends string>(props: {
   name: string;

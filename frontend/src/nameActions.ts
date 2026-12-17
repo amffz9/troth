@@ -9,7 +9,7 @@ import { waitFor } from "./waits";
 import { refetchNames } from "./heldViews";
 
 /** Shows the names held for a database, and reads them if there are none yet. */
-export async function expandDb(profileId: string, db: string) {
+async function expandDb(profileId: string, db: string) {
   state.expanded.add(dbNode(profileId, db));
   changed();
   await refetchNames(profileId, db);

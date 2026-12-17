@@ -9,7 +9,16 @@ import { closePalette, openPalette } from "./palette";
 import { goStep, reopenClosed, walkTabs } from "./reopen";
 import { activeTab, changed, currentTarget, state } from "./store";
 import { endWalk } from "./trail";
-import { find, focusPage, focusTree, goToNextRegion, refreshCurrent, toggleDetails } from "./windowactions";
+import {
+  find,
+  focusPage,
+  focusTree,
+  goToNextRegion,
+  openSettings,
+  refreshCurrent,
+  toggleDetails,
+  toggleExplorer,
+} from "./windowactions";
 
 /**
  * A pressed key as it is written in menus, such as "Ctrl+Shift+T". Ctrl stands
@@ -43,6 +52,7 @@ const shortcuts: Record<string, () => void> = {
   "Shift+F6": () => goToNextRegion(-1),
   "Ctrl+F": find,
   "Ctrl+I": toggleDetails,
+  "Ctrl+,": openSettings,
   F5: refreshCurrent,
   "Ctrl+R": refreshCurrent,
   "Alt+F1": () => {
@@ -67,6 +77,7 @@ export function handleKey(event: KeyboardEvent) {
   if (event.key === "Escape") {
     if (state.menu || state.question) return; // they close themselves
     if (state.palette) closePalette();
+    else if (state.explorerOpen) toggleExplorer();
     else if (!closeNewestMessage()) return;
     return isHandled();
   }
