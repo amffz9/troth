@@ -142,12 +142,13 @@ func envWord(e m.Environment) string {
 // sources. V4 differs when the database holds an inconsistent object.
 func verifyFor(fake *Fake, db *fakeDatabase) api.VerifyView {
 	view := api.VerifyView{Database: db.name, At: fake.now()}
-	loaded, notLoaded := 0, 0
+	compared, loaded := 0, 0
 	for _, object := range db.objects {
 		if object.shown {
 			loaded++
-		} else if object.obj.Key.Class == m.ClassTable || object.obj.Key.Class == m.ClassView {
-			notLoaded++
+		}
+		if object.obj.Key.Class == m.ClassTable || object.obj.Key.Class == m.ClassView {
+			compared++
 		}
 	}
 	diff := false
@@ -156,8 +157,8 @@ func verifyFor(fake *Fake, db *fakeDatabase) api.VerifyView {
 			diff = true
 		}
 	}
-	columnCheck := api.VerifyCheck{ID: "V4", Title: "Columns of loaded objects against INFORMATION_SCHEMA", Outcome: "agrees",
-		Findings: []string{fmt.Sprintf("%d loaded objects compared.", loaded), fmt.Sprintf("Not checked: %d objects not loaded.", notLoaded)}}
+	columnCheck := api.VerifyCheck{ID: "V4", Title: "Columns of tables and views against INFORMATION_SCHEMA", Outcome: "agrees",
+		Findings: []string{fmt.Sprintf("%d tables and views compared.", compared)}}
 	if diff {
 		columnCheck.Outcome = "differs"
 		columnCheck.Findings = append([]string{"dbo.Discounts: the catalog lists 4 columns, INFORMATION_SCHEMA lists 5 (column Note)."}, columnCheck.Findings...)

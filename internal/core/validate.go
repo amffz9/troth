@@ -31,6 +31,9 @@ func validateNames(names m.NamesAndEdges, ref m.DatabaseRef, coverage m.Coverage
 	if err != nil {
 		return names, "", err
 	}
+	if err := checkOutlines(names.Outlines, objects, statement); err != nil {
+		return names, "", err
+	}
 	checked := names
 	checked.Edges = make([]m.Edge, len(names.Edges))
 	edgeKeys := map[m.ObjectKey]bool{}
@@ -91,6 +94,17 @@ func checkObjects(listed []m.Object, schemaNames map[string]bool, ref m.Database
 		}
 	}
 	return objects, nil
+}
+
+// checkOutlines makes sure that every outline belongs to an object of the same
+// read, so that no column can be filed under a table of another database.
+func checkOutlines(outlines map[m.ObjectKey]m.Outline, objects map[m.ObjectKey]m.Object, statement string) error {
+	for key := range outlines {
+		if _, listed := objects[key]; !listed {
+			return invalidRead(statement, "columns or parameters were read for object %s/%s, which is not in the list", key.Class, key.ID)
+		}
+	}
+	return nil
 }
 
 // checkEdge checks one foreign key against the objects of the same read. Its

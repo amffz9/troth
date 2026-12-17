@@ -76,23 +76,9 @@ export interface DatabaseView {
   coverage: Coverage;
   names: Unit;
   counts: string;
-  introspection: Introspection;
   show: Decision;
   read: Decision;
   search: Decision;
-}
-
-/** How much of the structure behind the names is held. The numbers are about now. */
-export interface Introspection {
-  running: boolean;
-  /** Stop was asked; the last batch is being read. */
-  stopping: boolean;
-  total: number;
-  /** Read, and nothing known that makes them old. */
-  current: number;
-  failed: number;
-  /** Why the last run ended before everything was read. */
-  note: string;
 }
 
 /** Both certificates of a change that waits for the user, by their hex SHA-256. */

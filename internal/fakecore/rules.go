@@ -102,7 +102,7 @@ func (f *Fake) dbView(conn *fakeConnection, db *fakeDatabase) api.DatabaseView {
 	return api.DatabaseView{
 		ID: db.id, Name: db.name, Environment: db.env, Identity: db.identity,
 		Availability: db.availability, EngineState: db.engineState, Coverage: db.coverage,
-		Names: names, Counts: counts(db), Introspection: introspectionView(db), Show: show, Read: read, Search: search,
+		Names: names, Counts: counts(db), Show: show, Read: read, Search: search,
 	}
 }
 

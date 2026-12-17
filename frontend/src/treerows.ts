@@ -20,7 +20,6 @@ import {
   connectionWord,
   counted,
   identityWord,
-  introspectionWords,
   retryText,
   unconfirmedReason,
   unitLabel,
@@ -28,7 +27,7 @@ import {
   type Tone,
 } from "./words";
 import { CONNECTIONS, connectionsUnconfirmed, namesId } from "./heldViews";
-import { introspect, loadNames, stopIntrospection } from "./nameActions";
+import { loadNames } from "./nameActions";
 import { objectsToList } from "./tableParts";
 import { openApproval } from "./approvalActions";
 
@@ -139,18 +138,6 @@ export function flatten(appState: State): Row[] {
           tone: "quiet",
           run: d.read.allow ? () => void loadNames(profileId, d.id) : undefined,
           runLabel: "Load names",
-          runAbout: place,
-        });
-      }
-      const progress = introspectionWords(d);
-      if (progress) {
-        const running = d.introspection.running;
-        rows.push({
-          ...info("introspection"),
-          text: progress,
-          tone: "quiet",
-          run: () => void (running ? stopIntrospection : introspect)(profileId, d.id),
-          runLabel: running ? "Stop" : "Read the rest",
           runAbout: place,
         });
       }

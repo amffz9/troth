@@ -89,14 +89,6 @@ func (r *recorder) LoadNames(_ context.Context, id m.ProfileID, db m.DatabaseID)
 	return api.NamesView{Database: api.DatabaseView{Name: "LoadNames"}}, r.note("LoadNames", id, db)
 }
 
-func (r *recorder) Introspect(_ context.Context, id m.ProfileID, db m.DatabaseID) error {
-	return r.note("Introspect", id, db)
-}
-
-func (r *recorder) StopIntrospection(_ context.Context, id m.ProfileID, db m.DatabaseID) error {
-	return r.note("StopIntrospection", id, db)
-}
-
 func (r *recorder) FocusGained(context.Context) { _ = r.note("FocusGained") }
 
 func (r *recorder) OpenObject(_ context.Context, id m.ProfileID, key m.ObjectKey) (api.ObjectView, error) {

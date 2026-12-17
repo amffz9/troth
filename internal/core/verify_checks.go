@@ -168,60 +168,80 @@ func v1(names m.NamesAndEdges, columns []m.NamedColumn) []string {
 	return out
 }
 
-// v4 compares the columns of loaded tables and views with INFORMATION_SCHEMA:
-// name, position and type (review 34). The second source carries nothing
+// v4 compares the columns of every table and view with INFORMATION_SCHEMA:
+// those of the name list's outlines, and those of each loaded detail. Name,
+// position and type are compared (review 34). The second source carries nothing
 // else, and the limit says so.
 func v4(capture verifyCapture, columns []m.NamedColumn, result *checkResult, findings *verifyFindings) {
 	result.limits = append(result.limits, "compared: column name, position and type; not compared: nullability, collation, identity, defaults and computed definitions")
-	second := map[qualifiedName][]m.NamedColumn{}
-	for _, column := range columns {
-		object := qualifiedName{column.Schema, column.Object}
-		second[object] = append(second[object], column)
+	inSecondSource := describeSecondSource(columns)
+	if capture.names != nil {
+		for _, object := range capture.names.Objects {
+			if !hasColumnsInSecondSource(object.Key.Class) {
+				continue
+			}
+			var here []string
+			for i, column := range capture.names.Outlines[object.Key].Columns {
+				here = append(here, describeColumn(column.Name, i+1, column.Type))
+			}
+			result.checked++
+			if finding := compareColumns(object, "in the list", here, inSecondSource); finding != "" {
+				result.differ("%s", finding)
+				findings.names = append(findings.names, "Verify V4: "+finding)
+			}
+		}
 	}
-	describe := func(name string, position int, typeName string) string {
-		return fmt.Sprintf("%s (%d, %s)", name, position, typeName)
-	}
-	loaded := map[qualifiedName]bool{}
 	for _, key := range sortedKeys(capture.details) {
 		detail := capture.details[key]
-		if detail.Object.Key.Class != m.ClassTable && detail.Object.Key.Class != m.ClassView {
+		if !hasColumnsInSecondSource(key.Class) {
 			continue
 		}
-		object := qualifiedName{detail.Object.Schema, detail.Object.Name}
-		loaded[object] = true
-		result.checked++
-		fromSecond := second[object]
-		sort.Slice(fromSecond, func(i, j int) bool { return fromSecond[i].Ordinal < fromSecond[j].Ordinal })
 		fromDetail := append([]m.Column(nil), detail.Columns...)
 		sort.Slice(fromDetail, func(i, j int) bool { return fromDetail[i].Ordinal < fromDetail[j].Ordinal })
-		var here, there []string
-		for _, column := range fromDetail {
-			here = append(here, describe(column.Name, column.Ordinal, column.Type))
+		var here []string
+		for i, column := range fromDetail {
+			here = append(here, describeColumn(column.Name, i+1, column.Type))
 		}
-		for _, column := range fromSecond {
-			there = append(there, describe(column.Column, column.Ordinal, column.Type))
-		}
-		if strings.Join(here, "\x00") != strings.Join(there, "\x00") {
-			finding := fmt.Sprintf("%s.%s: columns %s here, %s in INFORMATION_SCHEMA", object.schema, object.name, strings.Join(here, ", "), strings.Join(there, ", "))
+		result.checked++
+		if finding := compareColumns(detail.Object, "here", here, inSecondSource); finding != "" {
 			result.differ("%s", finding)
 			findings.details[key] = append(findings.details[key], "Verify V4: "+finding)
 		}
 	}
-	if capture.names != nil {
-		var notLoaded []string
-		for _, object := range capture.names.Objects {
-			if (object.Key.Class == m.ClassTable || object.Key.Class == m.ClassView) && !loaded[qualifiedName{object.Schema, object.Name}] {
-				notLoaded = append(notLoaded, object.Schema+"."+object.Name)
-			}
-		}
-		if len(notLoaded) > 0 {
-			sort.Strings(notLoaded)
-			if len(notLoaded) > 20 {
-				notLoaded = append(notLoaded[:20], fmt.Sprintf("and %d more", len(notLoaded)-20))
-			}
-			result.skip("not loaded: %s", strings.Join(notLoaded, ", "))
+}
+
+func hasColumnsInSecondSource(class m.Class) bool {
+	return class == m.ClassTable || class == m.ClassView
+}
+
+func describeColumn(name string, position int, typeName string) string {
+	return fmt.Sprintf("%s (%d, %s)", name, position, typeName)
+}
+
+// describeSecondSource describes each object's columns in their order.
+func describeSecondSource(columns []m.NamedColumn) map[qualifiedName][]string {
+	byObject := map[qualifiedName][]m.NamedColumn{}
+	for _, column := range columns {
+		object := qualifiedName{column.Schema, column.Object}
+		byObject[object] = append(byObject[object], column)
+	}
+	described := map[qualifiedName][]string{}
+	for object, ofObject := range byObject {
+		sort.Slice(ofObject, func(i, j int) bool { return ofObject[i].Ordinal < ofObject[j].Ordinal })
+		for i, column := range ofObject {
+			described[object] = append(described[object], describeColumn(column.Column, i+1, column.Type))
 		}
 	}
+	return described
+}
+
+// compareColumns returns the difference in words, or nothing.
+func compareColumns(object m.Object, where string, here []string, inSecondSource map[qualifiedName][]string) string {
+	there := inSecondSource[qualifiedName{object.Schema, object.Name}]
+	if slices.Equal(here, there) {
+		return ""
+	}
+	return fmt.Sprintf("%s.%s: columns %s %s, %s in INFORMATION_SCHEMA", object.Schema, object.Name, strings.Join(here, ", "), where, strings.Join(there, ", "))
 }
 
 // verifyResolution is V2 and V3. Resolution returns no evidence of its own, so
@@ -383,7 +403,7 @@ func (c *Core) verifySources(ctx context.Context, conn m.Conn, capture verifyCap
 // readAgainForVerify reads objects in Verify's own session, many at a time, and
 // hands each answer to compare. A batch that times out is read in halves.
 func (c *Core) readAgainForVerify(ctx context.Context, conn m.Conn, capture verifyCapture, kind unitKind, keys []m.ObjectKey, compare func(m.ObjectKey, adapterAnswer)) {
-	timeoutsLeft := timeoutsPerIntrospection
+	timeoutsLeft := timeoutsPerRun
 	for batch := range slices.Chunk(keys, m.MaxObjectsPerRead) {
 		inHalvesOnTimeout(batch, &timeoutsLeft, func(part []m.ObjectKey, last bool) (timedOut bool) {
 			answers, err := c.callAdapterForMany(ctx, conn, capture.ref, kind, part)
@@ -404,8 +424,8 @@ func withoutHints(detail m.ObjectDetail) m.ObjectDetail {
 }
 
 // diffNames lists differences between two name lists: schemas, the default
-// schema, objects by key, foreign keys by key, and the kinds not read
-// (review 20).
+// schema, objects by key with their outlines, foreign keys by key, and the
+// kinds not read (review 20).
 func diffNames(held, fresh m.NamesAndEdges) []string {
 	var out []string
 	if held.DefaultSchema != fresh.DefaultSchema {
@@ -413,6 +433,12 @@ func diffNames(held, fresh m.NamesAndEdges) []string {
 	}
 	out = append(out, diffByKey("schema", schemaNames(held.Schemas), schemaNames(fresh.Schemas))...)
 	out = append(out, diffByKey("object", objectNames(held.Objects), objectNames(fresh.Objects))...)
+	for _, object := range held.Objects {
+		other, ok := fresh.Outlines[object.Key]
+		if ok && !reflect.DeepEqual(held.Outlines[object.Key], other) {
+			out = append(out, fmt.Sprintf("the columns, keys or parameters of %s.%s differ from a fresh read", object.Schema, object.Name))
+		}
+	}
 	heldEdges, freshEdges := map[m.ObjectKey]m.Edge{}, map[m.ObjectKey]m.Edge{}
 	for _, edge := range held.Edges {
 		heldEdges[edge.Key] = edge

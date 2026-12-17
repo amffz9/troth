@@ -23,7 +23,7 @@ var verifyTitles = [...]string{
 	"V1 The name list against INFORMATION_SCHEMA, for tables and views",
 	"V2 Names the server treats as equal within a schema and class",
 	"V3 Each name resolved by the server returns the listed key",
-	"V4 Columns of loaded objects against INFORMATION_SCHEMA: name, position and type",
+	"V4 Columns of tables and views against INFORMATION_SCHEMA: name, position and type",
 	"V5 Each loaded unit against a fresh read",
 	"V6 The database evidence, principal and certificate against the approval",
 }

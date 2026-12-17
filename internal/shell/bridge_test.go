@@ -70,8 +70,6 @@ var dispatchCases = map[string]dispatchCase{
 	"setEnvironment":    {args: `{"profile":"p","database":"d","environment":"dev"}`, call: "SetEnvironment(p, d, dev)", fails: true},
 	"names":             {args: `{"profile":"p","database":"d"}`, call: "Names(p, d)", reply: `"name":"Names"`, fails: true},
 	"loadNames":         {args: `{"profile":"p","database":"d"}`, call: "LoadNames(p, d)", reply: `"name":"LoadNames"`, fails: true},
-	"introspect":        {args: `{"profile":"p","database":"d"}`, call: "Introspect(p, d)", fails: true},
-	"stopIntrospection": {args: `{"profile":"p","database":"d"}`, call: "StopIntrospection(p, d)", fails: true},
 	"focusGained":       {args: `null`, call: "FocusGained()"},
 	"openObject":        {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "OpenObject(p, 7)", reply: `"referencedByWording":"OpenObject"`, fails: true},
 	"object":            {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "Object(p, 7)", reply: `"referencedByWording":"Object"`, fails: true},

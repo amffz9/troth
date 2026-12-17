@@ -24,8 +24,8 @@ func TestC11_VerifyAgreesAndCatchesPlantedError(t *testing.T) {
 			t.Fatalf("%s: %s %v", check.ID, check.Outcome, check.Findings)
 		}
 	}
-	if !strings.Contains(strings.Join(verifyView.Checks[3].Findings, " "), "Not checked: not loaded: dbo.Customers, dbo.OrderLines") {
-		t.Fatalf("V4 lists objects not checked: %v", verifyView.Checks[3].Findings)
+	if findings := strings.Join(verifyView.Checks[3].Findings, " "); strings.Contains(findings, "Not checked") {
+		t.Fatalf("V4 checks tables that were not opened too: %v", findings)
 	}
 	f.catalog.PlantSecondSource(func(columns []m.NamedColumn) []m.NamedColumn {
 		var out []m.NamedColumn
@@ -40,6 +40,9 @@ func TestC11_VerifyAgreesAndCatchesPlantedError(t *testing.T) {
 	verifyView, _ = f.core.Verify(f.ctx, f.profileID, f.billingID)
 	if verifyView.Checks[0].Outcome != outDiffers || verifyView.Checks[3].Outcome != outDiffers {
 		t.Fatalf("V1 and V4 must find the planted error: %+v", verifyView.Checks)
+	}
+	if findings := strings.Join(verifyView.Checks[3].Findings, " "); !strings.Contains(findings, "dbo.OrderLines") {
+		t.Fatalf("V4 must name the table nobody opened: %v", findings)
 	}
 	if mark := f.databaseView(f.profileID, f.billingID).Names.Mark; mark.Kind != api.MarkInconsistent {
 		t.Fatalf("a Verify difference marks the names inconsistent: %+v", mark)

@@ -48,15 +48,14 @@ type goneObject struct {
 
 // flight is one read in progress, shared by equivalent requests.
 type flight struct {
-	ticket     ticket
-	unit       *unitState
-	waiters    int
-	background bool // part of an introspection; not shown as loading
-	cancel     context.CancelFunc
-	cancelled  bool
-	done       chan struct{}
-	verdict    verdict
-	reason     string
+	ticket    ticket
+	unit      *unitState
+	waiters   int
+	cancel    context.CancelFunc
+	cancelled bool
+	done      chan struct{}
+	verdict   verdict
+	reason    string
 }
 
 func (c *Core) newUnitLocked(ref unitRef) *unitState {
@@ -138,16 +137,8 @@ func (c *Core) heldUnitsLocked() int {
 	return held
 }
 
-// loading reports whether the window should show the unit as being read. A
-// read in the background shows only once somebody waits for it.
-func (unit *unitState) loading() bool {
-	for _, inFlight := range unit.flights {
-		if !inFlight.background || inFlight.waiters > 1 {
-			return true
-		}
-	}
-	return false
-}
+// loading reports whether the window should show the unit as being read.
+func (unit *unitState) loading() bool { return len(unit.flights) > 0 }
 
 // evictLocked drops the least recently used detail and source units beyond
 // the limit (section 4.4, review 35). Displayed objects and units with reads

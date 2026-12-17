@@ -47,6 +47,8 @@ func cloneEdges(in []m.Edge) []m.Edge {
 	return out
 }
 
+// cloneNames shares the outlines: they are the bulk of a name list, and nobody
+// changes them once a read has returned them (model.NamesAndEdges).
 func cloneNames(names m.NamesAndEdges) m.NamesAndEdges {
 	if names.Schemas != nil {
 		names.Schemas = append([]m.Schema{}, names.Schemas...)

@@ -21,7 +21,7 @@ func (c *Core) Names(ctx context.Context, profileID m.ProfileID, databaseID m.Da
 	return c.namesViewLocked(profile, database), nil
 }
 
-// LoadNames reads names and edges. On dev and staging, displayed objects of
+// LoadNames reads names, outlines and edges. On dev and staging, displayed objects of
 // the database are re-read with them (section 5.4).
 func (c *Core) LoadNames(ctx context.Context, profileID m.ProfileID, databaseID m.DatabaseID) (api.NamesView, error) {
 	return c.loadNames(ctx, profileID, databaseID, byUser, true, true)
@@ -65,13 +65,6 @@ func (c *Core) loadNames(ctx context.Context, profileID m.ProfileID, databaseID 
 	defer c.mu.Unlock()
 	if profile.databases[databaseID] != database {
 		return api.NamesView{}, fmt.Errorf("the database entry was removed")
-	}
-	if result == vPublish && database.names != nil && database.names.hasData {
-		var rereadBefore time.Time
-		if from == byUser {
-			rereadBefore = database.names.readStart // the user asked for everything to be fresh
-		}
-		c.startIntrospectionLocked(profile, database, from, rereadBefore)
 	}
 	return c.namesViewLocked(profile, database), nil
 }

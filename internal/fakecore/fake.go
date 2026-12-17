@@ -75,9 +75,6 @@ type fakeDatabase struct {
 	notRead   []m.UnreadKind
 	generate  func(f *Fake, d *fakeDatabase) // fills names on first LoadNames
 	nextObjID int
-
-	introspection     *introspection // the run in progress, if any
-	introspectionNote string
 }
 
 type fakeObject struct {

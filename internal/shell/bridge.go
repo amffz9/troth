@@ -157,12 +157,6 @@ var methods = map[string]method{
 	"loadNames": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
 		return b.core.LoadNames(ctx, args.Profile, args.Database)
 	}),
-	"introspect": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
-		return nil, b.core.Introspect(ctx, args.Profile, args.Database)
-	}),
-	"stopIntrospection": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
-		return nil, b.core.StopIntrospection(ctx, args.Profile, args.Database)
-	}),
 	"focusGained": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
 		b.core.FocusGained(ctx)
 		return nil, nil

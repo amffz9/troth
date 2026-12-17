@@ -262,7 +262,7 @@ func (s *Server) objKey(ref m.DatabaseRef, object *fakeObject) m.ObjectKey {
 }
 
 func (s *Server) namesOf(database *DB, ref m.DatabaseRef) m.NamesAndEdges {
-	var names m.NamesAndEdges
+	names := m.NamesAndEdges{Outlines: map[m.ObjectKey]m.Outline{}}
 	sids := make([]int, 0, len(database.schemas))
 	for id := range database.schemas {
 		sids = append(sids, id)
@@ -280,7 +280,11 @@ func (s *Server) namesOf(database *DB, ref m.DatabaseRef) m.NamesAndEdges {
 	sort.Ints(ids)
 	for _, id := range ids {
 		object := database.objs[id]
-		names.Objects = append(names.Objects, m.Object{Key: s.objKey(ref, object), Schema: database.schemas[object.schemaID], Name: object.name, ModifiedHint: object.modified})
+		key := s.objKey(ref, object)
+		names.Objects = append(names.Objects, m.Object{Key: key, Schema: database.schemas[object.schemaID], Name: object.name, ModifiedHint: object.modified})
+		if outline := outlineOf(object); len(outline.Columns) > 0 {
+			names.Outlines[key] = outline
+		}
 	}
 	fids := make([]int, 0, len(database.fks))
 	for id := range database.fks {
@@ -308,6 +312,17 @@ func (s *Server) namesOf(database *DB, ref m.DatabaseRef) m.NamesAndEdges {
 	names.NotRead = append([]m.UnreadKind(nil), database.notRead...)
 	names.DefaultSchema = "dbo"
 	return names
+}
+
+func outlineOf(object *fakeObject) m.Outline {
+	var outline m.Outline
+	if object.zeroCols {
+		return outline
+	}
+	for _, column := range object.cols {
+		outline.Columns = append(outline.Columns, m.OutlineColumn{Name: column.Name, Type: column.Type, Nullable: column.Nullable})
+	}
+	return outline
 }
 
 func (c *conn) Detail(ctx context.Context, ref m.DatabaseRef, key m.ObjectKey) (m.ObjectDetail, m.ReadEvidence, error) {

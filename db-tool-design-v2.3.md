@@ -41,12 +41,12 @@ From the user [R]:
 - Read-only comes first.
 - MCP is off by default and not wanted while connected to a live source.
 
-Decided on 2026-12-16, not yet built. Where they differ from the sections below, they win:
+Decided on 2026-12-16. Where they differ from the sections below, they win:
 
 - **The purpose comes first: an object is never filed under the wrong database, and never listed twice.** In the tool that prompted this one, tables of one database appeared under another on the same server. So a check of the server alone is not enough: the database that answered is checked on every read.
-- **No approval step.** After connecting, every database the login can open loads by itself, live ones included. Each database's identity is remembered, and only a difference is reported. The environment stays, set on the connection with exceptions per database; not set counts as live. Live is not refreshed by itself after the first load.
-- **What is useful at once is loaded at once:** schemas, objects, columns with types, keys, foreign keys, indexes and parameters, read once for the whole database. Measured for 5,000 tables with 100,000 columns: about 0.2 s as plain lists. Everything else is read when it is opened, twice and compared as in §5.2.
-- **Levels differ per engine.** SQL Server and PostgreSQL have connection, database, schema, object. In MySQL and MariaDB database and schema are the same thing, and one connection reads them all, so each row's own schema name says where it belongs, never the question that was asked. SQLite has file and object, plus attached files. The adapter declares its levels; the core and the window do not assume them.
+- **No approval step** (not yet built). After connecting, every database the login can open loads by itself, live ones included. Each database's identity is remembered, and only a difference is reported. The environment stays, set on the connection with exceptions per database; not set counts as live. Live is not refreshed by itself after the first load.
+- **What is useful at once is loaded at once:** schemas, objects, columns with types, keys, foreign keys, indexes and parameters, read once for the whole database (built, §4.4). Everything else is read when it is opened, twice and compared as in §5.2.
+- **Levels differ per engine** (not yet built). SQL Server and PostgreSQL have connection, database, schema, object. In MySQL and MariaDB database and schema are the same thing, and one connection reads them all, so each row's own schema name says where it belongs, never the question that was asked. SQLite has file and object, plus attached files. The adapter declares its levels; the core and the window do not assume them.
 - **Each engine gets its own way to a consistent read.** SQL Server does not version its metadata, so a transaction does not help there. PostgreSQL and SQLite (WAL) can use a transaction. MySQL is to be tested.
 
 Recommended by both reviews and adopted as defaults, which the user can change:
@@ -205,13 +205,13 @@ Index parts are columns, expressions or "not accessible". They are never assumed
 | Unit | Content | Read when |
 |---|---|---|
 | **Server** | Databases, their evidence and state, the login and its rights | Connect, server refresh |
-| **Names and edges** | For one database: schemas, every visible object's key, schema, name and kind, and every visible foreign key. One pair, published together. | The database is expanded, or search asks for it |
-| **Detail** | For one object: columns, indexes, keys, constraints, triggers | After the names, in the background; and when the object is opened |
-| **Source** | Definition text, or DDL generated from the detail | Definition text after the details, in the background; and when its tab is opened |
+| **Names, outlines and edges** | For one database: schemas, every visible object's key, schema, name and kind, its outline, and every visible foreign key. Published together. | The database is expanded, or search asks for it |
+| **Detail** | For one object: columns, indexes, keys, constraints, triggers | The object is opened |
+| **Source** | Definition text, or DDL generated from the detail | Its tab is opened |
 
-**The whole structure is read after the names.** Up to 200 objects share one call, details first and then definition text, with the objects on screen at the front. Each object still has its own request, its own two passes and its own verdict at the gate (§5.3), so one changing object does not affect the others. The database row says how many of its objects are read, and the run can be stopped and continued. If a call times out it is split in halves, so that one locked object does not block the rest. Opening an object never waits for its turn. On live and unset databases this starts only when the user loads the names, never by itself.
+**What is useful at once comes in one read.** The names read also brings an outline of every object: its columns with their types, its keys and indexes with their columns, and its parameters. The tree, search and completion work from that. The object list is read twice as in §5.2, and the outlines once, between the two. A change to an object moves its modification time, so the second read of the list shows it. Each outline row names its own object, and a row whose object is not in the list makes the whole read unusable. On SQL Server 2019, 5,000 tables with 100,000 columns take about 0.55 s.
 
-Nothing else is loaded. Units live in memory only. Opening an object always reads it live. At most 100,000 detail and source units are held. The least recently used units are dropped from memory first, and a displayed unit never is. Object kinds the adapter does not read are listed by name and count under the database. Within an object, a feature the adapter finds but cannot show, such as a temporal period column, is named in a "not shown in this version" line, and generated DDL for that object is marked incomplete.
+Nothing else is loaded. Units live in memory only. Opening an object always reads it live. At most 500 detail and source units are held. The least recently used units are dropped from memory first, and a displayed unit never is. Object kinds the adapter does not read are listed by name and count under the database. Within an object, a feature the adapter finds but cannot show, such as a temporal period column, is named in a "not shown in this version" line, and generated DDL for that object is marked incomplete.
 
 ---
 
@@ -376,7 +376,7 @@ This example shows a restricted login, to illustrate the partial states. DDL gen
 | V1 | The name list against `INFORMATION_SCHEMA`, for the kinds both cover |
 | V2 | Repeated names within a schema and class |
 | V3 | Each name resolved by the server returns the listed key |
-| V4 | Columns of loaded objects against the second source; objects not loaded are listed as not checked |
+| V4 | Columns of every listed table and view, and of every loaded detail, against the second source |
 | V5 | Each loaded unit against a fresh read |
 | V6 | The database evidence against its approval |
 

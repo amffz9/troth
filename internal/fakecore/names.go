@@ -78,7 +78,6 @@ func (f *Fake) LoadNames(ctx context.Context, id m.ProfileID, dbID m.DatabaseID)
 		db.loaded = true
 		at := f.now()
 		db.names = api.Unit{State: api.UnitRead, Mark: namesMark(db, at)}
-		f.startIntrospection(conn, db)
 	}
 	f.emit(api.Event{Profile: id, Database: dbID})
 	return f.namesView(conn, db), nil

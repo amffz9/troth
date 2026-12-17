@@ -52,7 +52,6 @@ type Core struct {
 	closeDone      chan struct{} // closed when the first Close has finished
 	beforeAutoRead func()        // test hook: runs before a queued automatic read starts
 	afterAutoRead  func()        // test hook: runs when a queued automatic read has returned
-	introspects    bool          // names are followed by an introspection; off in tests of single reads
 }
 
 var _ api.Core = (*Core)(nil)
@@ -77,7 +76,6 @@ func New(adapter m.Adapter, creds Credentials, store *config.Store, clock Clock,
 		stop:        stop,
 		profiles:    map[m.ProfileID]*profileState{},
 		subscribers: map[int]func(api.Event){},
-		introspects: true,
 
 		wake:         make(chan struct{}, 1),
 		stopDispatch: make(chan struct{}),
@@ -189,7 +187,7 @@ func DefaultLimits() Limits {
 		OpenTimeout:      15 * time.Second,
 		CallTimeout:      30 * time.Second,
 		MaxAttempts:      3,
-		MaxHeldUnits:     100_000,
+		MaxHeldUnits:     500,
 		FocusRefreshAge:  5 * time.Minute,
 		VerifyResolveMax: 500,
 	}

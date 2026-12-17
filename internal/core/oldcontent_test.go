@@ -104,22 +104,6 @@ func TestForeignKeyDroppedSinceTheNamesIsNotGenerated(t *testing.T) {
 	}
 }
 
-// One call reads many objects. If it fails, all of them were meant to be
-// refreshed and none was.
-func TestFailedBatchLeavesNoObjectCurrent(t *testing.T) {
-	f := newIntrospected(t, m.EnvDev)
-	f.introspected(t)
-	f.catalog.FailNext("details", &m.Error{Kind: m.ErrOther, Message: "planted"})
-
-	f.introspected(t)
-
-	for _, name := range []string{"Orders", "Customers", "OrderLines", "vOrders"} {
-		if mark := f.heldObject(f.profileID, f.billingKey(name)).Unit.Mark; mark.Kind != api.MarkStale {
-			t.Errorf("%s: %+v", name, mark)
-		}
-	}
-}
-
 func TestDatabaseTriggerBelongsToNoSchema(t *testing.T) {
 	ref := m.DatabaseRef{ID: "d1", Name: "HR"}
 	trigger := m.Object{Key: m.ObjectKey{DB: ref.ID, Class: m.ClassDBTrigger, ID: "7"}, Name: "NoDrops"}
