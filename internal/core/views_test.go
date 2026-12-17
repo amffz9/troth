@@ -15,8 +15,8 @@ func TestMark_Read(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	view := f.loadNames(f.profileID, f.billingID)
 	mark := view.Database.Names.Mark
-	if mark.Kind != api.MarkRead || mark.At == nil || len(mark.Reasons) == 0 {
-		t.Fatalf("read mark with a time and words: %+v", mark)
+	if mark.Kind != api.MarkRead || mark.At == nil || len(mark.Reasons) > 0 {
+		t.Fatalf("a read in order has a time and needs no words: %+v", mark)
 	}
 }
 
