@@ -234,7 +234,7 @@ describe("A query and its results", { skip }, () => {
     await page.eval(`[...document.querySelectorAll('.result-choices button')].at(-1).click()`);
     await page.waitFor(`document.querySelector('.run-messages .is-error')`);
     assert.match(await page.text(".run-messages"), /Line 2/);
-    await page.waitFor(editor(".sql-error"));
+    await page.waitFor(`!!${editor(".sql-error")}`);
     await pressButton(page, ".run-messages .link", "Line 2");
     await editorHasFocus(page);
     await page.type("x");
