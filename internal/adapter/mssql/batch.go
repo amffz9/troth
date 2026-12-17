@@ -48,7 +48,7 @@ func (c *conn) runRead(ctx context.Context, database, statementID string, sectio
 			}
 			result.features, result.sections = features, sections(features)
 		}
-		text := buildReadBatch(c.lockTimeoutMS(), result.sections, 2, c.activeHook())
+		text := buildReadBatch(result.sections, 2, c.activeHook())
 		sent.Store(&text)
 		sets, err := readAll(ctx, session, text, args...)
 		if err != nil {
@@ -82,7 +82,7 @@ func (c *conn) sessionFeatures(ctx context.Context, session *sql.Conn) (map[stri
 	if socket != nil && socket.features != nil {
 		return socket.features, nil
 	}
-	sets, err := readAll(ctx, session, capabilityBatch(c.lockTimeoutMS()))
+	sets, err := readAll(ctx, session, capabilityBatch)
 	if err != nil {
 		return nil, err
 	}

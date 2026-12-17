@@ -1,8 +1,8 @@
 // Package mssql is the SQL Server catalog adapter: it implements model.Adapter
 // and model.Conn with github.com/microsoft/go-mssqldb.
 //
-// It sends only the fixed catalog statements in statements*.go, opens one
-// small pool per database with each session logged in to that database, and
+// It sends only the fixed catalog statements in statements*.go, keeps one
+// session open per database, logged in to that database, and
 // reports what the server returned with the evidence of how it was read. It
 // never decides whether a result may be published; the core does.
 //
@@ -26,7 +26,7 @@
 //	decode_names.go   names, schemas, foreign keys and the "not read" list
 //	decode_detail.go  an object's detail, with its NotShown sentences
 //	decode_source.go  an object's source, and the second source
-//	session.go        pools, driver settings, and a call's deadline
+//	session.go        the kept sessions, driver settings, and a call's deadline
 //	transport.go      the connector and dialer that own the socket, and the
 //	                  evidence they record during a login
 //	tls.go            the TLS policies

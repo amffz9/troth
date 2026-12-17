@@ -18,7 +18,7 @@ import (
 func (c *conn) Server(ctx context.Context) (model.ServerInfo, []model.DatabaseEvidence, error) {
 	var info model.ServerInfo
 	var databases []model.DatabaseEvidence
-	text := serverBatch(c.lockTimeoutMS())
+	text := serverBatch
 	err := c.withSession(ctx, "master", func(ctx context.Context, session *sql.Conn) error {
 		sets, err := readAll(ctx, session, text)
 		if err != nil {
@@ -133,7 +133,7 @@ func (c *conn) Resolve(ctx context.Context, db model.DatabaseRef, name model.Qua
 	var key model.ObjectKey
 	resolution := model.ResolvedCannotTell
 	err := c.withSession(ctx, db.Name, func(ctx context.Context, session *sql.Conn) error {
-		sets, err := readAll(ctx, session, resolveBatch(c.lockTimeoutMS()), sql.Named("schema", name.Schema), sql.Named("name", name.Name))
+		sets, err := readAll(ctx, session, resolveBatch, sql.Named("schema", name.Schema), sql.Named("name", name.Name))
 		if err != nil {
 			return err
 		}

@@ -15,10 +15,11 @@ import (
 	"troth/internal/model"
 )
 
-// Sessions (§8): one small pool per database, each session logged in to that
-// database directly and never switched with USE. Every batch sets its own
-// session options (statements.go sessionSettingsSQL), so a pooled session
-// carries nothing over from its last use that the read relies on.
+// Sessions (§8): one per database, logged in to that database directly, never
+// switched with USE, and kept open until the connection is closed. Calls for the
+// same database take turns on it. Its options are set again before every use
+// (statements.go sessionSettingsSQL), so nothing a read relies on is carried
+// over from the last use.
 
 // poolFor returns the pool for database, creating it on first use.
 func (c *conn) poolFor(database string) (*sql.DB, error) {
@@ -38,9 +39,7 @@ func (c *conn) poolFor(database string) (*sql.DB, error) {
 	driverConnector.Dialer = dialer{c.transport}
 	pool := sql.OpenDB(&connector{transport: c.transport, driverSide: driverConnector, loginTimeout: c.opts.CallTimeout})
 	pool.SetMaxOpenConns(c.opts.PoolSize)
-	pool.SetMaxIdleConns(1)
-	pool.SetConnMaxIdleTime(2 * time.Minute)
-	pool.SetConnMaxLifetime(30 * time.Minute)
+	pool.SetMaxIdleConns(c.opts.PoolSize) // and no age limit: a session is kept
 	c.pools[database] = pool
 	return pool, nil
 }
@@ -79,11 +78,9 @@ func (c *conn) driverConfig(database string) (msdsn.Config, error) {
 	return config, nil
 }
 
-// withSession checks out a session in database, runs read on it and returns
-// a classified error. Every public call uses exactly one session, so the
-// default deadline set here is the one deadline of that call. The call ends
-// at its deadline plus Options.Grace whatever the network does: past that,
-// the socket is closed and the session discarded (§5.1).
+// withSession runs read on database's session and returns a classified error.
+// Every public call uses exactly one session, so the default deadline set here
+// is the one deadline of that call.
 func (c *conn) withSession(ctx context.Context, database string, read func(context.Context, *sql.Conn) error) error {
 	pool, err := c.poolFor(database)
 	if err != nil {
@@ -96,32 +93,78 @@ func (c *conn) withSession(ctx context.Context, database string, read func(conte
 		deadline, _ := ctx.Deadline()
 		c.transport.hooks.call(func() { c.transport.hooks.checkout(database, deadline) })
 	}
-	slot := &attemptSlot{}
-	session, err := pool.Conn(context.WithValue(ctx, attemptSlotKey{}, slot))
+	session, err := c.preparedSession(ctx, pool)
 	if err != nil {
-		return classify(ctx, err, phaseConnect, slot.get(), c.password)
+		return err
 	}
-	socket := c.socketOf(session)
+	if err := c.runOn(ctx, session, read); err != nil {
+		return err
+	}
+	return session.Close() // back to the pool, still open
+}
 
-	readCtx, stopRead := context.WithCancel(ctx)
-	defer stopRead()
+// idleSessionAnswersWithin is how long a session that was kept open gets to
+// answer before it is taken for dead. The settings it is asked to make need no
+// lock and read nothing.
+const idleSessionAnswersWithin = 5 * time.Second
+
+// preparedSession takes a session from the pool, which logs in if there is
+// none, and makes its settings. That also shows whether a kept session still
+// works: it may have died unnoticed, for example while the computer slept.
+// Nothing has been read at that point, so a dead one is replaced by a new
+// login, once. The caller closes the session.
+func (c *conn) preparedSession(ctx context.Context, pool *sql.DB) (*sql.Conn, error) {
+	makeSettings := func(ctx context.Context, session *sql.Conn) error {
+		_, err := readAll(ctx, session, sessionSettingsSQL(c.lockTimeoutMS()))
+		return err
+	}
+	for firstTry := true; ; firstTry = false {
+		slot := &attemptSlot{}
+		session, err := pool.Conn(context.WithValue(ctx, attemptSlotKey{}, slot))
+		if err != nil {
+			return nil, classify(ctx, err, phaseConnect, slot.get(), c.password)
+		}
+		wasKept := slot.get() == nil // no login was needed
+		limit, cancel := ctx, context.CancelFunc(func() {})
+		if wasKept {
+			limit, cancel = context.WithTimeout(ctx, idleSessionAnswersWithin)
+		}
+		err = c.runOn(limit, session, makeSettings)
+		cancel()
+		if err == nil {
+			return session, nil
+		}
+		if !wasKept || !firstTry || ctx.Err() != nil {
+			return nil, err
+		}
+	}
+}
+
+// runOn does work on a session and returns a classified error. It ends at
+// ctx's deadline plus Options.Grace whatever the network does: past that, the
+// socket is closed and the session discarded (§5.1). After an error the
+// session is closed; after success it is the caller's.
+func (c *conn) runOn(ctx context.Context, session *sql.Conn, work func(context.Context, *sql.Conn) error) error {
+	socket := c.socketOf(session)
+	workCtx, stopWork := context.WithCancel(ctx)
+	defer stopWork()
 	if socket != nil {
-		go endReadOnSocketFailure(readCtx, stopRead, socket)
+		go endReadOnSocketFailure(workCtx, stopWork, socket)
 	}
 	done := make(chan error, 1)
-	go func() { done <- read(readCtx, session) }()
+	go func() { done <- work(workCtx, session) }()
 
 	select {
 	case err := <-done:
-		return c.finishSession(ctx, session, socket, err)
+		return c.closeAfterError(ctx, session, socket, err)
 	case <-ctx.Done():
 	}
 	select {
 	case err := <-done:
-		return c.finishSession(ctx, session, socket, err)
+		return c.closeAfterError(ctx, session, socket, err)
 	case <-time.After(c.opts.Grace):
 	}
-	// The driver did not end the read in time: close the socket under it.
+	// The driver did not end the work in time: close the socket under it.
 	if socket != nil {
 		socket.Close()
 	}
@@ -161,15 +204,15 @@ func endReadOnSocketFailure(readCtx context.Context, stopRead context.CancelFunc
 	}
 }
 
-// finishSession classifies the read's result and returns the session to the
-// pool only when it is known to be clean: after success, a lock timeout, an
-// object not found, or another engine error, all of which leave the session
-// usable. Anything else may have left it mid-batch, so it is discarded.
-func (c *conn) finishSession(ctx context.Context, session *sql.Conn, socket *watchedSocket, err error) error {
-	defer session.Close()
+// closeAfterError classifies an error and closes the session. It goes back to
+// the pool only when it is known to be clean: after a lock timeout, an object
+// not found, or another engine error, all of which leave the session usable.
+// Anything else may have left it mid-batch, so it is discarded.
+func (c *conn) closeAfterError(ctx context.Context, session *sql.Conn, socket *watchedSocket, err error) error {
 	if err == nil {
 		return nil
 	}
+	defer session.Close()
 	if failure := socket.failure(); failure != nil && ctx.Err() == nil {
 		err = batchErrors{err, failure} // the driver may not have reported it
 	}

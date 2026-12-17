@@ -23,7 +23,8 @@ type Options struct {
 	// Grace is how long a call waits after its deadline for the driver to
 	// cancel cleanly before the socket is closed. Default 1s.
 	Grace time.Duration
-	// PoolSize is the most sessions open per database. Default 2.
+	// PoolSize is how many sessions are kept per database. Default 1; tests use
+	// more to have two reads at once.
 	PoolSize int
 	// RootCAs replaces the system roots for the verify policy. Nil uses the
 	// system pool.
@@ -44,7 +45,7 @@ func (o Options) withDefaults() Options {
 		o.Grace = time.Second
 	}
 	if o.PoolSize <= 0 {
-		o.PoolSize = 2
+		o.PoolSize = 1
 	}
 	return o
 }

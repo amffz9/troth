@@ -51,9 +51,9 @@ func newTwoServers(t *testing.T) twoServers {
 	return twoServers{proxy: proxy, first: first, second: second, dbName: dbName, profile: profile}
 }
 
-func (s twoServers) open(t *testing.T) model.Conn {
+func (s twoServers) open(t *testing.T, opts Options) model.Conn {
 	t.Helper()
-	conn, err := openProfile(withTimeout(t, 30*time.Second), s.profile, s.first.Password, Options{})
+	conn, err := openProfile(withTimeout(t, 30*time.Second), s.profile, s.first.Password, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func tableNames(listing model.NamesAndEdges) string {
 // not that of the newest login.
 func TestServerDescribesItsOwnSession(t *testing.T) {
 	servers := newTwoServers(t)
-	conn := servers.open(t)
+	conn := servers.open(t, Options{})
 	before, _, err := conn.Server(withTimeout(t, 30*time.Second))
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestServerDescribesItsOwnSession(t *testing.T) {
 	if after.CertSHA256 != before.CertSHA256 || after.CertSHA256 == "" {
 		t.Errorf("server %s reported with certificate %s; its certificate is %s", after.ServerName, after.CertSHA256, before.CertSHA256)
 	}
-	other, _, err := servers.open(t).Server(withTimeout(t, 30*time.Second))
+	other, _, err := servers.open(t, Options{}).Server(withTimeout(t, 30*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestOneCheckoutPerCall(t *testing.T) {
 // The waiting read finishes wholly on the first server.
 func TestReadStaysOnItsServer(t *testing.T) {
 	servers := newTwoServers(t)
-	conn := servers.open(t)
+	conn := servers.open(t, Options{PoolSize: 2}) // two calls at once
 	pause := newPauser(t, admin(t, servers.first, servers.dbName), admin(t, servers.first, "master"))
 	pause.install(conn, "pass2:objects")
 	var meanwhile model.Stamp
@@ -200,7 +200,7 @@ func TestReadStaysOnItsServer(t *testing.T) {
 // for 2022 name catalog columns 2019 does not have.
 func TestReplacementServerIsAskedForItsFeatures(t *testing.T) {
 	servers := newTwoServers(t)
-	conn := servers.open(t)
+	conn := servers.open(t, Options{})
 	listing, _ := readNames(t, conn, servers.dbName)
 	readDetail(t, conn, servers.dbName, mustFind(t, listing, "dbo", "OnFirst", model.ClassTable).Key)
 
@@ -393,8 +393,7 @@ func TestRestartPresentsNewCertificate(t *testing.T) {
 			}
 			t.Logf("certificate before the restart %s, after it %s", before.CertSHA256, after.CertSHA256)
 
-			_, err = open.Probe(ctx, dbRef("master")) // its pooled session died with the restart
-			expectKind(t, err, model.ErrInterrupted)
+			// Its kept session died with the restart, so the call logs in again.
 			_, err = open.Probe(ctx, dbRef("master"))
 			requirePresented(t, err, after.CertSHA256)
 		})

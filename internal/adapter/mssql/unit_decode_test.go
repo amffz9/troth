@@ -323,8 +323,8 @@ func TestStatementsFixed(t *testing.T) {
 			t.Fatal("a production statement contains the test hook")
 		}
 	}
-	first := buildReadBatch(5000, detailSections(everyFeature), 2, nil)
-	second := buildReadBatch(5000, detailSections(everyFeature), 2, nil)
+	first := buildReadBatch(detailSections(everyFeature), 2, nil)
+	second := buildReadBatch(detailSections(everyFeature), 2, nil)
 	if first != second || !strings.Contains(first, "@id") {
 		t.Fatal("the detail batch is not one fixed parameterised text")
 	}

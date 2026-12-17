@@ -28,8 +28,11 @@ import (
 // forObjects puts the parameters @id1, @id2... there, one per object. To run one
 // in a query window, replace @ids with OBJECT_ID(N'dbo.Orders').
 
-// sessionSettingsSQL starts every batch. A session from the pool may have
-// been reset by the driver, so each batch sets what it relies on itself.
+// sessionSettingsSQL is sent on its own before every use of a session
+// (withSession), because a session from the pool has been reset by the driver.
+// It must not be part of the batch that reads: changing ARITHABORT or DATEFORMAT
+// there makes the server compile every statement after it again, every time,
+// which made reading 200 tables take six times as long.
 // LOCK_TIMEOUT: the server's default is to wait forever (§5.1); live test
 // C7b shows it also bounds waits in catalog reads. XACT_ABORT ON makes the
 // first error end the batch, so nothing is read after a failure.
@@ -356,11 +359,11 @@ func secondSourceSections(map[string]bool) []section {
 // "pass2:<section>" (just before that section), or "trailer".
 type hookPoint string
 
-// buildReadBatch assembles one read (§5.1): settings, header stamp, every
+// buildReadBatch assembles one read (§5.1): header stamp, every
 // section, every section again in the same order, trailer stamp. passes is
 // 2 in production; the scale test C8 also times 1 to measure the cost of the
 // second pass on its own.
-func buildReadBatch(lockTimeoutMS int, sections []section, passes int, hook func(hookPoint) string) string {
+func buildReadBatch(sections []section, passes int, hook func(hookPoint) string) string {
 	var batch strings.Builder
 	insertHook := func(point hookPoint) {
 		if hook == nil {
@@ -370,7 +373,6 @@ func buildReadBatch(lockTimeoutMS int, sections []section, passes int, hook func
 			batch.WriteString(statement + "\n")
 		}
 	}
-	batch.WriteString(sessionSettingsSQL(lockTimeoutMS))
 	batch.WriteString("-- header\n" + stampSQL + ";\n")
 	for pass := 1; pass <= passes; pass++ {
 		for _, s := range sections {
@@ -383,26 +385,18 @@ func buildReadBatch(lockTimeoutMS int, sections []section, passes int, hook func
 	return batch.String()
 }
 
-// The batches that are not double-pass reads, each with the session
-// settings first.
-
-func serverBatch(lockTimeoutMS int) string {
-	return sessionSettingsSQL(lockTimeoutMS) + serverInfoSQL + ";\n" + databasesSQL + ";\n"
-}
-
-func capabilityBatch(lockTimeoutMS int) string {
-	return sessionSettingsSQL(lockTimeoutMS) + capabilitySQL + ";\n"
-}
-
-func resolveBatch(lockTimeoutMS int) string {
-	return sessionSettingsSQL(lockTimeoutMS) + resolveSQL + ";\n"
-}
+// The batches that are not double-pass reads.
+var (
+	serverBatch     = serverInfoSQL + ";\n" + databasesSQL + ";\n"
+	capabilityBatch = capabilitySQL + ";\n"
+	resolveBatch    = resolveSQL + ";\n"
+)
 
 // allStatements lists every text this adapter can send with the given lock
 // timeout, for every combination of optional views and columns. Used by
 // row X4.
 func allStatements(lockTimeoutMS int) []string {
-	out := []string{capabilityBatch(lockTimeoutMS), resolveBatch(lockTimeoutMS), serverBatch(lockTimeoutMS)}
+	out := []string{sessionSettingsSQL(lockTimeoutMS), capabilityBatch, resolveBatch, serverBatch}
 	for mask := 0; mask < 1<<len(optionalViews); mask++ {
 		present := map[string]bool{}
 		for i, v := range optionalViews {
@@ -410,19 +404,19 @@ func allStatements(lockTimeoutMS int) []string {
 				present[v.view] = true
 			}
 		}
-		out = append(out, buildReadBatch(lockTimeoutMS, namesSections(present), 2, nil))
+		out = append(out, buildReadBatch(namesSections(present), 2, nil))
 	}
 	for _, features := range detailFeatureCombinations() {
 		for _, count := range objectReadSizes {
-			out = append(out, buildReadBatch(lockTimeoutMS, forObjects(count, detailSections)(features), 2, nil))
+			out = append(out, buildReadBatch(forObjects(count, detailSections)(features), 2, nil))
 		}
 	}
 	for _, count := range objectReadSizes {
-		out = append(out, buildReadBatch(lockTimeoutMS, forObjects(count, sourceSections)(nil), 2, nil))
+		out = append(out, buildReadBatch(forObjects(count, sourceSections)(nil), 2, nil))
 	}
 	out = append(out,
-		buildReadBatch(lockTimeoutMS, nil, 2, nil), // probe: stamps only
-		buildReadBatch(lockTimeoutMS, secondSourceSections(nil), 2, nil),
+		buildReadBatch(nil, 2, nil), // probe: stamps only
+		buildReadBatch(secondSourceSections(nil), 2, nil),
 	)
 	sort.Strings(out)
 	return out

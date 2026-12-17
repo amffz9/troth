@@ -21,6 +21,21 @@ func median(durations []time.Duration) time.Duration {
 	return sorted[len(sorted)/2]
 }
 
+// createManyTables makes 5,000 tables of 20 columns, each with a primary key.
+func createManyTables(t *testing.T, database *sql.DB) {
+	t.Helper()
+	var columns []string
+	for i := 2; i <= 20; i++ {
+		typ := []string{"int NULL", "nvarchar(50) NULL", "decimal(12,2) NULL", "datetime2(3) NULL"}[i%4]
+		columns = append(columns, fmt.Sprintf("C%d %s", i, typ))
+	}
+	adminExec(t, database, `SET NOCOUNT ON; DECLARE @i int = 1, @s nvarchar(max);
+WHILE @i <= 5000 BEGIN
+  SET @s = N'CREATE TABLE dbo.T' + CAST(@i AS nvarchar(10)) + N' (C1 int NOT NULL CONSTRAINT PK_T' + CAST(@i AS nvarchar(10)) + N' PRIMARY KEY, `+strings.Join(columns, ", ")+`)';
+  EXEC (@s); SET @i += 1;
+END`)
+}
+
 // C8: 5,000 tables of 20 columns, and 300 databases. Correct results, and
 // measurements recorded with no thresholds, including the cost of the second
 // pass measured on its own.
@@ -41,16 +56,7 @@ func TestC8Scale(t *testing.T) {
 			master := admin(t, container, "master")
 			setup := time.Now()
 			adminExec(t, master, "CREATE DATABASE big")
-			var cols []string
-			for i := 2; i <= 20; i++ {
-				typ := []string{"int NULL", "nvarchar(50) NULL", "decimal(12,2) NULL", "datetime2(3) NULL"}[i%4]
-				cols = append(cols, fmt.Sprintf("C%d %s", i, typ))
-			}
-			adminExec(t, admin(t, container, "big"), `SET NOCOUNT ON; DECLARE @i int = 1, @s nvarchar(max);
-WHILE @i <= 5000 BEGIN
-  SET @s = N'CREATE TABLE dbo.T' + CAST(@i AS nvarchar(10)) + N' (C1 int NOT NULL CONSTRAINT PK_T' + CAST(@i AS nvarchar(10)) + N' PRIMARY KEY, `+strings.Join(cols, ", ")+`)';
-  EXEC (@s); SET @i += 1;
-END`)
+			createManyTables(t, admin(t, container, "big"))
 			for from := 1; from <= 300; from += 25 {
 				adminExec(t, master, fmt.Sprintf(`SET NOCOUNT ON; DECLARE @i int = %d, @s nvarchar(max);
 WHILE @i <= %d BEGIN
@@ -135,7 +141,7 @@ END`, from, from+24))
 			rows := map[int]int{}
 			for i := 0; i < 3; i++ {
 				for _, passes := range []int{1, 2} {
-					text := buildReadBatch(adapterConn.lockTimeoutMS(), secs, passes, nil)
+					text := buildReadBatch(secs, passes, nil)
 					start := time.Now()
 					err := adapterConn.withSession(withTimeout(t, 5*time.Minute), "big", func(ctx context.Context, session *sql.Conn) error {
 						sets, err := readAll(ctx, session, text)
@@ -211,7 +217,7 @@ END`, from, from+24))
 			t.Logf("  detail, one table in a small database: %v %v", median(smallDetailT), smallDetailT)
 			t.Logf("  names, an empty database among 300:    %v %v", median(smallNames), smallNames)
 			t.Logf("  heap after three big names reads:      %+d KiB (rough; includes garbage)", (int64(memStats.HeapAlloc)-int64(heapBefore))/1024)
-			t.Logf("  names statement text:                  %d bytes", len(buildReadBatch(adapterConn.lockTimeoutMS(), secs, 2, nil)))
+			t.Logf("  names statement text:                  %d bytes", len(buildReadBatch(secs, 2, nil)))
 		})
 	}
 }
