@@ -283,3 +283,32 @@ func (s seen) isNamedBy(path []string) bool {
 	}
 	return true
 }
+
+// Output is what a SELECT puts out, as far as it is known from the structure.
+type Output struct {
+	Columns []OutputColumn
+	// Unknown is the first table, as written, that is not among the names.
+	Unknown string
+}
+
+type OutputColumn struct {
+	Name, Type string // Type is empty where it is not known
+	Nullable   bool
+}
+
+// OutputOf returns what the first query of a statement puts out.
+func OutputOf(statement sqltext.Statement, catalog Catalog) Output {
+	var out Output
+	r := resolver{catalog: catalog, own: catalog.own(), reading: sqltext.Read(statement), busy: map[*sqltext.Block]bool{}}
+	first := r.reading.Blocks[0]
+	for _, source := range r.allOf(first) {
+		if isTable := source.source.Query == nil && r.queryOf(source.source) == nil; isTable && source.object == nil && out.Unknown == "" {
+			out.Unknown = strings.Join(source.source.Parts, ".")
+		}
+	}
+	columns, _ := r.output(first)
+	for _, column := range columns {
+		out.Columns = append(out.Columns, OutputColumn{Name: column.name, Type: column.dataType, Nullable: column.nullable})
+	}
+	return out
+}

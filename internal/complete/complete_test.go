@@ -9,6 +9,7 @@ import (
 
 	"troth/internal/api"
 	m "troth/internal/model"
+	"troth/internal/sqltext"
 )
 
 // shop is a connection with three databases. Audit and Shop both have a table
@@ -347,4 +348,26 @@ func TestNeverFails(t *testing.T) {
 	}
 	At(api.CompletionWanted{Text: "SELECT ", At: 900}, catalog)
 	At(api.CompletionWanted{Text: "SELECT ", At: -1}, Catalog{})
+}
+
+func TestOutputOf(t *testing.T) {
+	cases := map[string]string{
+		"SELECT * FROM dbo.Orders": "Id int, CustomerId int, Placed datetime2",
+		"SELECT o.Id AS No, c.*, 1 + 1 FROM dbo.Orders o, Audit..Customers c": "No int, Id int, ChangedBy nvarchar(50),  ",
+		"WITH x AS (SELECT Placed FROM dbo.Orders) SELECT * FROM x":           "Placed datetime2",
+		"SELECT COUNT(*) AS Many FROM dbo.Nothing":                            "Many , unknown dbo.Nothing",
+	}
+	for text, want := range cases {
+		out := OutputOf(sqltext.Statements(text)[0], shop())
+		var parts []string
+		for _, column := range out.Columns {
+			parts = append(parts, column.Name+" "+column.Type)
+		}
+		if out.Unknown != "" {
+			parts = append(parts, "unknown "+out.Unknown)
+		}
+		if got := strings.Join(parts, ", "); got != want {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
+	}
 }
