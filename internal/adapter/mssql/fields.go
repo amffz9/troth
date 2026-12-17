@@ -16,10 +16,20 @@ type fields struct {
 
 // fieldsOf returns a reader for row number rowIndex of set.
 func fieldsOf(section string, set resultSet, rowIndex int) *fields {
-	f := &fields{section: section, index: map[string]int{}, values: set.rows[rowIndex]}
+	return rowFields(section, set, columnIndex(set), rowIndex)
+}
+
+// columnIndex maps the column names of a set to their positions.
+func columnIndex(set resultSet) map[string]int {
+	index := map[string]int{}
 	for i, name := range set.columns {
-		f.index[name] = i
+		index[name] = i
 	}
+	return index
+}
+
+func rowFields(section string, set resultSet, index map[string]int, rowIndex int) *fields {
+	f := &fields{section: section, index: index, values: set.rows[rowIndex]}
 	if len(set.columns) != len(f.values) {
 		f.err = invalidRead("%s: %d column names for %d values", section, len(set.columns), len(f.values))
 	}
@@ -28,8 +38,9 @@ func fieldsOf(section string, set resultSet, rowIndex int) *fields {
 
 // each calls read for every row of set and stops at the first error.
 func each(section string, set resultSet, read func(f *fields) error) error {
+	index := columnIndex(set) // once for all rows: a database can have 100,000 columns
 	for i := range set.rows {
-		f := fieldsOf(section, set, i)
+		f := rowFields(section, set, index, i)
 		if err := read(f); err != nil {
 			return err
 		}

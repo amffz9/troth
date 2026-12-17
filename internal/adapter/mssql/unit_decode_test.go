@@ -2,6 +2,7 @@ package mssql
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -85,23 +86,23 @@ func TestC7dContentDiffersWithEqualModifyDate(t *testing.T) {
 
 // namesPass is a names read in which dbo.Orders has a foreign key to the
 // object referencedID, whose column name this login cannot read.
-func namesPass(t *testing.T, referencedID int64) []resultSet {
-	return []resultSet{
-		setFor(t, namesContextSQL, row{"default_schema": "dbo"}),
-		setFor(t, namesSchemasSQL, row{"schema_id": int64(1), "name": "dbo"}),
-		setFor(t, namesObjectsSQL,
+func namesPass(t *testing.T, referencedID int64) sectionSets {
+	return sectionSets{
+		"context": setFor(t, namesContextSQL, row{"default_schema": "dbo"}),
+		"schemas": setFor(t, namesSchemasSQL, row{"schema_id": int64(1), "name": "dbo"}),
+		"objects": setFor(t, namesObjectsSQL,
 			row{"object_id": int64(100), "schema_id": int64(1), "schema_name": "dbo", "name": "Orders", "type": "U", "parent_object_id": int64(0), "create_date": someDate, "modify_date": someDate},
 			row{"object_id": int64(101), "schema_id": int64(1), "schema_name": "dbo", "name": "FK_Orders_Region", "type": "F", "parent_object_id": int64(100), "create_date": someDate, "modify_date": someDate},
 		),
-		setFor(t, namesDatabaseTriggersSQL),
-		setFor(t, namesForeignKeysSQL, row{
+		"database_triggers": setFor(t, namesDatabaseTriggersSQL),
+		"foreign_keys": setFor(t, namesForeignKeysSQL, row{
 			"object_id": int64(101), "name": "FK_Orders_Region", "parent_object_id": int64(100), "referenced_object_id": referencedID,
 			"create_date": someDate, "on_delete": "NO_ACTION", "on_update": "NO_ACTION", "is_disabled": false, "is_not_trusted": false,
 		}),
-		setFor(t, namesForeignKeyColumnsSQL, row{
+		"foreign_key_columns": setFor(t, namesForeignKeyColumnsSQL, row{
 			"foreign_key_id": int64(101), "ordinal": int64(1), "from_column_id": int64(2), "from_column": "RegionId", "to_column_id": int64(1), "to_column": nil,
 		}),
-		setFor(t, namesNotReadSQL(nil), row{"kind": "user-defined data types", "n": int64(2)}, row{"kind": "plan guides", "n": int64(0)}),
+		"not_read": setFor(t, namesNotReadSQL(nil), row{"kind": "user-defined data types", "n": int64(2)}, row{"kind": "plan guides", "n": int64(0)}),
 	}
 }
 
@@ -156,7 +157,9 @@ func TestNotReadKinds(t *testing.T) {
 
 func TestNamesDuplicateKeyFails(t *testing.T) {
 	pass := namesPass(t, 100)
-	pass[2].rows = append(pass[2].rows, pass[2].rows[0])
+	objects := pass["objects"]
+	objects.rows = append(objects.rows, objects.rows[0])
+	pass["objects"] = objects
 
 	_, _, err := decodeNames("db1", nil, pass, true)
 
@@ -165,7 +168,9 @@ func TestNamesDuplicateKeyFails(t *testing.T) {
 
 func TestMissingColumnIsInvalidRead(t *testing.T) {
 	pass := namesPass(t, 100)
-	pass[1].columns = []string{"schema_id", "schema_name"} // as if the SELECT had changed
+	schemas := pass["schemas"]
+	schemas.columns = []string{"schema_id", "schema_name"} // as if the SELECT had changed
+	pass["schemas"] = schemas
 
 	_, _, err := decodeNames("db1", nil, pass, true)
 
@@ -371,5 +376,46 @@ func TestUserDefinedTypeNamesAreQuotedWhereNeeded(t *testing.T) {
 		if err != nil || len(columns) != 1 || columns[0] != c.want {
 			t.Errorf("%q.%q: got %v, want %s (%v)", c.schema, c.name, columns, c.want, err)
 		}
+	}
+}
+
+// An outline is filed under the object that its own rows name. Rows of an object
+// that is not in the list mean that something changed during the read.
+func TestOutlineIsFiledUnderItsOwner(t *testing.T) {
+	column := func(owner int64, name string) row {
+		described := intColumn(0, name)
+		delete(described, "column_id")
+		for _, notInOutline := range []string{"default_object_id", "rule_object_id", "xml_collection_id", "is_ansi_padded", "type_is_table"} {
+			delete(described, notInOutline)
+		}
+		described["owner_id"], described["has_default"] = owner, false
+		return described
+	}
+	pass := namesPass(t, 100)
+	pass["outline_columns"] = setFor(t, outlineColumnsSQL, column(100, "Id"), column(100, "RegionId"))
+	key := func(index int64, name, columnName string) row {
+		return row{"owner_id": int64(100), "index_id": index, "name": name, "is_unique": true, "is_primary_key": index == 1, "column_name": columnName}
+	}
+	pass["outline_keys"] = setFor(t, outlineKeysSQL, key(1, "PK_Orders", "Id"), key(2, "UQ_Orders", "RegionId"), key(2, "UQ_Orders", "Id"))
+
+	names, mismatch, err := decodeNames("db1", nil, pass, true)
+
+	if err != nil || mismatch != "" {
+		t.Fatalf("error %v, mismatch %q", err, mismatch)
+	}
+	want := model.Outline{
+		Columns: []model.OutlineColumn{{Name: "Id", Type: "int"}, {Name: "RegionId", Type: "int"}},
+		Keys: []model.OutlineKey{
+			{Name: "PK_Orders", Primary: true, Unique: true, Columns: []string{"Id"}},
+			{Name: "UQ_Orders", Unique: true, Columns: []string{"RegionId", "Id"}},
+		},
+	}
+	if got := names.Outlines[names.Objects[0].Key]; !reflect.DeepEqual(got, want) || len(names.Outlines) != 1 {
+		t.Errorf("outlines %+v", names.Outlines)
+	}
+
+	pass["outline_columns"] = setFor(t, outlineColumnsSQL, column(999, "Id"))
+	if _, mismatch, _ := decodeNames("db1", nil, pass, true); !strings.Contains(mismatch, "object 999") {
+		t.Errorf("a column of an unlisted object was accepted: %q", mismatch)
 	}
 }

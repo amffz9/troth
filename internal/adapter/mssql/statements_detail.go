@@ -373,19 +373,19 @@ ORDER BY s.object_id`
 // detailSections lists the detail read's sections in batch order.
 func detailSections(features map[string]bool) []section {
 	return []section{
-		{"object", objectSQL},
-		{"table", detailTableSQL(features)},
-		{"columns", detailColumnsSQL(features)},
-		{"indexes", detailIndexesSQL},
-		{"index_columns", detailIndexColumnsSQL(features)},
-		{"storage", detailStorageSQL},
-		{"checks", detailChecksSQL},
-		{"foreign_keys", detailForeignKeysSQL},
-		{"triggers", detailTriggersSQL},
-		{"trigger_events", detailTriggerEventsSQL},
-		{"parameters", detailParametersSQL},
-		{"synonym", detailSynonymSQL},
-		{"sequence", detailSequenceSQL},
+		{name: "object", sql: objectSQL},
+		{name: "table", sql: detailTableSQL(features)},
+		{name: "columns", sql: detailColumnsSQL(features)},
+		{name: "indexes", sql: detailIndexesSQL},
+		{name: "index_columns", sql: detailIndexColumnsSQL(features)},
+		{name: "storage", sql: detailStorageSQL},
+		{name: "checks", sql: detailChecksSQL},
+		{name: "foreign_keys", sql: detailForeignKeysSQL},
+		{name: "triggers", sql: detailTriggersSQL},
+		{name: "trigger_events", sql: detailTriggerEventsSQL},
+		{name: "parameters", sql: detailParametersSQL},
+		{name: "synonym", sql: detailSynonymSQL},
+		{name: "sequence", sql: detailSequenceSQL},
 	}
 }
 

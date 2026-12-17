@@ -197,6 +197,35 @@ type NamesAndEdges struct {
 	Edges         []Edge       `json:"edges"`
 	NotRead       []UnreadKind `json:"notRead"`
 	DefaultSchema string       `json:"defaultSchema"`
+	// Outlines say what the objects look like, for those that have columns or
+	// parameters. They come from the same read and are filed under the owner
+	// that each row itself names. Nobody changes them after the read.
+	Outlines map[ObjectKey]Outline `json:"-"`
+}
+
+// Outline is what completion and the tree need of an object. Everything else
+// about it is in its ObjectDetail, which is read when the object is opened.
+type Outline struct {
+	Columns    []OutlineColumn `json:"columns"`
+	Keys       []OutlineKey    `json:"keys"`
+	Parameters []Parameter     `json:"parameters"`
+}
+
+type OutlineColumn struct {
+	Name       string `json:"name"`
+	Type       string `json:"type"` // display type, as in Column
+	Nullable   bool   `json:"nullable"`
+	Identity   bool   `json:"identity,omitempty"`
+	Computed   bool   `json:"computed,omitempty"`
+	HasDefault bool   `json:"hasDefault,omitempty"`
+}
+
+// OutlineKey is an index with its key columns, in order.
+type OutlineKey struct {
+	Name    string   `json:"name"`
+	Primary bool     `json:"primary"`
+	Unique  bool     `json:"unique"`
+	Columns []string `json:"columns"`
 }
 
 // Definition keeps absent, hidden and present apart. Hidden is never an empty string.

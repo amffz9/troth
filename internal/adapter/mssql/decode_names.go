@@ -9,36 +9,44 @@ import (
 )
 
 // decodeNames builds the names-and-edges unit (§4.4) from the first pass of
-// namesSections. fullCoverage is true only when header and trailer both
+// namesSections, by section name. fullCoverage is true only when header and trailer both
 // proved full coverage. A non-empty mismatch means the read is inconsistent
-// (a foreign key end missing although every object is visible, §4.3); the
-// caller then reports PassesMatched=false.
-func decodeNames(db model.DatabaseID, presentViews map[string]bool, pass []resultSet, fullCoverage bool) (model.NamesAndEdges, string, error) {
+// (a foreign key end missing although every object is visible, §4.3, or a
+// column of an object that is not listed); the caller then reports PassesMatched=false.
+func decodeNames(db model.DatabaseID, presentViews map[string]bool, sets sectionSets, fullCoverage bool) (model.NamesAndEdges, string, error) {
 	var out model.NamesAndEdges
 	var err error
-	if out.DefaultSchema, err = decodeDefaultSchema(pass[0]); err != nil {
+	if out.DefaultSchema, err = decodeDefaultSchema(sets["context"]); err != nil {
 		return model.NamesAndEdges{}, "", err
 	}
-	schemaNames, schemas, err := decodeSchemas(db, pass[1])
+	schemaNames, schemas, err := decodeSchemas(db, sets["schemas"])
 	if err != nil {
 		return model.NamesAndEdges{}, "", err
 	}
-	visible, objects, err := decodeObjects(db, pass[2], schemaNames)
+	visible, objects, err := decodeObjects(db, sets["objects"], schemaNames)
 	if err != nil {
 		return model.NamesAndEdges{}, "", err
 	}
-	triggers, err := decodeDatabaseTriggers(db, pass[3])
+	triggers, err := decodeDatabaseTriggers(db, sets["database_triggers"])
 	if err != nil {
 		return model.NamesAndEdges{}, "", err
 	}
-	edges, mismatch, err := decodeEdges(db, pass[4], pass[5], visible, fullCoverage)
+	edges, mismatch, err := decodeEdges(db, sets["foreign_keys"], sets["foreign_key_columns"], visible, fullCoverage)
 	if err != nil {
 		return model.NamesAndEdges{}, "", err
 	}
-	notRead, err := decodeNotRead(pass[6], presentViews)
+	notRead, err := decodeNotRead(sets["not_read"], presentViews)
 	if err != nil {
 		return model.NamesAndEdges{}, "", err
 	}
+	outlines, unlisted, err := decodeOutlines(sets["outline_columns"], sets["outline_keys"], sets["outline_parameters"], visible)
+	if err != nil {
+		return model.NamesAndEdges{}, "", err
+	}
+	if mismatch == "" {
+		mismatch = unlisted
+	}
+	out.Outlines = outlines
 	out.Schemas = schemas
 	out.Objects = append(objects, triggers...)
 	out.Edges = edges

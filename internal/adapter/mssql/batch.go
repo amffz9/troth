@@ -116,8 +116,13 @@ func decodeFeatures(set resultSet) (map[string]bool, error) {
 // splitRead checks the shape of a read's result sets, decodes the stamps
 // into result and compares the two passes.
 func splitRead(database string, sets []resultSet, result *readResult) error {
-	count := len(result.sections)
-	if want := 2*count + 2; len(sets) != want {
+	count, again := len(result.sections), 0
+	for _, s := range result.sections {
+		if !s.once {
+			again++
+		}
+	}
+	if want := count + again + 2; len(sets) != want {
 		return invalidRead("the batch returned %d result sets, expected %d", len(sets), want)
 	}
 	var err error
@@ -133,7 +138,14 @@ func splitRead(database string, sets []resultSet, result *readResult) error {
 		}
 	}
 	result.firstPass = sets[1 : 1+count]
-	result.secondPass = sets[1+count : 1+2*count]
+	result.secondPass = make([]resultSet, count)
+	next := 1 + count
+	for i, s := range result.sections {
+		if !s.once {
+			result.secondPass[i] = sets[next]
+			next++
+		}
+	}
 	result.passesMatched, result.mismatch = comparePasses(result.sections, result.firstPass, result.secondPass)
 	return nil
 }
@@ -274,9 +286,13 @@ func scanResultSet(rows *sql.Rows) (resultSet, error) {
 
 // comparePasses compares the two passes field by field as typed values and
 // names the first differing section (§5.2: NULL, hidden and missing are
-// different values; every field is compared).
+// different values; every field is compared). A section read once has nothing
+// to compare.
 func comparePasses(sections []section, first, second []resultSet) (bool, string) {
 	for i, s := range sections {
+		if s.once {
+			continue
+		}
 		firstRows, secondRows := first[i].rows, second[i].rows
 		if len(firstRows) != len(secondRows) {
 			return false, fmt.Sprintf("%s: %d rows in the first pass, %d in the second", s.name, len(firstRows), len(secondRows))

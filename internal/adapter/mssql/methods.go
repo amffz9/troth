@@ -102,7 +102,7 @@ func (c *conn) Names(ctx context.Context, db model.DatabaseRef) (model.NamesAndE
 		return model.NamesAndEdges{}, evidence, err
 	}
 	fullCoverage := result.header.Coverage == model.CoverageFull && result.trailer.Coverage == model.CoverageFull
-	names, mismatch, err := decodeNames(db.ID, result.features, result.firstPass, fullCoverage)
+	names, mismatch, err := decodeNames(db.ID, result.features, bySection(result.sections, result.firstPass), fullCoverage)
 	if err != nil {
 		return model.NamesAndEdges{}, evidence, err
 	}

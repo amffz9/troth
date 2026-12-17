@@ -215,6 +215,68 @@ JOIN sys.foreign_keys AS f ON f.object_id = c.constraint_object_id
 WHERE f.is_ms_shipped = 0
 ORDER BY c.constraint_object_id, c.constraint_column_id`
 
+// The outline lists say what every table, view and routine looks like, for the
+// whole database at once: enough for completion and for the tree, without the
+// settings that make the detail read expensive. They are read once, between the
+// two reads of the object list (section.once).
+
+// outlineTypeColumns are the columns typeDisplay needs. sys.columns and
+// sys.parameters both have them; c is either.
+const outlineTypeColumns = `
+  CAST(t.name AS nvarchar(128)) AS type_name,
+  CAST(SCHEMA_NAME(t.schema_id) AS nvarchar(128)) AS type_schema,
+  CAST(t.is_user_defined AS bit) AS type_user_defined,
+  CAST(TYPE_NAME(c.user_type_id) AS nvarchar(128)) AS type_name_fallback,
+  CAST(c.system_type_id AS int) AS system_type_id,
+  CAST(c.user_type_id AS int) AS user_type_id,
+  CAST(c.max_length AS int) AS max_length,
+  CAST(c.precision AS int) AS num_precision,
+  CAST(c.scale AS int) AS scale,`
+
+// outlineColumnsSQL returns the columns of tables, views and table functions.
+const outlineColumnsSQL = `SELECT
+  CAST(c.object_id AS int) AS owner_id,
+  CAST(c.name AS nvarchar(128)) AS name,` + outlineTypeColumns + `
+  CAST(c.is_nullable AS bit) AS is_nullable,
+  CAST(c.is_identity AS bit) AS is_identity,
+  CAST(c.is_computed AS bit) AS is_computed,
+  CAST(CASE WHEN c.default_object_id <> 0 THEN 1 ELSE 0 END AS bit) AS has_default
+FROM sys.columns AS c
+JOIN sys.objects AS o ON o.object_id = c.object_id
+LEFT JOIN sys.types AS t ON t.user_type_id = c.user_type_id
+WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V', 'IF', 'TF', 'FT')
+ORDER BY c.object_id, c.column_id`
+
+// outlineKeysSQL returns the key columns of every index, in key order.
+// Columnstore, XML and spatial indexes have no such key and are left to the
+// detail.
+const outlineKeysSQL = `SELECT
+  CAST(i.object_id AS int) AS owner_id,
+  CAST(i.index_id AS int) AS index_id,
+  CAST(i.name AS nvarchar(128)) AS name,
+  CAST(i.is_unique AS bit) AS is_unique,
+  CAST(i.is_primary_key AS bit) AS is_primary_key,
+  CAST(c.name AS nvarchar(128)) AS column_name
+FROM sys.indexes AS i
+JOIN sys.objects AS o ON o.object_id = i.object_id
+JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+JOIN sys.columns AS c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V') AND i.is_hypothetical = 0 AND i.type IN (1, 2, 7) AND ic.key_ordinal > 0
+ORDER BY i.object_id, i.index_id, ic.key_ordinal`
+
+// outlineParametersSQL returns the parameters of routines; parameter 0 is a
+// function's return value.
+const outlineParametersSQL = `SELECT
+  CAST(c.object_id AS int) AS owner_id,
+  CAST(c.parameter_id AS int) AS parameter_id,
+  CAST(c.name AS nvarchar(128)) AS name,` + outlineTypeColumns + `
+  CAST(c.is_output AS bit) AS is_output
+FROM sys.parameters AS c
+JOIN sys.objects AS o ON o.object_id = c.object_id
+LEFT JOIN sys.types AS t ON t.user_type_id = c.user_type_id
+WHERE o.is_ms_shipped = 0
+ORDER BY c.object_id, c.parameter_id`
+
 // Counts for the "not read" list (§4.4). Each returns kind, n. The keys and
 // checks of a table type are marked as shipped by Microsoft (seen on 2019
 // and 2022); they belong to the table type, which is counted on its own.
@@ -322,6 +384,9 @@ func parameterName(i int) string { return fmt.Sprintf("id%d", i+1) }
 type section struct {
 	name string
 	sql  string
+	// once: read in the first pass only. The sections around it are still read
+	// before and after it, so a change of what they list is noticed.
+	once bool
 }
 
 // The section lists of each read, in batch order. Each decoder reads the
@@ -329,13 +394,16 @@ type section struct {
 
 func namesSections(presentViews map[string]bool) []section {
 	return []section{
-		{"context", namesContextSQL},
-		{"schemas", namesSchemasSQL},
-		{"objects", namesObjectsSQL},
-		{"database_triggers", namesDatabaseTriggersSQL},
-		{"foreign_keys", namesForeignKeysSQL},
-		{"foreign_key_columns", namesForeignKeyColumnsSQL},
-		{"not_read", namesNotReadSQL(presentViews)},
+		{name: "context", sql: namesContextSQL},
+		{name: "schemas", sql: namesSchemasSQL},
+		{name: "objects", sql: namesObjectsSQL},
+		{name: "database_triggers", sql: namesDatabaseTriggersSQL},
+		{name: "foreign_keys", sql: namesForeignKeysSQL},
+		{name: "foreign_key_columns", sql: namesForeignKeyColumnsSQL},
+		{name: "not_read", sql: namesNotReadSQL(presentViews)},
+		{name: "outline_columns", sql: outlineColumnsSQL, once: true},
+		{name: "outline_keys", sql: outlineKeysSQL, once: true},
+		{name: "outline_parameters", sql: outlineParametersSQL, once: true},
 	}
 }
 
@@ -343,15 +411,15 @@ func namesSections(presentViews map[string]bool) []section {
 // take the argument so that every read is built the same way (sectionsFor).
 func sourceSections(map[string]bool) []section {
 	return []section{
-		{"object", objectSQL},
-		{"module", sourceModuleSQL},
-		{"check", sourceCheckSQL},
-		{"default", sourceDefaultSQL},
+		{name: "object", sql: objectSQL},
+		{name: "module", sql: sourceModuleSQL},
+		{name: "check", sql: sourceCheckSQL},
+		{name: "default", sql: sourceDefaultSQL},
 	}
 }
 
 func secondSourceSections(map[string]bool) []section {
-	return []section{{"information_schema_columns", secondSourceColumnsSQL}}
+	return []section{{name: "information_schema_columns", sql: secondSourceColumnsSQL}}
 }
 
 // hookPoint names a place between statements of a batch where the test-only
@@ -359,8 +427,8 @@ func secondSourceSections(map[string]bool) []section {
 // "pass2:<section>" (just before that section), or "trailer".
 type hookPoint string
 
-// buildReadBatch assembles one read (§5.1): header stamp, every
-// section, every section again in the same order, trailer stamp. passes is
+// buildReadBatch assembles one read (§5.1): header stamp, every section, every
+// section again in the same order except those read once, trailer stamp. passes is
 // 2 in production; the scale test C8 also times 1 to measure the cost of the
 // second pass on its own.
 func buildReadBatch(sections []section, passes int, hook func(hookPoint) string) string {
@@ -376,6 +444,9 @@ func buildReadBatch(sections []section, passes int, hook func(hookPoint) string)
 	batch.WriteString("-- header\n" + stampSQL + ";\n")
 	for pass := 1; pass <= passes; pass++ {
 		for _, s := range sections {
+			if s.once && pass > 1 {
+				continue
+			}
 			insertHook(hookPoint(fmt.Sprintf("pass%d:%s", pass, s.name)))
 			fmt.Fprintf(&batch, "-- pass %d: %s\n%s;\n", pass, s.name, s.sql)
 		}

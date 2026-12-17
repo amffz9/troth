@@ -3,6 +3,8 @@ package mssql
 import (
 	"fmt"
 	"math/rand"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -522,6 +524,77 @@ func TestC15NoCollisions(t *testing.T) {
 		db2 := readDetail(t, conn, dbName, mustFind(t, listing, "dbo", "B", model.ClassTable).Key)
 		if tableADetail.Indexes[1].Key.ID != db2.Indexes[1].Key.ID || tableADetail.Indexes[1].Key == db2.Indexes[1].Key {
 			t.Errorf("index keys: %+v %+v", tableADetail.Indexes[1].Key, db2.Indexes[1].Key)
+		}
+	})
+}
+
+// The outlines read for a whole database say the same as each object's detail.
+func TestOutlinesAgreeWithDetails(t *testing.T) {
+	forVersions(t, func(t *testing.T, container *testkit.Container) {
+		dbName := newDB(t, container, "")
+		adminExec(t, admin(t, container, dbName), append(slices.Clone(manyObjectsDDL),
+			"CREATE TYPE dbo.[Phone Number] FROM varchar(20) NOT NULL",
+			"CREATE TABLE dbo.Types (A dbo.[Phone Number], B nvarchar(max) NULL, C decimal(12,2) NULL, D datetime2(3) NULL, E int IDENTITY NOT NULL, F AS E * 2, G xml NULL)",
+			"CREATE FUNCTION dbo.Rows (@from int) RETURNS TABLE AS RETURN SELECT Id, Amount FROM dbo.Orders WHERE Id > @from",
+			"CREATE TYPE dbo.IdList AS TABLE (Id int NOT NULL PRIMARY KEY)",
+			"CREATE PROCEDURE dbo.Take @ids dbo.IdList READONLY AS SELECT 1")...)
+		conn := openSA(t, container)
+		listing, _ := readNames(t, conn, dbName)
+
+		withOutline := 0
+		for _, object := range listing.Objects {
+			detail := readDetail(t, conn, dbName, object.Key)
+			var want model.Outline
+			for _, column := range detail.Columns {
+				want.Columns = append(want.Columns, model.OutlineColumn{
+					Name: column.Name, Type: column.Type, Nullable: column.Nullable, Identity: column.Identity != nil,
+					Computed: column.Computed.State != model.DefAbsent, HasDefault: column.Default.State != model.DefAbsent,
+				})
+			}
+			for _, index := range detail.Indexes {
+				key := model.OutlineKey{Name: index.Name, Primary: index.PrimaryKey, Unique: index.Unique}
+				for _, part := range index.Parts {
+					if !part.Included {
+						key.Columns = append(key.Columns, part.Text)
+					}
+				}
+				want.Keys = append(want.Keys, key)
+			}
+			want.Parameters = append(want.Parameters, detail.Parameters...)
+			got, has := listing.Outlines[object.Key]
+			if has {
+				withOutline++
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s %s\noutline %+v\ndetail  %+v", object.Key.Class, object.Name, got, want)
+			}
+		}
+		if withOutline < 10 || withOutline != len(listing.Outlines) {
+			t.Errorf("%d objects with an outline, %d outlines", withOutline, len(listing.Outlines))
+		}
+	})
+}
+
+// The outlines are read once. A change while they are read still shows, because
+// the object list is read before and after them.
+func TestChangeWhileOutlinesAreReadIsFound(t *testing.T) {
+	forVersions(t, func(t *testing.T, container *testkit.Container) {
+		for change, statement := range map[string]string{
+			"new column":     "ALTER TABLE dbo.Orders ADD Extra int NULL",
+			"renamed column": "EXEC sp_rename 'dbo.Orders.Amount', 'Sum', 'COLUMN'",
+			"new index":      "CREATE INDEX IX_New ON dbo.Orders (Amount)",
+			"dropped table":  "DROP TABLE dbo.Orders",
+		} {
+			t.Run(change, func(t *testing.T) {
+				fixture := newPaused(t, container, Options{})
+				fixture.pause.install(fixture.conn, "pass1:outline_keys")
+				_, evidence, err := during(fixture.pause, func() (model.NamesAndEdges, model.ReadEvidence, error) {
+					return fixture.conn.Names(withTimeout(t, 60*time.Second), dbRef(fixture.dbName))
+				}, func() { fixture.adminExec(statement) })
+				if err != nil || evidence.PassesMatched {
+					t.Errorf("the change was not found: error %v, mismatch %q", err, evidence.Mismatch)
+				}
+			})
 		}
 	})
 }
