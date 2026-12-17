@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/x509"
 	"database/sql"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,15 +135,25 @@ type conn struct {
 	password  string
 	transport *transport
 
-	mu     sync.Mutex
-	pools  map[string]*sql.DB
-	closed bool
+	mu      sync.Mutex
+	pools   map[string]*sql.DB     // sessions that read structure
+	queries map[*querySession]bool // sessions of query tabs (query.go)
+	closed  bool
 
 	// hook inserts test-only statements between sections; see hook.go.
 	hook func(hookPoint) string
 }
 
 func (c *conn) Close() error {
+	for _, query := range c.close() {
+		query.Close()
+	}
+	return nil
+}
+
+// close ends the reading sessions and returns the query sessions, which take
+// the lock themselves when they close.
+func (c *conn) close() []*querySession {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
@@ -149,5 +161,5 @@ func (c *conn) Close() error {
 		pool.Close()
 		delete(c.pools, database)
 	}
-	return nil
+	return slices.Collect(maps.Keys(c.queries))
 }

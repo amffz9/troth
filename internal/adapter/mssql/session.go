@@ -26,22 +26,31 @@ func (c *conn) poolFor(database string) (*sql.DB, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return nil, &model.Error{Kind: model.ErrOther, Message: "the connection is closed"}
+		return nil, errConnectionClosed
 	}
 	if pool, ok := c.pools[database]; ok {
 		return pool, nil
 	}
+	pool, err := c.newPool(database)
+	if err != nil {
+		return nil, err
+	}
+	pool.SetMaxOpenConns(c.opts.PoolSize)
+	pool.SetMaxIdleConns(c.opts.PoolSize) // and no age limit: a session is kept
+	c.pools[database] = pool
+	return pool, nil
+}
+
+// newPool prepares logins to database over the connection's transport. It does
+// no I/O.
+func (c *conn) newPool(database string) (*sql.DB, error) {
 	config, err := c.driverConfig(database)
 	if err != nil {
 		return nil, err
 	}
 	driverConnector := mssqldrv.NewConnectorConfig(config)
 	driverConnector.Dialer = dialer{c.transport}
-	pool := sql.OpenDB(&connector{transport: c.transport, driverSide: driverConnector, loginTimeout: c.opts.CallTimeout})
-	pool.SetMaxOpenConns(c.opts.PoolSize)
-	pool.SetMaxIdleConns(c.opts.PoolSize) // and no age limit: a session is kept
-	c.pools[database] = pool
-	return pool, nil
+	return sql.OpenDB(&connector{transport: c.transport, driverSide: driverConnector, loginTimeout: c.opts.CallTimeout}), nil
 }
 
 const appName = "troth"

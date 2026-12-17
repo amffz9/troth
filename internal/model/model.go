@@ -446,5 +446,8 @@ type Conn interface {
 	Sources(ctx context.Context, db DatabaseRef, keys []ObjectKey) ([]SourceResult, ReadEvidence, error)
 	Resolve(ctx context.Context, db DatabaseRef, name QualifiedName) (ObjectKey, Resolution, error)
 	SecondSource(ctx context.Context, db DatabaseRef) ([]NamedColumn, ReadEvidence, error)
+	// QueryOpener opens sessions for the user's own SQL (query.go). Close ends
+	// them too.
+	QueryOpener
 	Close() error
 }
