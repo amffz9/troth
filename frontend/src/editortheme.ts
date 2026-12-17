@@ -46,7 +46,15 @@ const find = EditorView.theme({
   ".cm-panels": { zIndex: "3", backgroundColor: "var(--nav)", color: "var(--ink)", border: "0" },
   ".cm-panels-top": { borderBottom: "1px solid var(--hair)" },
   ".cm-panel.cm-search": { padding: "4px 12px", font: "var(--t-small)" },
-  ".cm-panel.cm-search label": { font: "var(--t-small)" },
+  ".cm-panel.cm-search label": {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    marginRight: "8px",
+    font: "var(--t-small)",
+    verticalAlign: "middle",
+  },
+  ".cm-panel.cm-search input[type=checkbox]": { margin: "0", accentColor: "var(--accent)" },
   ".cm-textfield": {
     padding: "2px 6px",
     border: "1px solid var(--line)",
@@ -60,7 +68,15 @@ const find = EditorView.theme({
     color: "var(--ink)",
     font: "var(--t-small)",
   },
-  ".cm-panel.cm-search [name=close]": { color: "var(--muted)", cursor: "pointer" },
+  ".cm-panel.cm-search [name=close]": {
+    top: "4px",
+    right: "8px",
+    width: "24px",
+    height: "24px",
+    color: "var(--ink)",
+    font: "18px/24px var(--ui)",
+    cursor: "pointer",
+  },
   ".cm-searchMatch": { backgroundColor: "var(--warn-field)" },
   ".cm-searchMatch-selected": { backgroundColor: "var(--warn-field)", outline: "1px solid var(--warn)" },
 });
@@ -99,7 +115,7 @@ const suggestions = EditorView.theme({
     strokeLinecap: "round",
     strokeLinejoin: "round",
   },
-  ".suggestion-type": { flex: "none", color: "var(--muted)", fontSize: "12px" },
+  ".suggestion-type": { flex: "none", color: "var(--muted)", font: "var(--t-small)" },
   ".suggestion-source": {
     flex: "none",
     maxWidth: "180px",

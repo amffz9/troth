@@ -82,7 +82,8 @@ function optionOf(item: Suggestion, answer: Completion): SuggestionOption {
     again: item.again,
     label: vis(item.label),
     apply: item.insert,
-    info: item.facts?.length || item.source ? () => drawn(<About item={item} />, "div") : undefined,
+    // The panel beside the list is only for what the row itself does not say.
+    info: item.facts?.length ? () => drawn(<About item={item} />, "div") : undefined,
     // One group for all of them, whose heading says what is missing from the list.
     section: notes.length
       ? { name: "notes", header: () => drawn(vis(notes.join(" ")), "li", "suggestion-notes") }
