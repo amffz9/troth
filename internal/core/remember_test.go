@@ -485,8 +485,7 @@ func TestIncompleteEvidenceIsNeverAccepted(t *testing.T) {
 			t.Errorf("case %d: incomplete evidence is called strong", i)
 		}
 		stamp := m.Stamp{Evidence: observed, Principal: "sa", SessionID: 1}
-		readEvidence := m.ReadEvidence{Header: stamp, Trailer: stamp, PassesMatched: true}
-		if checkStamps(readEvidence, &known, m.DatabaseRef{Name: "Billing"}, "sa") == nil {
+		if checkStamp(stamp, &known, m.DatabaseRef{Name: "Billing"}, "sa") == nil {
 			t.Errorf("case %d: a read with incomplete evidence is accepted", i)
 		}
 	}

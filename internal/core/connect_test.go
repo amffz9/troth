@@ -224,9 +224,8 @@ func TestStaleSurvivesSuccessfulProbe(t *testing.T) {
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, orders)
-	remove := f.catalog.Hook("names:between-passes", func() { f.catalog.SetPrincipal("app") })
+	f.catalog.SetPrincipal("app")
 	f.loadNames(f.profileID, f.billingID)
-	remove()
 
 	f.catalog.SetPrincipal("sa")
 	f.refresh(f.profileID)

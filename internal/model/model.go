@@ -91,7 +91,9 @@ type ServerInfo struct {
 	CanListAll  bool   `json:"canListAll"`
 }
 
-// Stamp is read inside the same batch as the data, at its head and its tail.
+// Stamp says which database answered, and as whom. It is the first thing read
+// in the same batch as the data. A batch runs in one session, and no statement
+// of an adapter moves a session to another database, so it holds for all of it.
 type Stamp struct {
 	Evidence  DatabaseEvidence `json:"evidence"`
 	Principal string           `json:"principal"`
@@ -102,8 +104,7 @@ type Stamp struct {
 // ReadEvidence accompanies every read. The adapter reports it; only the core
 // compares it with what is remembered and decides whether to publish.
 type ReadEvidence struct {
-	Header        Stamp     `json:"header"`
-	Trailer       Stamp     `json:"trailer"`
+	Stamp         Stamp     `json:"stamp"`
 	PassesMatched bool      `json:"passesMatched"`
 	Mismatch      string    `json:"mismatch,omitempty"` // first differing section, for the details panel
 	StatementID   string    `json:"statementId"`

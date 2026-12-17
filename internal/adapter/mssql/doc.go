@@ -6,8 +6,8 @@
 // reports what the server returned with the evidence of how it was read. It
 // never decides whether a result may be published; the core does.
 //
-// A read (design §5.1) is one batch: a header stamp, the content sections,
-// the same sections again in the same order, and a trailer stamp. The two
+// A read (design §5.1) is one batch: a stamp that says which database answers,
+// the content sections, and the same sections again in the same order. The two
 // passes are compared field by field as typed values; when they differ, the
 // read returns no data and evidence with PassesMatched=false. Nothing is
 // retried. Failures are named only from positive evidence (§2 R2): an engine

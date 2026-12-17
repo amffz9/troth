@@ -22,7 +22,7 @@ func TestLiveSmoke(t *testing.T) {
 		t.Logf("server %+v", info)
 		t.Logf("%d databases, first %+v", len(dbs), dbs[0])
 		listing, evidence := readNames(t, conn, dbName)
-		t.Logf("names: %d objects, %d schemas, notRead %+v, header %+v, took %v", len(listing.Objects), len(listing.Schemas), listing.NotRead, evidence.Header, evidence.FinishedAt.Sub(evidence.StartedAt))
+		t.Logf("names: %d objects, %d schemas, notRead %+v, header %+v, took %v", len(listing.Objects), len(listing.Schemas), listing.NotRead, evidence.Stamp, evidence.FinishedAt.Sub(evidence.StartedAt))
 		object := mustFind(t, listing, "dbo", "Orders", model.ClassTable)
 		objectDetail := readDetail(t, conn, dbName, object.Key)
 		t.Logf("detail: %+v", objectDetail)

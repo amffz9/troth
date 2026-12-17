@@ -233,7 +233,7 @@ type adapterAnswer struct {
 	err      error
 }
 
-// examine runs the checks on an answer that need no state: the stamps (rule
+// examine runs the checks on an answer that need no state: the stamp (rule
 // R1), the two passes (section 5.2) and the content's own consistency. The
 // error in the answer is already normalised.
 func examine(captured ticket, known *m.DatabaseEvidence, answer adapterAnswer) (outcome, payload) {
@@ -242,14 +242,14 @@ func examine(captured ticket, known *m.DatabaseEvidence, answer adapterAnswer) (
 		// The answer may say which database gave it even if its content could
 		// not be used: "object not found" from a replaced database is first of
 		// all a replaced database. Without evidence only the error counts.
-		problem := checkStamps(read.evidence, known, captured.ref, captured.principal)
+		problem := checkStamp(read.evidence.Stamp, known, captured.ref, captured.principal)
 		if problem != nil && problem.kind != problemInvalid {
 			return outcome{evidence: problem}, payload{}
 		}
 		return outcome{err: answer.err}, payload{}
 	}
 	result := outcome{returned: answer.returned}
-	if problem := checkStamps(read.evidence, known, captured.ref, captured.principal); problem != nil {
+	if problem := checkStamp(read.evidence.Stamp, known, captured.ref, captured.principal); problem != nil {
 		result.evidence = problem
 		return result, payload{}
 	}
@@ -298,7 +298,7 @@ func checkContent(read payload, captured ticket) (payload, string, error) {
 	statement := read.evidence.StatementID
 	switch captured.unit.kind {
 	case kindNames:
-		checked, mismatch, invalid := validateNames(*read.names, captured.ref, read.evidence.Header.Coverage, statement)
+		checked, mismatch, invalid := validateNames(*read.names, captured.ref, read.evidence.Stamp.Coverage, statement)
 		if invalid != nil || mismatch != "" {
 			return payload{}, mismatch, invalid
 		}

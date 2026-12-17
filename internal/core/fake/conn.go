@@ -140,7 +140,7 @@ func (c *conn) point(ctx context.Context, name, databaseName string) error {
 	return nil
 }
 
-// read runs header, content, content again, trailer, with the points between.
+// read runs stamp, content, content again, with the points between.
 // Like the real adapter, it returns the evidence also when the content fails.
 func (c *conn) read(ctx context.Context, op string, ref m.DatabaseRef, content func(database *DB) (any, error)) (any, m.ReadEvidence, error) {
 	if err := c.begin(ctx, op, ref.Name); err != nil {
@@ -151,23 +151,21 @@ func (c *conn) read(ctx context.Context, op string, ref m.DatabaseRef, content f
 		return nil, m.ReadEvidence{}, err
 	}
 	evidence := m.ReadEvidence{StatementID: "fake." + op, StatementSQL: "-- fake " + op + " batch", StartedAt: c.s.clock.Now()}
-	evidence.Header = c.stamp(database)
-	if err := c.point(ctx, op+":after-header", ref.Name); err != nil {
+	evidence.Stamp = c.stamp(database)
+	if err := c.point(ctx, op+":after-stamp", ref.Name); err != nil {
 		return nil, m.ReadEvidence{}, err
 	}
 	firstPass, err := content(database)
 	if err != nil {
-		evidence.Trailer = c.stamp(database)
 		return nil, evidence, err
 	}
 	if err := c.point(ctx, op+":between-passes", ref.Name); err != nil {
 		return nil, m.ReadEvidence{}, err
 	}
 	secondPass, err2 := content(database)
-	if err := c.point(ctx, op+":before-trailer", ref.Name); err != nil {
+	if err := c.point(ctx, op+":at-end", ref.Name); err != nil {
 		return nil, m.ReadEvidence{}, err
 	}
-	evidence.Trailer = c.stamp(database)
 	evidence.PassesMatched = err2 == nil && reflect.DeepEqual(firstPass, secondPass)
 	if !evidence.PassesMatched {
 		evidence.Mismatch = op

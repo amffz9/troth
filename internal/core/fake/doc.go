@@ -1,9 +1,9 @@
 // Package fake is a scriptable catalog adapter for tests and for building the
 // window without a server. It behaves like the SQL Server adapter's contract:
-// every read is header, content, content again, trailer, and the two passes
-// are compared. A read can be paused or interfered with at named points:
+// every read is a stamp, content, content again, and the two passes are
+// compared. A read can be paused or interfered with at named points:
 //
-//	names:after-header, names:between-passes, names:before-trailer
+//	names:after-stamp, names:between-passes, names:at-end
 //	detail:..., source:..., second:... (the same three),
 //	probe:before, server:before, open:before
 //

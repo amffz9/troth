@@ -9,8 +9,8 @@ import (
 )
 
 // decodeNames builds the names-and-edges unit (§4.4) from the first pass of
-// namesSections, by section name. fullCoverage is true only when header and trailer both
-// proved full coverage. A non-empty mismatch means the read is inconsistent
+// namesSections, by section name. fullCoverage is true only when the stamp
+// proved it. A non-empty mismatch means the read is inconsistent
 // (a foreign key end missing although every object is visible, §4.3, or a
 // column of an object that is not listed); the caller then reports PassesMatched=false.
 func decodeNames(db model.DatabaseID, presentViews map[string]bool, sets sectionSets, fullCoverage bool) (model.NamesAndEdges, string, error) {

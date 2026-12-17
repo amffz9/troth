@@ -322,10 +322,10 @@ func (c *Core) applyVerifyLocked(profile *profileState, database *databaseState,
 	c.emitLocked(profile.settings.ID, database.id, nil)
 }
 
-// acceptFresh applies the normal acceptance rules to a fresh read: the stamps
-// must show the remembered database and match each other, and the two passes must match.
+// acceptFresh applies the normal acceptance rules to a fresh read: the stamp
+// must show the remembered database, and the two passes must match.
 func acceptFresh(readEvidence m.ReadEvidence, capture verifyCapture) string {
-	if problem := checkStamps(readEvidence, &capture.known, capture.ref, capture.principal); problem != nil {
+	if problem := checkStamp(readEvidence.Stamp, &capture.known, capture.ref, capture.principal); problem != nil {
 		return problem.reason
 	}
 	if !readEvidence.PassesMatched {

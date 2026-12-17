@@ -139,7 +139,7 @@ func (c *Core) noteCoverageLocked(profile *profileState, database *databaseState
 
 // publishLocked makes an accepted read the unit's content.
 func (c *Core) publishLocked(profile *profileState, database *databaseState, unit *unitState, read payload, start, end time.Time) {
-	coverage := read.evidence.Header.Coverage
+	coverage := read.evidence.Stamp.Coverage
 	if coverage == "" {
 		coverage = m.CoverageUnproven
 	}

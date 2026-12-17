@@ -237,7 +237,7 @@ Nothing else is loaded. Units live in memory only. Opening an object always read
 
 Each read runs on a catalog session that belongs to one profile and one database, with a lock timeout set on every checkout and a deadline on every call. The lock timeout must be set because SQL Server's default is to wait forever [V]. Whether it covers waits on catalog reads is not stated there [U, C7b], which is why the deadline exists as well.
 
-One batch contains: **header, content, content again, trailer.** Header and trailer carry the database evidence, principal and session id, and must match each other and what is remembered of the database. Detail also returns the object's **actual** schema, name and key as read from the server. The expected values are never copied into the result as if they were evidence.
+One batch contains: **stamp, content, content again.** The stamp carries the database evidence, principal and session id, and must match what is remembered of the database. One stamp, at the start, is enough: a session works in the database it logged in to, no statement of the tool moves it, and SQL Server does not let a database be renamed, dropped, detached or taken offline while a session is in it, unless it ends that session (tried on 2019 and 2022). So the stamp guards against one thing, a mistake in the tool itself, such as asking one database's session for another database. Earlier versions read a second stamp at the end, which could not have shown more. Detail also returns the object's **actual** schema, name and key as read from the server. The expected values are never copied into the result as if they were evidence.
 
 Nothing inside a read is retried. A reset or timeout discards everything.
 
@@ -427,7 +427,7 @@ type Conn interface {
 }
 ```
 
-`ReadEvidence` holds what the server returned in the header and trailer, and whether the two passes matched. Only the core compares it with what is remembered and decides whether to publish. `Resolution` is found, not visible or missing, or cannot tell.
+`ReadEvidence` holds the stamp the server returned, and whether the two passes matched. Only the core compares it with what is remembered and decides whether to publish. `Resolution` is found, not visible or missing, or cannot tell.
 
 **Sessions:** one per database, kept open, so the tool never switches databases inside a session and does not log in again for every read. Calls for one database take turns on it. Its settings are sent in a batch of their own before each use: inside the reading batch they make the server compile every statement again (measured: six times slower). That first batch also shows whether a kept session is still alive; a dead one is replaced by a new login before anything is read. Verify opens its own session, and so will each query tab. Entra sign-in and the Azure cloud service wait until a database needs them.
 

@@ -125,7 +125,7 @@ func TestC5_MoveThenRefreshGivesOneNodeUnderSales(t *testing.T) {
 	f.openObject(f.profileID, key)
 	f.catalog.Move(f.orders, "sales")
 	// Hold the re-read of the displayed object so the state right after the names publish is visible.
-	paused := f.catalog.Pause("detail:after-header")
+	paused := f.catalog.Pause("detail:after-stamp")
 	loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 	waitReached(t, paused)
 	view := f.heldNames(f.profileID, f.billingID)
@@ -168,7 +168,7 @@ func TestC7a_ChangeBetweenPassesIsRetried(t *testing.T) {
 	remove := f.catalog.Hook("names:between-passes", func() {
 		if once.CompareAndSwap(false, true) {
 			f.catalog.Rename(f.orders, "Changed")
-			pausePointer.Store(f.catalog.Pause("names:after-header")) // catches the second attempt
+			pausePointer.Store(f.catalog.Pause("names:after-stamp")) // catches the second attempt
 		}
 	})
 	defer remove()

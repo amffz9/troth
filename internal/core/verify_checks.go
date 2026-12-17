@@ -97,7 +97,7 @@ func (c *Core) verifyFreshNames(ctx context.Context, conn m.Conn, capture verify
 		result.skip("names: the fresh read was not used: %s", why)
 		return nil
 	}
-	fixed, mismatch, invalid := validateNames(names, capture.ref, readEvidence.Header.Coverage, readEvidence.StatementID)
+	fixed, mismatch, invalid := validateNames(names, capture.ref, readEvidence.Stamp.Coverage, readEvidence.StatementID)
 	switch {
 	case invalid != nil:
 		result.skip("names: the fresh read failed its checks: %s", errorMessage(invalid))

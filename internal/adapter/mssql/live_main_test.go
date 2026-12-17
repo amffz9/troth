@@ -209,8 +209,8 @@ func readNames(t *testing.T, conn model.Conn, dbName string) (model.NamesAndEdge
 	if !evidence.PassesMatched {
 		t.Fatalf("names: passes differ: %s", evidence.Mismatch)
 	}
-	if evidence.Header.Evidence.Name != dbName || evidence.Trailer.Evidence.Name != dbName {
-		t.Fatalf("names: read from %q/%q, asked %q", evidence.Header.Evidence.Name, evidence.Trailer.Evidence.Name, dbName)
+	if evidence.Stamp.Evidence.Name != dbName {
+		t.Fatalf("names: read from %q, asked %q", evidence.Stamp.Evidence.Name, dbName)
 	}
 	return listing, evidence
 }

@@ -104,7 +104,7 @@ func detailsFor(fake *Fake, conn *fakeConnection, dbID m.DatabaseID, key *m.Obje
 	if db.names.Mark.At != nil {
 		add("Names read at", db.names.Mark.At.Format("2006-01-02 15:04:05"))
 	}
-	add("Consistency method", "Each section read twice in one batch and compared field by field; header and trailer evidence must show the remembered database.")
+	add("Consistency method", "Each section read twice in one batch and compared field by field; the evidence read with them must show the remembered database.")
 	view.Limits = append(view.Limits,
 		"A change made and undone between the two passes would not be seen.",
 		"SQL Server does not version metadata, so a read is never shown as a snapshot (no ✓).",

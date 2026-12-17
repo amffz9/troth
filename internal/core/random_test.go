@@ -170,7 +170,7 @@ func (w *world) interfere() {
 	}
 }
 
-var randPoints = []string{"after-header", "between-passes", "before-trailer"}
+var randPoints = []string{"after-stamp", "between-passes", "at-end"}
 
 func (w *world) step(t *testing.T) {
 	switch w.rng.Intn(13) {

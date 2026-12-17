@@ -16,7 +16,7 @@ func TestP1_OlderRefreshFinishingLastChangesNothing(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
 
-	paused := f.catalog.Pause("names:before-trailer")
+	paused := f.catalog.Pause("names:at-end")
 	older := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 	waitReached(t, paused) // the older read has both passes: it saw dbo.Orders
 	f.catalog.Rename(f.orders, "Orders2")
@@ -39,7 +39,7 @@ func TestP1_OlderRefreshFinishingLastChangesNothing(t *testing.T) {
 func TestP2_OldFailureAfterNewerSuccessHasNoEffect(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
-	paused := f.catalog.Pause("names:after-header")
+	paused := f.catalog.Pause("names:after-stamp")
 	older := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 	waitReached(t, paused)
 	f.loadNames(f.profileID, f.billingID) // newer succeeds
@@ -87,7 +87,7 @@ func TestP3_DetailReadWhileTableMoves(t *testing.T) {
 			f := newFixture(t, environment)
 			f.loadNames(f.profileID, f.billingID)
 			key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
-			paused := f.catalog.Pause("detail:after-header")
+			paused := f.catalog.Pause("detail:after-stamp")
 			opening := inBackground(func() api.ObjectView { return f.openObject(f.profileID, key) })
 			waitReached(t, paused)
 			namesCalls := countCalls(f.catalog, "names")
@@ -130,7 +130,7 @@ func TestP3_DetailReadWhileTableMoves(t *testing.T) {
 func TestP4_ReconnectDuringReadDiscards(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
-	paused := f.catalog.Pause("names:before-trailer")
+	paused := f.catalog.Pause("names:at-end")
 	f.catalog.Rename(f.orders, "Renamed")
 	loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 	waitReached(t, paused)
@@ -159,7 +159,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 	t.Run("environment", func(t *testing.T) {
 		f := newFixture(t, m.EnvDev)
 		f.loadNames(f.profileID, f.billingID)
-		paused := f.catalog.Pause("names:before-trailer")
+		paused := f.catalog.Pause("names:at-end")
 		f.catalog.Rename(f.orders, "Renamed")
 		loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 		waitReached(t, paused)
@@ -175,7 +175,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 	t.Run("principal-on-refresh", func(t *testing.T) {
 		f := newFixture(t, m.EnvDev)
 		f.loadNames(f.profileID, f.billingID)
-		paused := f.catalog.Pause("names:after-header")
+		paused := f.catalog.Pause("names:after-stamp")
 		f.catalog.Rename(f.orders, "Renamed")
 		loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 		waitReached(t, paused)
@@ -187,19 +187,15 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 			t.Fatal("a read made under the previous principal was published")
 		}
 	})
-	t.Run("principal-mid-read", func(t *testing.T) {
+	t.Run("principal-of-read", func(t *testing.T) {
 		f := newFixture(t, m.EnvDev)
 		f.loadNames(f.profileID, f.billingID)
-		paused := f.catalog.Pause("names:between-passes")
 		f.catalog.Rename(f.orders, "Renamed")
-		loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
-		waitReached(t, paused)
-		f.catalog.SetPrincipal("other") // the trailer will differ from the header
-		paused.Release()
-		receive(t, loading)
+		f.catalog.SetPrincipal("other") // known to nobody yet; the read's stamp says so
+		f.loadNames(f.profileID, f.billingID)
 		view := f.heldNames(f.profileID, f.billingID)
 		if contains(listedNames(view), "dbo.Renamed") {
-			t.Fatal("a read whose principal changed mid-read was published")
+			t.Fatal("a read made as another principal was published")
 		}
 		if view.Database.Availability == api.AvailOnline {
 			t.Fatal("visibility must be probed again after a principal change")
@@ -234,7 +230,7 @@ func TestP6_CloseObjectDuringReadDiscards(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
-	paused := f.catalog.Pause("detail:before-trailer")
+	paused := f.catalog.Pause("detail:at-end")
 	opening := inBackground(func() api.ObjectView { return f.openObject(f.profileID, key) })
 	waitReached(t, paused)
 	f.core.CloseObject(f.ctx, f.profileID, key)
@@ -310,7 +306,7 @@ func TestP7_ForeignKeyOnlyChangeUpdatesBothDirections(t *testing.T) {
 
 // P8: cut the connection at many points in a batch: nothing partial is shown.
 func TestP8_CutAtEveryPointShowsNothingPartial(t *testing.T) {
-	points := []string{"after-header", "between-passes", "before-trailer"}
+	points := []string{"after-stamp", "between-passes", "at-end"}
 	for _, op := range []string{"names", "detail"} {
 		for _, point := range points {
 			t.Run(op+":"+point, func(t *testing.T) {
@@ -353,7 +349,7 @@ func TestRequestSharing(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
-	paused := f.catalog.Pause("detail:after-header")
+	paused := f.catalog.Pause("detail:after-stamp")
 	before := countCalls(f.catalog, "detail")
 	ctx1, cancel1 := context.WithCancel(context.Background())
 	firstOpen := inBackground(func() api.ObjectView { view, _ := f.core.OpenObject(ctx1, f.profileID, key); return view })
@@ -373,7 +369,7 @@ func TestRequestSharing(t *testing.T) {
 	// Nobody waits: the read is cancelled and has no effect.
 	f.core.CloseObject(f.ctx, f.profileID, key)
 	otherKey := f.keyOf(f.profileID, f.billingID, "dbo", "Customers")
-	secondPause := f.catalog.Pause("detail:after-header")
+	secondPause := f.catalog.Pause("detail:after-stamp")
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	thirdOpen := inBackground(func() api.ObjectView { view, _ := f.core.OpenObject(ctx2, f.profileID, otherKey); return view })
 	waitReached(t, secondPause)

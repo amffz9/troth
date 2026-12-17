@@ -88,7 +88,7 @@ func TestHowManyDatabasesAreOpenedAtOnce(t *testing.T) {
 func TestASlowDatabaseHoldsNothingUp(t *testing.T) {
 	e, server, profileID := manyDatabases(t, 5, m.EnvDev)
 	e.core.loadsNames = true
-	slow := server.Pause("names:after-header@Db0")
+	slow := server.Pause("names:after-stamp@Db0")
 	defer slow.Release()
 
 	if _, err := e.core.Connect(e.ctx, profileID, ""); err != nil {

@@ -131,66 +131,37 @@ func evidenceToken(observed *m.DatabaseEvidence, cert, principal string) string 
 	return hex.EncodeToString(digest[:16])
 }
 
-func sameEvidence(a, b m.DatabaseEvidence) bool {
-	if (a.GUID == nil) != (b.GUID == nil) {
-		return false
-	}
-	if a.GUID != nil && *a.GUID != *b.GUID {
-		return false
-	}
-	return a.Name == b.Name && a.CreateDate == b.CreateDate && a.State == b.State && a.ServerName == b.ServerName
-}
-
-func sameStamp(a, b m.Stamp) bool {
-	return sameEvidence(a.Evidence, b.Evidence) && a.Principal == b.Principal && a.SessionID == b.SessionID && a.Coverage == b.Coverage
-}
-
 func emptyStamp(stamp m.Stamp) bool {
 	return stamp.Evidence.Name == "" && stamp.Evidence.CreateDate == "" && stamp.Evidence.GUID == nil && stamp.Principal == ""
 }
 
-// checkStamps compares a read's header and trailer with each other, with the
-// requested database and with what is remembered. The adapter only reports these;
-// this is where they are judged (R1).
-func checkStamps(readEvidence m.ReadEvidence, known *m.DatabaseEvidence, ref m.DatabaseRef, principal string) *evidenceProblem {
-	header, trailer := readEvidence.Header, readEvidence.Trailer
-	if emptyStamp(header) || emptyStamp(trailer) {
+// checkStamp compares what a read says of the database that answered with the
+// requested database, with what is remembered and with the expected principal.
+// The adapter only reports the stamp; this is where it is judged (R1).
+func checkStamp(stamp m.Stamp, known *m.DatabaseEvidence, ref m.DatabaseRef, principal string) *evidenceProblem {
+	if emptyStamp(stamp) {
 		return &evidenceProblem{kind: problemInvalid, reason: "the read returned no database evidence"}
 	}
-	for _, stamp := range []m.Stamp{header, trailer} {
-		if err := config.ValidEvidence(stamp.Evidence); err != nil {
-			return &evidenceProblem{kind: problemInvalid, reason: "the read's evidence is incomplete: " + err.Error()}
-		}
-		if stamp.Principal == "" {
-			return &evidenceProblem{kind: problemInvalid, reason: "the read's evidence names no principal"}
-		}
+	if err := config.ValidEvidence(stamp.Evidence); err != nil {
+		return &evidenceProblem{kind: problemInvalid, reason: "the read's evidence is incomplete: " + err.Error()}
+	}
+	if stamp.Principal == "" {
+		return &evidenceProblem{kind: problemInvalid, reason: "the read's evidence names no principal"}
 	}
 	if known == nil {
 		return &evidenceProblem{kind: problemIdentity, identity: string(api.Unknown), reason: "nothing is known of the database yet"}
 	}
-	for _, check := range []struct {
-		where string
-		st    m.Stamp
-	}{{"header", header}, {"trailer", trailer}} {
-		evidence := check.st.Evidence
-		if evidence.Name != ref.Name {
-			return &evidenceProblem{kind: problemIdentity, identity: string(api.Changed),
-				reason: fmt.Sprintf("the read's %s came from database %q, not %q", check.where, evidence.Name, ref.Name)}
-		}
-		if comparison := compareEvidence(known, &evidence); comparison.identity != api.Matching {
-			return &evidenceProblem{kind: problemIdentity, identity: string(comparison.identity),
-				reason: fmt.Sprintf("the read's %s shows a different database: %s", check.where, strings.Join(comparison.diffs, "; "))}
-		}
+	if stamp.Evidence.Name != ref.Name {
+		return &evidenceProblem{kind: problemIdentity, identity: string(api.Changed),
+			reason: fmt.Sprintf("the read came from database %q, not %q", stamp.Evidence.Name, ref.Name)}
 	}
-	if header.Principal != trailer.Principal || header.Principal != principal {
+	if comparison := compareEvidence(known, &stamp.Evidence); comparison.identity != api.Matching {
+		return &evidenceProblem{kind: problemIdentity, identity: string(comparison.identity),
+			reason: "the read shows a different database: " + strings.Join(comparison.diffs, "; ")}
+	}
+	if stamp.Principal != principal {
 		return &evidenceProblem{kind: problemPrincipal,
-			reason: fmt.Sprintf("the login's principal changed during the read (%s, %s; expected %s)", header.Principal, trailer.Principal, principal)}
-	}
-	if header.SessionID != trailer.SessionID {
-		return &evidenceProblem{kind: problemInvalid, reason: "the session changed during the read"}
-	}
-	if !sameStamp(header, trailer) {
-		return &evidenceProblem{kind: problemInvalid, reason: "the database's state or visibility changed during the read"}
+			reason: fmt.Sprintf("the login's principal changed (%s; expected %s)", stamp.Principal, principal)}
 	}
 	return nil
 }

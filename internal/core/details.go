@@ -120,7 +120,7 @@ func addReadFields(view *api.DetailsView, unit *unitState) {
 	}
 	addField(view, "Read at", unit.readStart.Format("2006-01-02 15:04:05"))
 	addField(view, "Consistency", "read twice in one batch; both passes matched")
-	addField(view, "Session", fmt.Sprintf("%d", unit.evidence.Header.SessionID))
+	addField(view, "Session", fmt.Sprintf("%d", unit.evidence.Stamp.SessionID))
 	view.Statement = unit.evidence.StatementSQL
 	if unit.evidence.StatementID != "" {
 		addField(view, "Statement", unit.evidence.StatementID)

@@ -40,10 +40,6 @@ func login(t *testing.T, container *testkit.Container, dbName string, setup ...s
 	return name, password
 }
 
-func coverage(evidence model.ReadEvidence) string {
-	return string(evidence.Header.Coverage) + "/" + string(evidence.Trailer.Coverage)
-}
-
 const visDDL = `CREATE TABLE dbo.Orders (Id int NOT NULL PRIMARY KEY, Total int NOT NULL CONSTRAINT DF_Orders_Total DEFAULT (0), Twice AS (Total * 2));
 CREATE TABLE dbo.Secret (Id int NOT NULL PRIMARY KEY, V int NULL CONSTRAINT DF_Secret_V DEFAULT (5) CONSTRAINT CK_Secret_V CHECK (V > 0));
 EXEC ('CREATE VIEW dbo.vSecret AS SELECT Id FROM dbo.Secret');
@@ -93,8 +89,8 @@ func TestC10Logins(t *testing.T) {
 			if testCase.full {
 				want = model.CoverageFull
 			}
-			if evidence.Header.Coverage != want || evidence.Trailer.Coverage != want {
-				t.Errorf("%s: coverage %s, want %s", testCase.who, coverage(evidence), want)
+			if evidence.Stamp.Coverage != want {
+				t.Errorf("%s: coverage %s, want %s", testCase.who, evidence.Stamp.Coverage, want)
 			}
 			if info.CanListAll != (testCase.user == "sa") {
 				t.Errorf("%s: CanListAll %v", testCase.who, info.CanListAll)
@@ -103,7 +99,7 @@ func TestC10Logins(t *testing.T) {
 			for _, object := range listing.Objects {
 				listed = append(listed, object.Schema+"."+object.Name+"("+string(object.Key.Class)+")")
 			}
-			t.Logf("%s: coverage %s, principal %q, sysadmin %v, listed %v", testCase.who, coverage(evidence), evidence.Header.Principal, info.IsSysadmin, listed)
+			t.Logf("%s: coverage %s, principal %q, sysadmin %v, listed %v", testCase.who, evidence.Stamp.Coverage, evidence.Stamp.Principal, info.IsSysadmin, listed)
 
 			// look finds an object and fails the test when it is listed
 			// against expectation or missing against it.
@@ -192,8 +188,8 @@ func TestC19ForeignKeyToHiddenTable(t *testing.T) {
 		user, password := login(t, container, dbName, "GRANT SELECT ON dbo.Child TO $U")
 		conn := openAs(t, container, user, password, Options{})
 		listing, evidence := readNames(t, conn, dbName)
-		if evidence.Header.Coverage != model.CoverageUnproven {
-			t.Fatalf("coverage %s", coverage(evidence))
+		if evidence.Stamp.Coverage != model.CoverageUnproven {
+			t.Fatalf("coverage %s", evidence.Stamp.Coverage)
 		}
 		if _, ok := find(listing, "dbo", "Parent", model.ClassTable); ok {
 			t.Fatal("the hidden table is listed")
@@ -257,8 +253,8 @@ func TestC20RevokeReferencingTable(t *testing.T) {
 		if got := strings.Join(refs(listingAfter), ","); got != "FK_C1" {
 			t.Errorf("referenced by after revoke: %s", got)
 		}
-		if evidence.Header.Coverage != model.CoverageUnproven {
-			t.Errorf("coverage %s", coverage(evidence))
+		if evidence.Stamp.Coverage != model.CoverageUnproven {
+			t.Errorf("coverage %s", evidence.Stamp.Coverage)
 		}
 		_, _, err := conn.Detail(withTimeout(t, 30*time.Second), dbRef(dbName), child2Key)
 		var modelErr *model.Error

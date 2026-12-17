@@ -173,12 +173,11 @@ func TestReadStaysOnItsServer(t *testing.T) {
 	if err != nil || !evidence.PassesMatched {
 		t.Fatalf("the waiting read: %v, mismatch %q", err, evidence.Mismatch)
 	}
-	header, trailer := evidence.Header, evidence.Trailer
-	if meanwhile.Evidence.ServerName == header.Evidence.ServerName {
+	if meanwhile.Evidence.ServerName == evidence.Stamp.Evidence.ServerName {
 		t.Fatal("the other call did not reach the second server, so nothing is proven")
 	}
-	if header.Evidence.ServerName != trailer.Evidence.ServerName || header.SessionID != trailer.SessionID || tableNames(listing) != "OnFirst" {
-		t.Errorf("header %+v, trailer %+v, tables %s", header, trailer, tableNames(listing))
+	if tableNames(listing) != "OnFirst" {
+		t.Errorf("stamp %+v, tables %s", evidence.Stamp, tableNames(listing))
 	}
 
 	// Whatever session the pool gives out next, a read is all one server's.
@@ -186,11 +185,11 @@ func TestReadStaysOnItsServer(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		listing, evidence := readNames(t, conn, servers.dbName)
 		want := "OnFirst"
-		if evidence.Header.Evidence.ServerName == meanwhile.Evidence.ServerName {
+		if evidence.Stamp.Evidence.ServerName == meanwhile.Evidence.ServerName {
 			want = "OnSecond"
 		}
-		if evidence.Header.Evidence.ServerName != evidence.Trailer.Evidence.ServerName || tableNames(listing) != want {
-			t.Errorf("server %s returned tables %s", evidence.Header.Evidence.ServerName, tableNames(listing))
+		if tableNames(listing) != want {
+			t.Errorf("server %s returned tables %s", evidence.Stamp.Evidence.ServerName, tableNames(listing))
 		}
 	}
 }

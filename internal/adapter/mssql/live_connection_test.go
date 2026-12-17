@@ -153,11 +153,11 @@ func TestF1RefreshWhileStarting(t *testing.T) {
 		case !evidence.PassesMatched:
 			log2.add(time.Since(begin), "passes differ: "+evidence.Mismatch)
 		default:
-			if evidence.Header.Evidence.State != "ONLINE" || len(listing.Objects) != 1 {
-				t.Errorf("names published with state %s and %d objects", evidence.Header.Evidence.State, len(listing.Objects))
+			if evidence.Stamp.Evidence.State != "ONLINE" || len(listing.Objects) != 1 {
+				t.Errorf("names published with state %s and %d objects", evidence.Stamp.Evidence.State, len(listing.Objects))
 			}
 			requireEngineAnswers(t, container, "SELECT d.state_desc FROM sys.databases AS d CROSS JOIN ["+dbname+"].sys.tables AS t WHERE d.name = N'"+dbname+"' AND t.name = N'T'")
-			log2.add(time.Since(begin), "ok names, state "+evidence.Header.Evidence.State)
+			log2.add(time.Since(begin), "ok names, state "+evidence.Stamp.Evidence.State)
 			ok = true
 		}
 	}

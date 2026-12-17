@@ -72,7 +72,7 @@ type problemKind int
 const (
 	problemIdentity  problemKind = iota + 1 // the evidence shows another database
 	problemPrincipal                        // the principal changed or differs
-	problemInvalid                          // header and trailer disagree in another way
+	problemInvalid                          // the evidence is missing or incomplete
 )
 
 type evidenceProblem struct {
@@ -84,7 +84,7 @@ type evidenceProblem struct {
 // outcome is what one attempt produced, already checked by pure functions.
 type outcome struct {
 	err          error            // adapter or validation failure
-	evidence     *evidenceProblem // from checkStamps
+	evidence     *evidenceProblem // from checkStamp
 	mismatch     string           // non-empty when the passes differ or the content is inconsistent
 	attemptsLeft bool
 	returned     *m.Object // detail and source: the object as read
@@ -133,7 +133,7 @@ func (gate) judge(captured ticket, now gateNow, result outcome) (verdict, string
 	if result.err != nil {
 		return vFail, result.err.Error()
 	}
-	// R1: the evidence must be the remembered database, the same session throughout.
+	// R1: the evidence must be of the remembered database.
 	if problem := result.evidence; problem != nil {
 		switch problem.kind {
 		case problemIdentity:

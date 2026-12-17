@@ -20,8 +20,7 @@ func cloneEvidencePtr(evidence *m.DatabaseEvidence) *m.DatabaseEvidence {
 }
 
 func cloneReadEvidence(readEvidence m.ReadEvidence) m.ReadEvidence {
-	readEvidence.Header.Evidence = config.CloneEvidence(readEvidence.Header.Evidence)
-	readEvidence.Trailer.Evidence = config.CloneEvidence(readEvidence.Trailer.Evidence)
+	readEvidence.Stamp.Evidence = config.CloneEvidence(readEvidence.Stamp.Evidence)
 	return readEvidence
 }
 

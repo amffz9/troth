@@ -14,20 +14,20 @@ import (
 	"troth/internal/model"
 )
 
-// readResult is a decoded double-pass read: header stamp, both passes and
-// trailer stamp, and whether the passes matched (§5.1, §5.2).
+// readResult is a decoded double-pass read: the stamp, both passes, and whether
+// the passes matched (§5.1, §5.2).
 type readResult struct {
-	features        map[string]bool // what the server that answered has (sessionFeatures)
-	sections        []section
-	header, trailer model.Stamp
-	firstPass       []resultSet
-	secondPass      []resultSet
-	passesMatched   bool
-	mismatch        string // first differing section, for the details panel
+	features      map[string]bool // what the server that answered has (sessionFeatures)
+	sections      []section
+	stamp         model.Stamp
+	firstPass     []resultSet
+	secondPass    []resultSet
+	passesMatched bool
+	mismatch      string // first differing section, for the details panel
 }
 
 // sectionsFor builds a read's sections for a server with these optional
-// catalog features. Nil means a read of the stamps only (Probe).
+// catalog features. Nil means a read of the stamp only (Probe).
 type sectionsFor func(features map[string]bool) []section
 
 // runRead sends one double-pass batch on a session opened in database and
@@ -39,7 +39,7 @@ func (c *conn) runRead(ctx context.Context, database, statementID string, sectio
 	evidence := model.ReadEvidence{StatementID: "mssql/" + statementID + "/1", StartedAt: time.Now()}
 	// Atomic, because a read abandoned at its deadline may still be running.
 	var sent atomic.Pointer[string]
-	var answered atomic.Pointer[readResult] // set once the stamps are known, also if the rest is not usable
+	var answered atomic.Pointer[readResult] // set once the stamp is known, also if the rest is not usable
 	err := c.withSession(ctx, database, func(ctx context.Context, session *sql.Conn) error {
 		var result readResult
 		if sections != nil {
@@ -67,7 +67,7 @@ func (c *conn) runRead(ctx context.Context, database, statementID string, sectio
 	if result := answered.Load(); result != nil {
 		finished = *result
 	}
-	evidence.Header, evidence.Trailer = finished.header, finished.trailer
+	evidence.Stamp = finished.stamp
 	if err != nil {
 		return readResult{}, evidence, err
 	}
@@ -113,7 +113,7 @@ func decodeFeatures(set resultSet) (map[string]bool, error) {
 	return present, err
 }
 
-// splitRead checks the shape of a read's result sets, decodes the stamps
+// splitRead checks the shape of a read's result sets, decodes the stamp
 // into result and compares the two passes.
 func splitRead(database string, sets []resultSet, result *readResult) error {
 	count, again := len(result.sections), 0
@@ -122,20 +122,15 @@ func splitRead(database string, sets []resultSet, result *readResult) error {
 			again++
 		}
 	}
-	if want := count + again + 2; len(sets) != want {
+	if want := 1 + count + again; len(sets) != want {
 		return invalidRead("the batch returned %d result sets, expected %d", len(sets), want)
 	}
 	var err error
-	if result.header, err = decodeStamp(sets[0]); err != nil {
+	if result.stamp, err = decodeStamp(sets[0]); err != nil {
 		return err
 	}
-	if result.trailer, err = decodeStamp(sets[len(sets)-1]); err != nil {
+	if err := requireDatabase(result.stamp, database); err != nil {
 		return err
-	}
-	for _, stamp := range []model.Stamp{result.header, result.trailer} {
-		if err := requireDatabase(stamp, database); err != nil {
-			return err
-		}
 	}
 	result.firstPass = sets[1 : 1+count]
 	result.secondPass = make([]resultSet, count)
@@ -151,7 +146,9 @@ func splitRead(database string, sets []resultSet, result *readResult) error {
 }
 
 // requireDatabase refuses a read whose session was in another database.
-// Sessions in a pool are opened in that pool's database and never switch (§8).
+// Sessions in a pool are opened in that pool's database and never switch (§8),
+// so this guards against a mistake in the program, such as asking one
+// database's pool for another database.
 func requireDatabase(stamp model.Stamp, database string) error {
 	if stamp.Evidence.Name != database {
 		return invalidRead("the session reports database %q, not %q; the read is not used", stamp.Evidence.Name, database)
