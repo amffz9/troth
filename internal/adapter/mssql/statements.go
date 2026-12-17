@@ -424,12 +424,11 @@ func secondSourceSections(map[string]bool) []section {
 
 // hookPoint names a place between statements of a batch where the test-only
 // pause hook (hook.go) may insert a statement: "pass1:<section>" or
-// "pass2:<section>" (just before that section), or "trailer".
+// "pass2:<section>" (just before that section), or "end".
 type hookPoint string
 
-// buildReadBatch assembles one read (§5.1): header stamp, every section, every
-// section again in the same order except those read once, trailer stamp. passes is
-// 2 in production; the scale test C8 also times 1 to measure the cost of the
+// buildReadBatch assembles one read (§5.1): the stamp, every section, and every
+// section again in the same order except those read once. passes is 2 in production; the scale test C8 also times 1 to measure the cost of the
 // second pass on its own.
 func buildReadBatch(sections []section, passes int, hook func(hookPoint) string) string {
 	var batch strings.Builder
@@ -441,7 +440,7 @@ func buildReadBatch(sections []section, passes int, hook func(hookPoint) string)
 			batch.WriteString(statement + "\n")
 		}
 	}
-	batch.WriteString("-- header\n" + stampSQL + ";\n")
+	batch.WriteString("-- stamp\n" + stampSQL + ";\n")
 	for pass := 1; pass <= passes; pass++ {
 		for _, s := range sections {
 			if s.once && pass > 1 {
@@ -451,8 +450,7 @@ func buildReadBatch(sections []section, passes int, hook func(hookPoint) string)
 			fmt.Fprintf(&batch, "-- pass %d: %s\n%s;\n", pass, s.name, s.sql)
 		}
 	}
-	insertHook("trailer")
-	batch.WriteString("-- trailer\n" + stampSQL + ";\n")
+	insertHook("end")
 	return batch.String()
 }
 
@@ -486,7 +484,7 @@ func allStatements(lockTimeoutMS int) []string {
 		out = append(out, buildReadBatch(forObjects(count, sourceSections)(nil), 2, nil))
 	}
 	out = append(out,
-		buildReadBatch(nil, 2, nil), // probe: stamps only
+		buildReadBatch(nil, 2, nil), // probe: the stamp only
 		buildReadBatch(secondSourceSections(nil), 2, nil),
 	)
 	sort.Strings(out)

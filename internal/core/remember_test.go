@@ -31,7 +31,7 @@ func TestFirstSightIsRemembered(t *testing.T) {
 	if database := e.databaseView(profileID, databaseID); database.Identity != api.Matching || !database.Read.Allow || database.Availability != api.AvailOnline {
 		t.Fatalf("ready to read: %+v", database)
 	}
-	if names := e.loadNames(profileID, databaseID); !contains(currentRows(names), "dbo.Orders") {
+	if names := e.loadNames(profileID, databaseID); !contains(listedNames(names), "dbo.Orders") {
 		t.Fatalf("names: %+v", names.Objects)
 	}
 	e.restart()
@@ -134,7 +134,7 @@ func TestB1_SiblingsKeepWorkingAndNothingCarriesOver(t *testing.T) {
 	server.AddDB("Shop", "g-shop", "c3")
 	connection := e.refresh(profileID)
 
-	if view := e.loadNames(profileID, billingID); view.Database.Names.Mark.Kind != api.MarkRead || !contains(currentRows(view), "dbo.Orders") {
+	if view := e.loadNames(profileID, billingID); view.Database.Names.Mark.Kind != api.MarkRead || !contains(listedNames(view), "dbo.Orders") {
 		t.Fatalf("the unchanged database keeps working: %+v", view.Database)
 	}
 	if database := e.databaseView(profileID, archiveID); database.Identity != api.Changed || database.Read.Allow || database.Difference == nil || !connection.NeedsReview {
@@ -346,10 +346,10 @@ func TestTwoDatabasesWithOneGUIDStayApart(t *testing.T) {
 	if copyID == f.billingID {
 		t.Fatal("the copy took over the original's entry")
 	}
-	if names := currentRows(f.loadNames(f.profileID, f.billingID)); contains(names, "dbo.OnlyInCopy") {
+	if names := listedNames(f.loadNames(f.profileID, f.billingID)); contains(names, "dbo.OnlyInCopy") {
 		t.Fatalf("the original shows the copy's table: %v", names)
 	}
-	if names := currentRows(f.loadNames(f.profileID, copyID)); !contains(names, "dbo.OnlyInCopy") {
+	if names := listedNames(f.loadNames(f.profileID, copyID)); !contains(names, "dbo.OnlyInCopy") {
 		t.Fatalf("the copy's table is missing: %v", names)
 	}
 
@@ -485,8 +485,7 @@ func TestIncompleteEvidenceIsNeverAccepted(t *testing.T) {
 			t.Errorf("case %d: incomplete evidence is called strong", i)
 		}
 		stamp := m.Stamp{Evidence: observed, Principal: "sa", SessionID: 1}
-		readEvidence := m.ReadEvidence{Header: stamp, Trailer: stamp, PassesMatched: true}
-		if checkStamps(readEvidence, &known, m.DatabaseRef{Name: "Billing"}, "sa") == nil {
+		if checkStamp(stamp, &known, m.DatabaseRef{Name: "Billing"}, "sa") == nil {
 			t.Errorf("case %d: a read with incomplete evidence is accepted", i)
 		}
 	}

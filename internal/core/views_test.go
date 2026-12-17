@@ -43,7 +43,7 @@ func TestMark_Partial(t *testing.T) {
 		t.Fatal("hidden stays hidden")
 	}
 	// A unit loading with nothing held is partial too.
-	paused := f.catalog.Pause("detail:after-header")
+	paused := f.catalog.Pause("detail:after-stamp")
 	otherKey := f.keyOf(f.profileID, f.billingID, "dbo", "Customers")
 	opening := inBackground(func() api.ObjectView { return f.openObject(f.profileID, otherKey) })
 	waitReached(t, paused)

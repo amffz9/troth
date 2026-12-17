@@ -35,7 +35,7 @@ func TestC19_ForeignKeyToHiddenTable(t *testing.T) {
 	if countCalls(f.catalog, "names")-before != 1 || strings.Contains(view.Database.Names.Error, "catalog changing") {
 		t.Fatalf("the list loads on the first attempt: %+v", view.Database.Names)
 	}
-	if contains(currentRows(view), "dbo.Customers") {
+	if contains(listedNames(view), "dbo.Customers") {
 		t.Fatal("hidden table listed")
 	}
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
@@ -73,18 +73,15 @@ func TestC20_RevokedTableIsNoLongerListedNeverDropped(t *testing.T) {
 	if reason := f.openObject(f.profileID, key).ReferencedByWording; reason != "1 visible to this login" {
 		t.Fatalf("wording: %q", reason)
 	}
+	lines := f.keyOf(f.profileID, f.billingID, "dbo", "OrderLines")
+	f.openObject(f.profileID, lines)
 	f.catalog.Hide(f.orderLines, true)
 	view := f.loadNames(f.profileID, f.billingID)
-	if state := goneRows(view)["dbo.OrderLines"]; state != api.UnitNoLongerListed {
-		t.Fatalf("no longer listed expected, got %q", state)
+	if rows := listedNames(view); contains(rows, "dbo.OrderLines") {
+		t.Fatalf("the list still has the revoked table: %v", rows)
 	}
-	for _, row := range view.Objects {
-		if row.State == api.UnitDropped {
-			t.Fatal("never dropped without full coverage")
-		}
-	}
-	if view.Database.Names.Mark.Kind != api.MarkPartial {
-		t.Fatalf("names should be partial (objects no longer listed): %+v", view.Database.Names.Mark)
+	if state := f.heldObject(f.profileID, lines).Unit.State; state != api.UnitNoLongerListed {
+		t.Fatalf("the open table is no longer listed, never dropped without full coverage; got %q", state)
 	}
 	if reason := f.heldObject(f.profileID, key).ReferencedByWording; reason != "0 visible to this login" {
 		t.Fatalf("referenced by must claim only what is visible: %q", reason)
@@ -97,15 +94,18 @@ func TestDroppedNeedsFullCoverageInBothReads(t *testing.T) {
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.connect(f.profileID)
 	f.loadNames(f.profileID, f.billingID) // unproven
+	lines, customers := f.keyOf(f.profileID, f.billingID, "dbo", "OrderLines"), f.keyOf(f.profileID, f.billingID, "dbo", "Customers")
+	f.openObject(f.profileID, lines)
+	f.openObject(f.profileID, customers)
 	f.billing.SetCoverage(m.CoverageFull)
 	f.catalog.Drop(f.orderLines)
-	view := f.loadNames(f.profileID, f.billingID) // full
-	if state := goneRows(view)["dbo.OrderLines"]; state != api.UnitNoLongerListed {
+	f.loadNames(f.profileID, f.billingID) // full
+	if state := f.heldObject(f.profileID, lines).Unit.State; state != api.UnitNoLongerListed {
 		t.Fatalf("first read was not full: must be no longer listed, got %q", state)
 	}
 	f.catalog.Drop(f.customers)
-	view = f.loadNames(f.profileID, f.billingID)
-	if state := goneRows(view)["dbo.Customers"]; state != api.UnitDropped {
+	f.loadNames(f.profileID, f.billingID)
+	if state := f.heldObject(f.profileID, customers).Unit.State; state != api.UnitDropped {
 		t.Fatalf("both reads full: dropped expected, got %q", state)
 	}
 }
@@ -120,6 +120,7 @@ func TestDroppedEvidenceSurvivesRefresh(t *testing.T) {
 
 	f.catalog.Drop(f.orders)
 	f.loadNames(f.profileID, f.billingID)
+	f.billing.SetCoverage(m.CoverageUnproven) // what is known already stays known
 	second := f.loadNames(f.profileID, f.billingID)
 
 	view := f.heldObject(f.profileID, orders)
@@ -129,8 +130,8 @@ func TestDroppedEvidenceSurvivesRefresh(t *testing.T) {
 	if !strings.Contains(reasonsText(view.Unit.Mark), "Dropped") {
 		t.Fatalf("the mark says dropped: %+v", view.Unit.Mark)
 	}
-	if goneRows(second)["dbo.Orders"] != api.UnitDropped {
-		t.Fatalf("the tree keeps the dropped row: %v", goneRows(second))
+	if rows := listedNames(second); contains(rows, "dbo.Orders") {
+		t.Fatalf("the list still has the dropped table: %v", rows)
 	}
 }
 

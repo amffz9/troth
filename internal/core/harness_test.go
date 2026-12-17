@@ -304,11 +304,11 @@ func (e *harness) loadNames(profileID m.ProfileID, databaseID m.DatabaseID) api.
 	return view
 }
 
-// key finds a listed object (current rows only) by schema and name.
+// keyOf finds a listed object by schema and name.
 func (e *harness) keyOf(profileID m.ProfileID, databaseID m.DatabaseID, schema, name string) m.ObjectKey {
 	e.t.Helper()
 	for _, row := range e.heldNames(profileID, databaseID).Objects {
-		if row.Object.Schema == schema && row.Object.Name == name && row.State != api.UnitDropped && row.State != api.UnitNoLongerListed {
+		if row.Object.Schema == schema && row.Object.Name == name {
 			return row.Object.Key
 		}
 	}
@@ -336,25 +336,11 @@ func (e *harness) heldObject(profileID m.ProfileID, key m.ObjectKey) api.ObjectV
 	return view
 }
 
-// rows returns current rows (not gone) as "schema.name".
-func currentRows(view api.NamesView) []string {
+// listedNames returns every row of a list as "schema.name".
+func listedNames(view api.NamesView) []string {
 	var out []string
 	for _, row := range view.Objects {
-		if row.State == api.UnitDropped || row.State == api.UnitNoLongerListed {
-			continue
-		}
 		out = append(out, row.Object.Schema+"."+row.Object.Name)
-	}
-	return out
-}
-
-// goneRows returns removed rows as "schema.name" with their state.
-func goneRows(view api.NamesView) map[string]api.UnitState {
-	out := map[string]api.UnitState{}
-	for _, row := range view.Objects {
-		if row.State == api.UnitDropped || row.State == api.UnitNoLongerListed {
-			out[row.Object.Schema+"."+row.Object.Name] = row.State
-		}
 	}
 	return out
 }

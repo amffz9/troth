@@ -104,9 +104,7 @@ func (w *world) pickKey(databaseID m.DatabaseID) (m.ObjectKey, bool) {
 	}
 	var keys []m.ObjectKey
 	for _, row := range view.Objects {
-		if row.State != api.UnitDropped && row.State != api.UnitNoLongerListed {
-			keys = append(keys, row.Object.Key)
-		}
+		keys = append(keys, row.Object.Key)
 	}
 	if len(keys) == 0 {
 		return m.ObjectKey{}, false
@@ -172,7 +170,7 @@ func (w *world) interfere() {
 	}
 }
 
-var randPoints = []string{"after-header", "between-passes", "before-trailer"}
+var randPoints = []string{"after-stamp", "between-passes", "at-end"}
 
 func (w *world) step(t *testing.T) {
 	switch w.rng.Intn(13) {

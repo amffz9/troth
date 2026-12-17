@@ -10,6 +10,7 @@ import (
 
 	"troth/internal/api"
 	"troth/internal/config"
+	"troth/internal/dialect/tsql"
 	m "troth/internal/model"
 )
 
@@ -96,7 +97,7 @@ func (c *Core) verifyFreshNames(ctx context.Context, conn m.Conn, capture verify
 		result.skip("names: the fresh read was not used: %s", why)
 		return nil
 	}
-	fixed, mismatch, invalid := validateNames(names, capture.ref, readEvidence.Header.Coverage, readEvidence.StatementID)
+	fixed, mismatch, invalid := validateNames(names, capture.ref, readEvidence.Stamp.Coverage, readEvidence.StatementID)
 	switch {
 	case invalid != nil:
 		result.skip("names: the fresh read failed its checks: %s", errorMessage(invalid))
@@ -481,9 +482,18 @@ func schemaNames(schemas []m.Schema) map[m.ObjectKey]string {
 func objectNames(objects []m.Object) map[m.ObjectKey]string {
 	out := map[m.ObjectKey]string{}
 	for _, object := range objects {
-		out[object.Key] = object.Schema + "." + object.Name
+		out[object.Key] = clearName(object)
 	}
 	return out
+}
+
+// clearName is schema.name, with brackets where a dot inside one of the two
+// would make the name read as another one.
+func clearName(object m.Object) string {
+	if strings.ContainsAny(object.Schema+object.Name, ".[]") {
+		return tsql.QuoteIdent(object.Schema) + "." + tsql.QuoteIdent(object.Name)
+	}
+	return object.Schema + "." + object.Name
 }
 
 func diffByKey(what string, held, fresh map[m.ObjectKey]string) []string {

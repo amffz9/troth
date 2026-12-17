@@ -56,6 +56,7 @@ type databaseState struct {
 	availabilityMessage string
 	coverage            m.Coverage
 	namesRevision       uint64
+	generation          uint64 // advances when everything held is thrown away (dropUnitsLocked)
 	names               *unitState
 	details             map[m.ObjectKey]*unitState
 	sources             map[m.ObjectKey]*unitState

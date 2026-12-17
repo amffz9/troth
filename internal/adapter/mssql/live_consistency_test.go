@@ -252,7 +252,7 @@ func TestC7eContinuousChange(t *testing.T) {
 	})
 }
 
-// An error raised after rows have arrived (here, just before the trailer) is
+// An error raised after rows have arrived (here, at the end of the batch) is
 // surfaced and no data is returned. Supports C7 and P8: the batch is read to
 // its end, never taken from its first result sets alone.
 func TestBatchErrorAfterRows(t *testing.T) {
@@ -260,7 +260,7 @@ func TestBatchErrorAfterRows(t *testing.T) {
 		fixture := newPaused(t, container, Options{})
 		adapterConn := fixture.conn.(*conn)
 		adapterConn.hook = func(point hookPoint) string {
-			if point == "trailer" {
+			if point == "end" {
 				return "THROW 50002, 'troth test error after rows', 1;"
 			}
 			return ""

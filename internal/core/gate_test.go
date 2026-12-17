@@ -60,42 +60,38 @@ func TestGateRules(t *testing.T) {
 	}
 }
 
-func TestCheckStamps(t *testing.T) {
+func TestCheckStamp(t *testing.T) {
 	guid := "g1"
 	evidence := m.DatabaseEvidence{Name: "Billing", GUID: &guid, CreateDate: "c", State: "ONLINE", ServerName: "s"}
 	stamp := m.Stamp{Evidence: evidence, Principal: "sa", SessionID: 7, Coverage: m.CoverageFull}
 	ref := m.DatabaseRef{ID: "d", Name: "Billing"}
-	ok := m.ReadEvidence{Header: stamp, Trailer: stamp, PassesMatched: true}
-	if problem := checkStamps(ok, &evidence, ref, "sa"); problem != nil {
-		t.Fatalf("matching stamps: %+v", problem)
+	ok := stamp
+	if problem := checkStamp(ok, &evidence, ref, "sa"); problem != nil {
+		t.Fatalf("matching stamp: %+v", problem)
 	}
-	mut := func(f func(*m.ReadEvidence)) m.ReadEvidence {
-		readEvidence := ok
-		f(&readEvidence)
-		return readEvidence
+	with := func(change func(*m.Stamp)) m.Stamp {
+		changed := ok
+		change(&changed)
+		return changed
 	}
 	otherGUID := "g2"
 	cases := []struct {
-		name string
-		ev   m.ReadEvidence
-		kind problemKind
-		id   api.IdentityState
+		name  string
+		stamp m.Stamp
+		kind  problemKind
+		id    api.IdentityState
 	}{
-		{"header-trailer-session", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.SessionID = 8 }), problemInvalid, ""},
-		{"wrong-database", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Header.Evidence.Name = "Archive" }), problemIdentity, api.Changed},
-		{"identity-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Evidence.GUID = &otherGUID }), problemIdentity, api.Changed},
-		{"guid-hidden-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Evidence.GUID = nil }), problemInvalid, ""},
-		{"principal-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Principal = "x" }), problemPrincipal, ""},
-		{"state-mid-read", mut(func(readEvidence *m.ReadEvidence) { readEvidence.Trailer.Coverage = m.CoverageUnproven }), problemInvalid, ""},
-		{"no-evidence", m.ReadEvidence{PassesMatched: true}, problemInvalid, ""},
+		{"wrong database", with(func(stamp *m.Stamp) { stamp.Evidence.Name = "Archive" }), problemIdentity, api.Changed},
+		{"another database under the name", with(func(stamp *m.Stamp) { stamp.Evidence.GUID = &otherGUID }), problemIdentity, api.Changed},
+		{"no creation date", with(func(stamp *m.Stamp) { stamp.Evidence.CreateDate = "" }), problemInvalid, ""},
+		{"no principal", with(func(stamp *m.Stamp) { stamp.Principal = "" }), problemInvalid, ""},
+		{"another principal", with(func(stamp *m.Stamp) { stamp.Principal = "x" }), problemPrincipal, ""},
+		{"no evidence", m.Stamp{}, problemInvalid, ""},
 	}
 	for _, c := range cases {
-		problem := checkStamps(c.ev, &evidence, ref, "sa")
+		problem := checkStamp(c.stamp, &evidence, ref, "sa")
 		if problem == nil || problem.kind != c.kind || (c.id != "" && api.IdentityState(problem.identity) != c.id) {
 			t.Errorf("%s: got %+v", c.name, problem)
 		}
-	}
-	if problem := checkStamps(ok, &evidence, ref, "other"); problem == nil || problem.kind != problemPrincipal {
-		t.Error("a principal different from the captured one must not publish")
 	}
 }

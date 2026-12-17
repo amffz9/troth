@@ -56,7 +56,7 @@ func leftOut(profile *profileState, database *databaseState) bool {
 // 6.2 and the state of its name list.
 func (c *Core) databaseViewLocked(profile *profileState, database *databaseState) api.DatabaseView {
 	view := api.DatabaseView{
-		ID: database.id, Name: database.name, Environment: profile.environmentOf(database), Opening: database.opening > 0, Identity: database.comparison.identity, Availability: database.availability,
+		ID: database.id, Name: database.name, Generation: database.generation, Environment: profile.environmentOf(database), Opening: database.opening > 0, Identity: database.comparison.identity, Availability: database.availability,
 		EngineState: database.engineState, Coverage: database.coverage,
 		Show: may(api.ActShow, profile, database), Read: may(api.ActRead, profile, database), Search: may(api.ActSearch, profile, database),
 	}
@@ -82,8 +82,9 @@ func (c *Core) databaseViewLocked(profile *profileState, database *databaseState
 	return view
 }
 
-// namesViewLocked shows the tree of a database: each listed object, with its
-// detail's state when one is held, then objects that are gone (section 4.2).
+// namesViewLocked shows the tree of a database: each object of the latest name
+// list, with its detail's state when one is held. An object that is gone is
+// shown only where it is open (section 4.2).
 func (c *Core) namesViewLocked(profile *profileState, database *databaseState) api.NamesView {
 	view := api.NamesView{Database: c.databaseViewLocked(profile, database)}
 	decision, _ := classify(profile, database)
@@ -111,13 +112,6 @@ func (c *Core) namesViewLocked(profile *profileState, database *databaseState) a
 			row.Mark = api.Mark{Kind: api.MarkStale, Reasons: dedupe(namesStale)}
 		}
 		view.Objects = append(view.Objects, row)
-	}
-	for _, goneEntry := range unit.gone {
-		why := noLongerListedReason
-		if goneEntry.state == api.UnitDropped {
-			why = droppedReason
-		}
-		view.Objects = append(view.Objects, api.ObjectRow{Object: goneEntry.object, State: goneEntry.state, Mark: api.Mark{Kind: api.MarkStale, Reasons: []string{why}}})
 	}
 	return view
 }

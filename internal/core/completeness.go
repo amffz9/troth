@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 
-	"troth/internal/api"
 	m "troth/internal/model"
 )
 
@@ -95,13 +94,6 @@ func namesPartial(unit *unitState) []string {
 		return nil
 	}
 	var out []string
-	noLongerListed := 0
-	for _, goneEntry := range unit.gone {
-		if goneEntry.state != api.UnitDropped {
-			noLongerListed++
-		}
-	}
-	countReason(&out, noLongerListed, "object(s) no longer listed since an earlier read; they may be hidden from this login or removed")
 	var gaps edgeGaps
 	for _, edge := range unit.names.Edges {
 		gaps.add(edge)

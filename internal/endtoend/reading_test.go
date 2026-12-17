@@ -56,28 +56,56 @@ func TestChangedTablesAfterRefresh(t *testing.T) {
 		if name == "dbo.Moved" || name == "dbo.Renamed" {
 			t.Errorf("%s is still listed", name)
 		}
-		if row.Object.Key == recreated && row.State != api.UnitDropped {
+		if row.Object.Key == recreated {
 			t.Errorf("the dropped table is still listed as %s", row.State)
 		}
 	}
-	current := currentObject(t, after, "dbo.Recreated")
+	current := objectIn(t, after, "dbo.Recreated")
 	view, err := troth.core.OpenObject(testContext(t), profile, current.Object.Key)
 	if err != nil || view.Detail == nil || columns(view) != "New int" {
 		t.Errorf("the recreated table: %v, %+v", err, view.Detail)
 	}
 }
 
-// currentObject finds the one object with this name that the last read listed,
-// leaving out rows kept only to say that an object is gone.
-func currentObject(t *testing.T, names api.NamesView, qualified string) api.ObjectRow {
-	t.Helper()
-	var listed api.NamesView
-	for _, row := range names.Objects {
-		if row.State != api.UnitDropped && row.State != api.UnitNoLongerListed {
-			listed.Objects = append(listed.Objects, row)
+// Opened objects of every kind stay current when nothing on the server changed:
+// the list and the detail describe columns and parameters in the same way.
+func TestUnchangedObjectsStayCurrent(t *testing.T) {
+	server := shared(t)
+	makeDatabase(t, server, "E2E_Unchanged",
+		"CREATE TYPE dbo.Phone FROM nvarchar(20) NOT NULL",
+		"CREATE TYPE dbo.Ids AS TABLE (Id int NOT NULL)",
+		`CREATE TABLE dbo.Everything (
+			Id int IDENTITY(1,1) NOT NULL PRIMARY KEY, Name sysname NOT NULL, Phone dbo.Phone,
+			Amount decimal(10,2) NULL DEFAULT 0, Doubled AS Amount * 2, Notes nvarchar(max) NULL,
+			At datetime2(3) NOT NULL, Extra xml NULL, Place geography NULL, Version rowversion)`,
+		"ALTER TABLE dbo.Everything DROP COLUMN Notes",
+		"ALTER TABLE dbo.Everything ADD Later varbinary(16) NULL",
+		"CREATE VIEW dbo.Shown AS SELECT Id, Name, Doubled FROM dbo.Everything",
+		"CREATE PROCEDURE dbo.Change @Ids dbo.Ids READONLY, @Phone dbo.Phone, @Count int OUTPUT AS SELECT @Count = 1",
+		"CREATE FUNCTION dbo.Twice(@Amount decimal(10,2)) RETURNS decimal(12,2) AS BEGIN RETURN @Amount * 2 END",
+		"CREATE FUNCTION dbo.Inline(@Id int) RETURNS TABLE AS RETURN SELECT Id, Name FROM dbo.Everything WHERE Id = @Id",
+		"CREATE FUNCTION dbo.Filled() RETURNS @Rows TABLE (Id int NOT NULL, Name nvarchar(10)) AS BEGIN RETURN END",
+		"CREATE SEQUENCE dbo.Numbers AS bigint START WITH 1",
+		"CREATE SYNONYM dbo.Other FOR dbo.Everything")
+	troth := startTool(t)
+	profile := troth.addConnection("Unchanged", server.Port, "sa", server.Password)
+	troth.connect(profile)
+	names := troth.readNames(profile, "E2E_Unchanged")
+	opened := []string{"Everything", "Shown", "Change", "Twice", "Inline", "Filled", "Numbers", "Other"}
+	for _, name := range opened {
+		troth.readObject(profile, names, "dbo."+name)
+	}
+
+	names = troth.readNames(profile, "E2E_Unchanged")
+
+	if mark := names.Database.Names.Mark; mark.Kind == api.MarkStale {
+		t.Errorf("the list is marked old: %v", mark.Reasons)
+	}
+	for _, name := range opened {
+		if row := objectIn(t, names, "dbo."+name); row.Mark.Kind == api.MarkStale {
+			t.Errorf("%s is marked old although nothing changed: %v", name, row.Mark.Reasons)
 		}
 	}
-	return objectIn(t, listed, qualified)
 }
 
 // C11: Verify agrees with the server on a mixed database, and reports a table
@@ -129,8 +157,8 @@ func TestC11Verify(t *testing.T) {
 	}
 }
 
-// C20: access to one referencing table is revoked. It is "no longer listed",
-// never "dropped", and "Referenced by" claims only what the login can see.
+// C20: access to one referencing table is revoked. It leaves the list, its page
+// says "no longer listed", never "dropped", and "Referenced by" claims only what the login can see.
 func TestC20RevokedAccess(t *testing.T) {
 	server := shared(t)
 	makeDatabase(t, server, "E2E_Revoke",
@@ -146,7 +174,9 @@ func TestC20RevokedAccess(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Reader", server.Port, "e2e_reader", password)
 	troth.connect(profile)
-	before := troth.readObject(profile, troth.readNames(profile, "E2E_Revoke"), "dbo.Parent")
+	first := troth.readNames(profile, "E2E_Revoke")
+	before := troth.readObject(profile, first, "dbo.Parent")
+	revoked := troth.readObject(profile, first, "dbo.ChildB").Key
 	if len(before.ReferencedBy) != 2 || !strings.Contains(before.ReferencedByWording, "visible to this login") {
 		t.Errorf("before: %d references, worded %q", len(before.ReferencedBy), before.ReferencedByWording)
 	}
@@ -158,9 +188,12 @@ func TestC20RevokedAccess(t *testing.T) {
 		t.Error("coverage is claimed to be full")
 	}
 	for _, row := range names.Objects {
-		if row.Object.Name == "ChildB" && row.State != api.UnitNoLongerListed {
-			t.Errorf("the revoked table is %s, want no-longer-listed", row.State)
+		if row.Object.Key == revoked {
+			t.Errorf("the revoked table is still listed as %s", row.State)
 		}
+	}
+	if page, err := troth.core.Object(testContext(t), profile, revoked); err != nil || page.Unit.State != api.UnitNoLongerListed {
+		t.Errorf("the page of the revoked table: %v, %s, want no-longer-listed", err, page.Unit.State)
 	}
 	after := troth.readObject(profile, names, "dbo.Parent")
 	if len(after.ReferencedBy) != 1 {

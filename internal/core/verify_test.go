@@ -81,7 +81,7 @@ func TestVerifyFindingsOnlyForCheckedGeneration(t *testing.T) {
 		}
 		return out
 	})
-	comparing := f.catalog.Pause("second:after-header@Billing")
+	comparing := f.catalog.Pause("second:after-stamp@Billing")
 	verified := inBackground(func() api.VerifyView { view, _ := f.core.Verify(f.ctx, f.profileID, f.billingID); return view })
 	waitReached(t, comparing)
 	f.loadNames(f.profileID, f.billingID) // a new generation of the names unit

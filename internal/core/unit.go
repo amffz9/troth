@@ -34,16 +34,10 @@ type unitState struct {
 	names    *m.NamesAndEdges
 	index    map[m.ObjectKey]int      // position in names.Objects
 	edgeGaps map[m.ObjectKey]edgeGaps // by referencing object, where there are any
-	gone     []goneObject
 	detail   *m.ObjectDetail
 	source   *m.SourceText
 
 	lastUsed time.Time
-}
-
-type goneObject struct {
-	object m.Object
-	state  api.UnitState // dropped or no-longer-listed
 }
 
 // flight is one read in progress, shared by equivalent requests.
@@ -115,6 +109,7 @@ func (c *Core) dropUnitsLocked(database *databaseState) {
 	database.details = map[m.ObjectKey]*unitState{}
 	database.sources = map[m.ObjectKey]*unitState{}
 	database.namesRevision++
+	database.generation++
 }
 
 // cancelUnitLocked makes every in-flight read of the unit stale for the gate.
@@ -179,8 +174,8 @@ func (c *Core) evictLocked() {
 	}
 }
 
-// Why an object of an earlier name list is no longer in the current one
-// (section 4.2). Only full coverage in both reads shows that it was dropped.
+// Why an open object is no longer in the name list (section 4.2). Only full
+// coverage in both reads shows that it was dropped.
 const (
 	droppedReason        = "Dropped: absent from a read with full visibility, as was the read before it."
 	noLongerListedReason = "No longer listed: not in the latest name list, which shows only what this login can see."

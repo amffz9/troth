@@ -63,7 +63,7 @@ func TestDecisionRow3_NotConnected(t *testing.T) {
 	if countCalls(f.catalog, "names") != before {
 		t.Fatal("row 3: reading is refused")
 	}
-	if len(currentRows(view)) == 0 || view.Database.Names.Mark.Kind != api.MarkStale {
+	if len(listedNames(view)) == 0 || view.Database.Names.Mark.Kind != api.MarkStale {
 		t.Fatalf("row 3: held units, marked stale: %+v", view.Database.Names)
 	}
 	search := f.core.Search(f.ctx, "Orders", 0)
@@ -93,7 +93,7 @@ func TestDecisionRow4_NotReady(t *testing.T) {
 	}
 	before := countCalls(f.catalog, "names")
 	view := f.loadNames(f.profileID, lID) // the retry
-	if countCalls(f.catalog, "names") != before || view.Database.Names.Mark.Kind != api.MarkStale || len(currentRows(view)) == 0 {
+	if countCalls(f.catalog, "names") != before || view.Database.Names.Mark.Kind != api.MarkStale || len(listedNames(view)) == 0 {
 		t.Fatalf("still not ready: no read, held names stale: %+v", view.Database)
 	}
 	if !strings.Contains(view.Database.Read.Reason, "cannot be opened") {

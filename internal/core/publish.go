@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	"troth/internal/api"
@@ -138,7 +139,7 @@ func (c *Core) noteCoverageLocked(profile *profileState, database *databaseState
 
 // publishLocked makes an accepted read the unit's content.
 func (c *Core) publishLocked(profile *profileState, database *databaseState, unit *unitState, read payload, start, end time.Time) {
-	coverage := read.evidence.Header.Coverage
+	coverage := read.evidence.Stamp.Coverage
 	if coverage == "" {
 		coverage = m.CoverageUnproven
 	}
@@ -151,6 +152,7 @@ func (c *Core) publishLocked(profile *profileState, database *databaseState, uni
 		unit.detail = read.detail
 		noteReadsDisagreeLocked(database, unit, database.sources[unit.ref.key])
 		noteForeignKeysDifferLocked(database, unit)
+		noteColumnsDifferLocked(database, unit)
 	case kindSource:
 		c.publishCommon(unit, read.evidence, coverage, start, end)
 		unit.source = read.source
@@ -229,14 +231,20 @@ func (c *Core) loseConnectionLocked(profile *profileState, err error) m.Conn {
 	return conn
 }
 
-// publishNamesLocked replaces the names-and-edges unit and applies rule 5.
+// publishNamesLocked replaces the names-and-edges unit and applies rule 5. The
+// new list replaces the old one whole: an object it does not have is in no list
+// any more, so a table that was dropped and created again is listed once.
 func (c *Core) publishNamesLocked(profile *profileState, database *databaseState, unit *unitState, names *m.NamesAndEdges, readEvidence m.ReadEvidence, coverage m.Coverage, start, end time.Time) {
 	previous := unit.names
 	position := make(map[m.ObjectKey]int, len(names.Objects))
 	for i, object := range names.Objects {
 		position[object.Key] = i
 	}
-	gone := removalsAfter(unit, names, position, coverage)
+	// "Dropped" needs full coverage in this read and the one before it (section 4.2).
+	absent := api.UnitNoLongerListed
+	if previous != nil && unit.coverage == m.CoverageFull && coverage == m.CoverageFull {
+		absent = api.UnitDropped
+	}
 	// The revision advances only when the list changed. A request joins a
 	// read already in flight only if both were made under the same revision
 	// (sameCapture).
@@ -249,19 +257,15 @@ func (c *Core) publishNamesLocked(profile *profileState, database *databaseState
 	unit.names = names
 	unit.index = position
 	unit.edgeGaps = edgeGapsByObject(names.Edges)
-	unit.gone = gone
 	database.coverage = coverage
 
-	goneState := map[m.ObjectKey]api.UnitState{}
-	for _, goneEntry := range gone {
-		goneState[goneEntry.object.Key] = goneEntry.state
-	}
 	// Rule 5, for detail and source units alike (review 4).
 	for _, units := range []map[m.ObjectKey]*unitState{database.details, database.sources} {
 		for _, held := range units {
 			if heldObject, ok := heldObjectOf(held); ok {
 				noteModifiedLocked(database, held, heldObject, start)
-				c.reconcileHeldLocked(profile, database, units, held, heldObject, goneState)
+				noteColumnsDifferLocked(database, held)
+				c.reconcileHeldLocked(profile, database, units, held, heldObject, absent)
 			}
 		}
 	}
@@ -286,14 +290,43 @@ func noteForeignKeysDifferLocked(database *databaseState, detailUnit *unitState)
 	for _, key := range detailUnit.detail.ForeignKeys {
 		same = same && inNames[key]
 	}
-	if same {
+	if !same {
+		olderOf(names, detailUnit).addStale(fmt.Sprintf("The foreign keys of %s.%s changed on the server since this was read.", object.Schema, object.Name))
+	}
+}
+
+// noteColumnsDifferLocked compares the columns and parameters a detail saw with
+// those of the name list. Where they differ, whichever was read earlier is old.
+// This needs no modification date, which not every change moves.
+func noteColumnsDifferLocked(database *databaseState, detailUnit *unitState) {
+	names := database.names
+	if names == nil || !names.hasData || detailUnit.detail == nil {
 		return
 	}
-	older := names
-	if detailUnit.readStart.Before(names.readStart) {
-		older = detailUnit
+	object := detailUnit.detail.Object
+	if _, listed := database.lookup(object.Key); !listed {
+		return
 	}
-	older.addStale(fmt.Sprintf("The foreign keys of %s.%s changed on the server since this was read.", object.Schema, object.Name))
+	if !sameColumns(*detailUnit.detail, names.names.Outlines[object.Key]) {
+		olderOf(names, detailUnit).addStale(fmt.Sprintf("The columns or parameters of %s.%s changed on the server since this was read.", object.Schema, object.Name))
+	}
+}
+
+// sameColumns reports whether a detail has the columns and parameters of an
+// outline, in the same order.
+func sameColumns(detail m.ObjectDetail, outline m.Outline) bool {
+	columns := slices.SortedFunc(slices.Values(detail.Columns), func(a, b m.Column) int { return a.Ordinal - b.Ordinal })
+	return slices.EqualFunc(columns, outline.Columns, func(column m.Column, listed m.OutlineColumn) bool {
+		return column.Name == listed.Name && column.Type == listed.Type && column.Nullable == listed.Nullable
+	}) && slices.Equal(detail.Parameters, outline.Parameters)
+}
+
+// olderOf returns whichever of two units was read earlier.
+func olderOf(names, detailUnit *unitState) *unitState {
+	if detailUnit.readStart.Before(names.readStart) {
+		return detailUnit
+	}
+	return names
 }
 
 const modifiedSinceReason = "Modified on the server since it was read."
@@ -307,36 +340,6 @@ func noteModifiedLocked(database *databaseState, unit *unitState, held m.Object,
 	if datesKnown && listed.ModifiedHint != held.ModifiedHint && unit.readStart.Before(namesReadStart) {
 		unit.addStale(modifiedSinceReason)
 	}
-}
-
-// removalsAfter lists the objects the new list no longer has. A removal stays
-// recorded, with the evidence it was first seen with, until the object is
-// listed again (review 36): a later refresh never weakens "dropped".
-func removalsAfter(unit *unitState, names *m.NamesAndEdges, position map[m.ObjectKey]int, coverage m.Coverage) []goneObject {
-	var gone []goneObject
-	recorded := map[m.ObjectKey]bool{}
-	for _, goneEntry := range unit.gone {
-		if _, listedAgain := position[goneEntry.object.Key]; !listedAgain {
-			gone = append(gone, goneEntry)
-			recorded[goneEntry.object.Key] = true
-		}
-	}
-	if unit.names == nil {
-		return gone
-	}
-	// "Dropped" needs full coverage in this read and the one before it (section 4.2).
-	bothReadsFull := unit.coverage == m.CoverageFull && coverage == m.CoverageFull
-	for _, object := range unit.names.Objects {
-		if _, ok := position[object.Key]; ok || recorded[object.Key] {
-			continue
-		}
-		state := api.UnitNoLongerListed
-		if bothReadsFull {
-			state = api.UnitDropped
-		}
-		gone = append(gone, goneObject{object: object, state: state})
-	}
-	return gone
 }
 
 // heldObjectOf returns the object a held detail or source was read for.
@@ -356,8 +359,10 @@ func heldObjectOf(unit *unitState) (m.Object, bool) {
 // whose object keeps its key, schema and name stays. One that is not shown is
 // released. For a shown one: moved or renamed is marked stale; dropped under
 // full coverage keeps its content, marked dropped; no longer listed has its
-// content withheld (section 4.2, review 3).
-func (c *Core) reconcileHeldLocked(profile *profileState, database *databaseState, units map[m.ObjectKey]*unitState, unit *unitState, held m.Object, goneState map[m.ObjectKey]api.UnitState) {
+// content withheld (section 4.2, review 3). absent says which of the two an
+// object missing from the new list is. One already marked dropped stays so,
+// whatever a later list can prove (review 36).
+func (c *Core) reconcileHeldLocked(profile *profileState, database *databaseState, units map[m.ObjectKey]*unitState, unit *unitState, held m.Object, absent api.UnitState) {
 	key := unit.ref.key
 	current, listed := database.lookup(key)
 	unchanged := listed && current.Schema == held.Schema && current.Name == held.Name
@@ -375,7 +380,7 @@ func (c *Core) reconcileHeldLocked(profile *profileState, database *databaseStat
 		unit.errorText = why
 		unit.addStale(why)
 		unit.state = api.UnitStale
-	case goneState[key] == api.UnitDropped:
+	case absent == api.UnitDropped || unit.state == api.UnitDropped:
 		unit.errorText = droppedReason
 		unit.addStale(droppedReason)
 		unit.state = api.UnitDropped

@@ -16,19 +16,19 @@ func TestP1_OlderRefreshFinishingLastChangesNothing(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
 
-	paused := f.catalog.Pause("names:before-trailer")
+	paused := f.catalog.Pause("names:at-end")
 	older := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 	waitReached(t, paused) // the older read has both passes: it saw dbo.Orders
 	f.catalog.Rename(f.orders, "Orders2")
 	newer := f.loadNames(f.profileID, f.billingID)
-	if !contains(currentRows(newer), "dbo.Orders2") {
-		t.Fatalf("newer refresh should show Orders2: %v", currentRows(newer))
+	if !contains(listedNames(newer), "dbo.Orders2") {
+		t.Fatalf("newer refresh should show Orders2: %v", listedNames(newer))
 	}
 	paused.Release()
 	receive(t, older)
 	view := f.heldNames(f.profileID, f.billingID)
-	if contains(currentRows(view), "dbo.Orders") || !contains(currentRows(view), "dbo.Orders2") {
-		t.Fatalf("the older read changed what is shown: %v", currentRows(view))
+	if contains(listedNames(view), "dbo.Orders") || !contains(listedNames(view), "dbo.Orders2") {
+		t.Fatalf("the older read changed what is shown: %v", listedNames(view))
 	}
 	if view.Database.Names.Mark.Kind != api.MarkRead {
 		t.Fatalf("mark changed by a discarded read: %+v", view.Database.Names.Mark)
@@ -39,7 +39,7 @@ func TestP1_OlderRefreshFinishingLastChangesNothing(t *testing.T) {
 func TestP2_OldFailureAfterNewerSuccessHasNoEffect(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
-	paused := f.catalog.Pause("names:after-header")
+	paused := f.catalog.Pause("names:after-stamp")
 	older := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 	waitReached(t, paused)
 	f.loadNames(f.profileID, f.billingID) // newer succeeds
@@ -74,8 +74,8 @@ func TestOlderSuccessAfterNewerFailureIsDiscarded(t *testing.T) {
 		t.Fatalf("setup: the newer read failed: %+v", newer.Database.Names.Mark)
 	}
 	view := f.heldNames(f.profileID, f.billingID)
-	if contains(currentRows(view), "dbo.Fresh") || view.Database.Names.Mark.Kind != api.MarkStale {
-		t.Fatalf("an older success overtook a newer failure: %v %+v", currentRows(view), view.Database.Names.Mark)
+	if contains(listedNames(view), "dbo.Fresh") || view.Database.Names.Mark.Kind != api.MarkStale {
+		t.Fatalf("an older success overtook a newer failure: %v %+v", listedNames(view), view.Database.Names.Mark)
 	}
 }
 
@@ -87,7 +87,7 @@ func TestP3_DetailReadWhileTableMoves(t *testing.T) {
 			f := newFixture(t, environment)
 			f.loadNames(f.profileID, f.billingID)
 			key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
-			paused := f.catalog.Pause("detail:after-header")
+			paused := f.catalog.Pause("detail:after-stamp")
 			opening := inBackground(func() api.ObjectView { return f.openObject(f.profileID, key) })
 			waitReached(t, paused)
 			namesCalls := countCalls(f.catalog, "names")
@@ -106,8 +106,8 @@ func TestP3_DetailReadWhileTableMoves(t *testing.T) {
 				if after != namesCalls+1 {
 					t.Fatalf("dev: names should be re-read once, calls %d -> %d", namesCalls, after)
 				}
-				if !contains(currentRows(names), "sales.Orders") || contains(currentRows(names), "dbo.Orders") {
-					t.Fatalf("dev: after the re-read Orders must be under sales only: %v", currentRows(names))
+				if !contains(listedNames(names), "sales.Orders") || contains(listedNames(names), "dbo.Orders") {
+					t.Fatalf("dev: after the re-read Orders must be under sales only: %v", listedNames(names))
 				}
 			} else {
 				if after != namesCalls {
@@ -130,7 +130,7 @@ func TestP3_DetailReadWhileTableMoves(t *testing.T) {
 func TestP4_ReconnectDuringReadDiscards(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
-	paused := f.catalog.Pause("names:before-trailer")
+	paused := f.catalog.Pause("names:at-end")
 	f.catalog.Rename(f.orders, "Renamed")
 	loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 	waitReached(t, paused)
@@ -138,8 +138,8 @@ func TestP4_ReconnectDuringReadDiscards(t *testing.T) {
 	paused.Release()
 	receive(t, loading)
 	view := f.heldNames(f.profileID, f.billingID)
-	if contains(currentRows(view), "dbo.Renamed") {
-		t.Fatalf("a read from the replaced session was published: %v", currentRows(view))
+	if contains(listedNames(view), "dbo.Renamed") {
+		t.Fatalf("a read from the replaced session was published: %v", listedNames(view))
 	}
 	if view.Database.Names.Mark.Kind != api.MarkStale {
 		t.Fatalf("held names should be stale after a reconnect, got %+v", view.Database.Names.Mark)
@@ -159,7 +159,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 	t.Run("environment", func(t *testing.T) {
 		f := newFixture(t, m.EnvDev)
 		f.loadNames(f.profileID, f.billingID)
-		paused := f.catalog.Pause("names:before-trailer")
+		paused := f.catalog.Pause("names:at-end")
 		f.catalog.Rename(f.orders, "Renamed")
 		loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 		waitReached(t, paused)
@@ -168,14 +168,14 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		}
 		paused.Release()
 		receive(t, loading)
-		if contains(currentRows(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
+		if contains(listedNames(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
 			t.Fatal("a read from before the change was published")
 		}
 	})
 	t.Run("principal-on-refresh", func(t *testing.T) {
 		f := newFixture(t, m.EnvDev)
 		f.loadNames(f.profileID, f.billingID)
-		paused := f.catalog.Pause("names:after-header")
+		paused := f.catalog.Pause("names:after-stamp")
 		f.catalog.Rename(f.orders, "Renamed")
 		loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 		waitReached(t, paused)
@@ -183,23 +183,19 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		f.refresh(f.profileID)
 		paused.Release()
 		receive(t, loading)
-		if contains(currentRows(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
+		if contains(listedNames(f.heldNames(f.profileID, f.billingID)), "dbo.Renamed") {
 			t.Fatal("a read made under the previous principal was published")
 		}
 	})
-	t.Run("principal-mid-read", func(t *testing.T) {
+	t.Run("principal-of-read", func(t *testing.T) {
 		f := newFixture(t, m.EnvDev)
 		f.loadNames(f.profileID, f.billingID)
-		paused := f.catalog.Pause("names:between-passes")
 		f.catalog.Rename(f.orders, "Renamed")
-		loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
-		waitReached(t, paused)
-		f.catalog.SetPrincipal("other") // the trailer will differ from the header
-		paused.Release()
-		receive(t, loading)
+		f.catalog.SetPrincipal("other") // known to nobody yet; the read's stamp says so
+		f.loadNames(f.profileID, f.billingID)
 		view := f.heldNames(f.profileID, f.billingID)
-		if contains(currentRows(view), "dbo.Renamed") {
-			t.Fatal("a read whose principal changed mid-read was published")
+		if contains(listedNames(view), "dbo.Renamed") {
+			t.Fatal("a read made as another principal was published")
 		}
 		if view.Database.Availability == api.AvailOnline {
 			t.Fatal("visibility must be probed again after a principal change")
@@ -234,7 +230,7 @@ func TestP6_CloseObjectDuringReadDiscards(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
-	paused := f.catalog.Pause("detail:before-trailer")
+	paused := f.catalog.Pause("detail:at-end")
 	opening := inBackground(func() api.ObjectView { return f.openObject(f.profileID, key) })
 	waitReached(t, paused)
 	f.core.CloseObject(f.ctx, f.profileID, key)
@@ -310,7 +306,7 @@ func TestP7_ForeignKeyOnlyChangeUpdatesBothDirections(t *testing.T) {
 
 // P8: cut the connection at many points in a batch: nothing partial is shown.
 func TestP8_CutAtEveryPointShowsNothingPartial(t *testing.T) {
-	points := []string{"after-header", "between-passes", "before-trailer"}
+	points := []string{"after-stamp", "between-passes", "at-end"}
 	for _, op := range []string{"names", "detail"} {
 		for _, point := range points {
 			t.Run(op+":"+point, func(t *testing.T) {
@@ -318,7 +314,7 @@ func TestP8_CutAtEveryPointShowsNothingPartial(t *testing.T) {
 				f.loadNames(f.profileID, f.billingID)
 				key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 				f.openObject(f.profileID, key)
-				before := currentRows(f.heldNames(f.profileID, f.billingID))
+				before := listedNames(f.heldNames(f.profileID, f.billingID))
 				beforeCols := len(f.heldObject(f.profileID, key).Detail.Columns)
 				f.catalog.Rename(f.orders, "Renamed")
 				f.catalog.SetColumns(f.orders)
@@ -330,8 +326,8 @@ func TestP8_CutAtEveryPointShowsNothingPartial(t *testing.T) {
 				}
 				remove()
 				view := f.heldNames(f.profileID, f.billingID)
-				if strings.Join(currentRows(view), ",") != strings.Join(before, ",") {
-					t.Fatalf("names changed by a cut read: %v -> %v", before, currentRows(view))
+				if strings.Join(listedNames(view), ",") != strings.Join(before, ",") {
+					t.Fatalf("names changed by a cut read: %v -> %v", before, listedNames(view))
 				}
 				objectView := f.heldObject(f.profileID, key)
 				if objectView.Detail == nil || len(objectView.Detail.Columns) != beforeCols {
@@ -353,7 +349,7 @@ func TestRequestSharing(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
-	paused := f.catalog.Pause("detail:after-header")
+	paused := f.catalog.Pause("detail:after-stamp")
 	before := countCalls(f.catalog, "detail")
 	ctx1, cancel1 := context.WithCancel(context.Background())
 	firstOpen := inBackground(func() api.ObjectView { view, _ := f.core.OpenObject(ctx1, f.profileID, key); return view })
@@ -373,7 +369,7 @@ func TestRequestSharing(t *testing.T) {
 	// Nobody waits: the read is cancelled and has no effect.
 	f.core.CloseObject(f.ctx, f.profileID, key)
 	otherKey := f.keyOf(f.profileID, f.billingID, "dbo", "Customers")
-	secondPause := f.catalog.Pause("detail:after-header")
+	secondPause := f.catalog.Pause("detail:after-stamp")
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	thirdOpen := inBackground(func() api.ObjectView { view, _ := f.core.OpenObject(ctx2, f.profileID, otherKey); return view })
 	waitReached(t, secondPause)

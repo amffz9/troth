@@ -190,9 +190,10 @@ SQL Server limits metadata to objects the user owns or has some permission on, s
 
 | Coverage | When | Effect |
 |---|---|---|
-| **Full** | The login is a `sysadmin` member or enters the database as `dbo`. DENY does not apply to `sysadmin` members [V], and `dbo` "has all permissions in the database and can't be limited" [V]. Test C10. | Counts are totals. An object absent from a refresh is shown as "dropped". |
-| **Not proven** | Every other login, including `db_owner` members, for whom the pages checked give no such promise | Counts read "96 visible to this login". An absent object is "no longer listed". "Referenced by" says "2 visible". |
+| **Full** | The login is a `sysadmin` member or enters the database as `dbo`. DENY does not apply to `sysadmin` members [V], and `dbo` "has all permissions in the database and can't be limited" [V]. Test C10. | Counts are totals. The page of an open object that is absent from a refresh says "dropped". |
+| **Not proven** | Every other login, including `db_owner` members, for whom the pages checked give no such promise | Counts read "96 visible to this login". The page of an open object that is absent says "no longer listed". "Referenced by" says "2 visible". |
 
+- **A new list replaces the old one whole.** An object it does not have leaves the explorer, search and completion at once, and nothing about it is remembered, unless its page is open: only that page says what became of it. Earlier versions kept a row for every removed object, so a table that was dropped and created again was listed twice, old beside new.
 - Coverage is probed on connect, on refresh and when the principal changes. "Dropped" requires full coverage for both reads.
 - If coverage was full and no longer is, everything held for that database is stale until it is read again: the login may see less now.
 - The tool never states how many objects are hidden, because the server does not say.
@@ -236,13 +237,13 @@ Nothing else is loaded. Units live in memory only. Opening an object always read
 
 Each read runs on a catalog session that belongs to one profile and one database, with a lock timeout set on every checkout and a deadline on every call. The lock timeout must be set because SQL Server's default is to wait forever [V]. Whether it covers waits on catalog reads is not stated there [U, C7b], which is why the deadline exists as well.
 
-One batch contains: **header, content, content again, trailer.** Header and trailer carry the database evidence, principal and session id, and must match each other and what is remembered of the database. Detail also returns the object's **actual** schema, name and key as read from the server. The expected values are never copied into the result as if they were evidence.
+One batch contains: **stamp, content, content again.** The stamp carries the database evidence, principal and session id, and must match what is remembered of the database. One stamp, at the start, is enough: a session works in the database it logged in to, no statement of the tool moves it, and SQL Server does not let a database be renamed, dropped, detached or taken offline while a session is in it, unless it ends that session (tried on 2019 and 2022). So the stamp guards against one thing, a mistake in the tool itself, such as asking one database's session for another database. Earlier versions read a second stamp at the end, which could not have shown more. Detail also returns the object's **actual** schema, name and key as read from the server. The expected values are never copied into the result as if they were evidence.
 
 Nothing inside a read is retried. A reset or timeout discards everything.
 
 ### 5.2 What a SQL Server read proves
 
-SQL Server does not version metadata [V], so there is no snapshot to read from. `modify_date` is documented as moving on `ALTER` and on index changes to a table or view [V]. Nothing there says it moves for every change, so an equal `modify_date` is never used to accept a read or as proof that nothing changed. A different one in a later name list does prove a change, and marks what is held as stale.
+SQL Server does not version metadata [V], so there is no snapshot to read from. `modify_date` is documented as moving on `ALTER` and on index changes to a table or view [V]. Nothing there says it moves for every change, so an equal `modify_date` is never used to accept a read or as proof that nothing changed. A different one in a later name list does prove a change, and marks what is held as stale. So do other columns or parameters in the list than in an open object.
 
 Instead, every content section is read twice in the same batch, in the same order, and the two passes are compared field by field in the core. If all sections match, then barring a change that was also reversed in between, there was a moment at which all of them were true together [E].
 
@@ -252,7 +253,7 @@ Instead, every content section is read twice in the same batch, in the same orde
 
 Comparison is of typed values. Null, hidden and missing are three different values. Every field that is displayed or used to generate DDL is compared.
 
-Checks on every accepted read: each child's parent is present, no key repeats, every index part is one of the kinds in §4.3, and a table has at least one column. Zero columns on SQL Server is a failed read, never an empty table. Other engines declare their own legal exceptions, such as PostgreSQL's zero-column tables.
+Checks on every accepted read: each child's parent is present, no key repeats, no two objects of one class in one schema share a name, every index part is one of the kinds in §4.3, and a table has at least one column. Zero columns on SQL Server is a failed read, never an empty table. Other engines declare their own legal exceptions, such as PostgreSQL's zero-column tables.
 
 ### 5.3 Publishing: one gate per database
 
@@ -267,6 +268,8 @@ When it finishes, under one lock:
 5. After a new name list, keep a loaded detail only if its key, schema and name are unchanged. Otherwise drop it, or if it is on screen, mark it stale with the reason.
 
 Discarded results have no effect of any kind: they do not clear a warning, set an error or change a connection's state. Equivalent requests share one read, which is cancelled only when nobody is waiting for it.
+
+The window asks for the connection list and for each name list separately, so their answers can be of different ages. Each carries the database's **generation**, a number that advances whenever everything held for that database is thrown away. The window never shows a list under a database entry of another generation.
 
 ### 5.4 Refresh
 
@@ -320,7 +323,7 @@ A blocked catalog combined with a changed identity is row 1: **identity always w
 | ✓ Consistent | The engine gave a real snapshot (other engines, later) | Quiet |
 | ◷ Read 14:02 | Read successfully; the engine's limits are in the details panel | Quiet. The normal state on SQL Server. |
 | ⚠ Stale | Earlier data; the reason is shown | Prominent |
-| ⚠ Partial | Something is known to be missing: a unit loading or failed, a hidden definition, an inaccessible foreign key end, or objects no longer listed | Prominent |
+| ⚠ Partial | Something is known to be missing: a unit loading or failed, a hidden definition, or an inaccessible foreign key end | Prominent |
 | ✕ Inconsistent | Reads disagreed, or Verify found a difference | Prominent |
 
 Unproven coverage alone is **not** a warning. It changes the wording to "visible to this login", so restricted logins do not show a permanent alarm. Every mark has a word as well as a glyph, and colour is never the only signal.
@@ -424,7 +427,7 @@ type Conn interface {
 }
 ```
 
-`ReadEvidence` holds what the server returned in the header and trailer, and whether the two passes matched. Only the core compares it with what is remembered and decides whether to publish. `Resolution` is found, not visible or missing, or cannot tell.
+`ReadEvidence` holds the stamp the server returned, and whether the two passes matched. Only the core compares it with what is remembered and decides whether to publish. `Resolution` is found, not visible or missing, or cannot tell.
 
 **Sessions:** one per database, kept open, so the tool never switches databases inside a session and does not log in again for every read. Calls for one database take turns on it. Its settings are sent in a batch of their own before each use: inside the reading batch they make the server compile every statement again (measured: six times slower). That first batch also shows whether a kept session is still alive; a dead one is replaced by a new login before anything is read. Verify opens its own session, and so will each query tab. Entra sign-in and the Azure cloud service wait until a database needs them.
 
@@ -464,7 +467,7 @@ The structure, identity and publication rows also run on the oldest dev version 
 | C1 | `dbo.Orders` with different columns in two databases on one server | Each under its own database with its own columns |
 | C2 | `dbo.Orders` and `sales.Orders` in one database | Two nodes, each with its own detail |
 | C3 | Case-sensitive database with `Orders` and `orders` | Two nodes; V3 passes |
-| C4 | Drop and recreate a table with the same name | New key; old detail gone |
+| C4 | Drop and recreate a table with the same name | New key; listed once; old detail gone, or marked "dropped" where it is open |
 | C5 | Move `dbo.Orders` to `sales`, then refresh | One node, under `sales` |
 | C6 | Rename a table | One node, same key, new name |
 | C7a | Change a table between the two passes | Discarded and retried; nothing mixed is shown |
@@ -481,7 +484,7 @@ The structure, identity and publication rows also run on the oldest dev version 
 | C14 | A table listed with zero columns returned (stubbed) | Failed read, never an empty table |
 | C15 | Repeated index numbers on different tables; a synonym, view and routine with similar names | No collisions |
 | C19 | Restricted login; visible table with a foreign key to a hidden one | The list loads. The end says "a table this login cannot see". No "catalog changing". |
-| C20 | Restricted login; revoke access to one referencing table, then refresh | "No longer listed"; "Referenced by" claims only what is visible; never "dropped" |
+| C20 | Restricted login; revoke access to one referencing table, then refresh | It leaves the list; its open page says "no longer listed"; "Referenced by" claims only what is visible; never "dropped" |
 
 ### Databases and identity
 
@@ -601,7 +604,7 @@ All 39 findings have a place. Items marked **stage 1** are specified above. The 
 **Running SQL**
 
 - **X2:** the session's server, database, principal and mode are checked before the first statement and after every reacquisition. Test: swap the server after the catalog check; the replacement receives no user SQL.
-- **X2, X14, `USE` on dev and staging:** allowed when no target database has become another one (§3.3) and none counts as live. The session's actual database is read after every run, and the tab then belongs to that one. Each result shows the database it ran in. `USE Billing; SELECT…; USE Archive; SELECT…; USE Billing;` must label the results Billing and Archive. The first thing to test is whether the driver reports context changes in order with the rows [U]. If it does not, results after a mid-batch `USE` are labelled "database uncertain". If the tool cannot establish that a target is **permitted**, it refuses.
+- **X2, X14, `USE` on dev and staging:** allowed when no target database has become another one (§3.3) and none counts as live. The session's actual database is read after every run, and the tab then belongs to that one. Each result shows the database it ran in. `USE Billing; SELECT…; USE Archive; SELECT…; USE Billing;` must label the results Billing and Archive. The server reports a `USE` in order with the rows, also before an error, but says nothing about one inside `EXEC` [V, live test on 2019 and 2022]. A result of a batch that contains `EXEC` is therefore labelled with the session's database and "EXEC can have read elsewhere". If the tool cannot establish that a target is **permitted**, it refuses.
 - **Names of other databases:** SQL Server runs `Archive.dbo.Orders` in the same session and transaction, so no other connection is opened. Completion after `Archive.` offers what is held of Archive on the same connection, marked as Archive's, and never anything of another connection. An engine without such names (PostgreSQL, Azure SQL Database) does not offer them.
 - **X1 in queries:** on a dev or staging database, a reference to a live, unset or changed database is refused where it can be seen in the text. Synonyms, dynamic SQL and linked servers can hide one, so only a restricted login prevents it. The tool says so.
 - **X5, live queries:** with a reviewed, restricted login the mode reads "Read-only, enforced by the server". With any other login, queries need an override that:
@@ -619,6 +622,24 @@ All 39 findings have a place. Items marked **stage 1** are specified above. The 
 - **X13:** with `Customers` still loading, `o.Id` may be offered and a bare `Id` may not.
 - **X14:** a rule's schema or search path must match the session, or names are qualified or withheld. A `USE` above a selection that is not being run has no effect.
 - **X15:** text the parser cannot place yields keywords only. An unfinished inner query never borrows an outer alias. Forbidden items are tested per dialect.
+- **Full names are the normal case** [R]: queries name tables as `Database.dbo.Table`, also several databases in one query, without `USE`.
+  - After `FROM` and `JOIN`, the databases of the connection are offered beside schemas and tables. After `Database.` its schemas, after `Database.dbo.` or `Database..` its tables.
+  - A name that fits both a schema and a database of the connection offers both, each marked as what it is.
+  - A setting inserts tables with their full name. Without it, completion writes full names in a query that already uses them.
+  - A column written with a full name is matched on every part that was written. With `Billing.dbo.Customers` and `Audit.dbo.Customers` in one query, `Audit.dbo.Customers.` offers only the columns of Audit's table. If that one is not known, nothing is offered.
+  - No foreign key crosses databases, so a join condition between two of them is never presented as one.
+- **`AS` in every place it can stand:**
+
+| Text | Completion |
+|---|---|
+| `FROM dbo.Orders AS o`, `dbo.Orders o`, `AS [my o]` | `o.` offers the columns of Orders, also in the select list above |
+| `(SELECT Id AS OrderNo ...) AS x`, `WITH x AS (...)` | `x.` offers `OrderNo` |
+| `(...) AS x (A, B)`, `WITH x (A, B) AS (...)` | `x.` offers `A` and `B`, not the inner names |
+| `Id AS 'OrderNo'`, `OrderNo = Id` | Same as `Id AS OrderNo` |
+| `SELECT Id AS \|`, `FROM dbo.Orders AS \|` | Nothing: a new name is being typed, and Enter must not replace it |
+| `CAST(Id AS \|` | Data types |
+| `SELECT Id AS OrderNo ... ORDER BY \|` | `OrderNo` as well as the columns; not in `WHERE`, where the server does not know it |
+| `UPDATE o SET ... FROM dbo.Orders AS o`, `DELETE o FROM dbo.Orders AS o` | `o` is the table in `FROM` |
 
 ### 10.3 Stage 3: table changes
 

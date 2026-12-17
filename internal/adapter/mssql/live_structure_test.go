@@ -338,8 +338,8 @@ func TestC11VerifyAdapterHalf(t *testing.T) {
 			t.Errorf("planted error not caught exactly once: %v", differences)
 		}
 		stamp, err := conn.Probe(withTimeout(t, 30*time.Second), dbRef(dbName))
-		if err != nil || stamp.Evidence.Name != evidence.Header.Evidence.Name || *stamp.Evidence.GUID != *evidence.Header.Evidence.GUID || stamp.Evidence.CreateDate != evidence.Header.Evidence.CreateDate {
-			t.Errorf("V6 probe %+v vs read %+v (%v)", stamp.Evidence, evidence.Header.Evidence, err)
+		if err != nil || stamp.Evidence.Name != evidence.Stamp.Evidence.Name || *stamp.Evidence.GUID != *evidence.Stamp.Evidence.GUID || stamp.Evidence.CreateDate != evidence.Stamp.Evidence.CreateDate {
+			t.Errorf("V6 probe %+v vs read %+v (%v)", stamp.Evidence, evidence.Stamp.Evidence, err)
 		}
 	})
 }

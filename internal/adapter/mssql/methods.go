@@ -90,7 +90,7 @@ func (c *conn) Probe(ctx context.Context, db model.DatabaseRef) (model.Stamp, er
 	if err != nil {
 		return model.Stamp{}, err
 	}
-	return result.header, nil
+	return result.stamp, nil
 }
 
 // Names reads the names-and-edges unit (§4.4). When the passes differ, or a
@@ -101,7 +101,7 @@ func (c *conn) Names(ctx context.Context, db model.DatabaseRef) (model.NamesAndE
 	if err != nil || !evidence.PassesMatched {
 		return model.NamesAndEdges{}, evidence, err
 	}
-	fullCoverage := result.header.Coverage == model.CoverageFull && result.trailer.Coverage == model.CoverageFull
+	fullCoverage := result.stamp.Coverage == model.CoverageFull
 	names, mismatch, err := decodeNames(db.ID, result.features, bySection(result.sections, result.firstPass), fullCoverage)
 	if err != nil {
 		return model.NamesAndEdges{}, evidence, err

@@ -349,10 +349,10 @@ func TestReadFromAnotherDatabaseKeepsItsStamp(t *testing.T) {
 	stamp := setFor(t, stampSQL, row{"database_name": "CID", "create_date": someDate, "state": "ONLINE", "principal": "sa", "session_id": int64(51), "full_coverage": true})
 	var result readResult
 
-	err := splitRead("HR", []resultSet{stamp, stamp}, &result)
+	err := splitRead("HR", []resultSet{stamp}, &result)
 
-	if err == nil || result.header.Evidence.Name != "CID" || result.trailer.Evidence.Name != "CID" {
-		t.Errorf("error %v, header %+v, trailer %+v", err, result.header, result.trailer)
+	if err == nil || result.stamp.Evidence.Name != "CID" {
+		t.Errorf("error %v, stamp %+v", err, result.stamp)
 	}
 }
 

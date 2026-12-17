@@ -71,9 +71,17 @@ func checkSchemas(schemas []m.Schema, ref m.DatabaseRef, statement string) (map[
 	return names, nil
 }
 
-// checkObjects returns the listed objects by key.
+// checkObjects returns the listed objects by key. No two may share a name: a
+// list that has one table twice is refused and never shown. Routines can differ
+// in their signature alone, and constraints and triggers in their table, on
+// servers that name them so.
 func checkObjects(listed []m.Object, schemaNames map[string]bool, ref m.DatabaseRef, statement string) (map[m.ObjectKey]m.Object, error) {
-	objects := map[m.ObjectKey]m.Object{}
+	type fullName struct {
+		class                           m.Class
+		schema, parent, name, signature string
+	}
+	objects := make(map[m.ObjectKey]m.Object, len(listed))
+	named := make(map[fullName]bool, len(listed))
 	for _, object := range listed {
 		if object.Key.DB != ref.ID {
 			return nil, invalidRead(statement, "object %s.%s is keyed under another database", object.Schema, object.Name)
@@ -85,6 +93,11 @@ func checkObjects(listed []m.Object, schemaNames map[string]bool, ref m.Database
 			return nil, invalidRead(statement, "duplicate object key %s/%s", object.Key.Class, object.Key.ID)
 		}
 		objects[object.Key] = object
+		name := fullName{object.Key.Class, object.Schema, object.Key.Parent, object.Name, object.Key.Signature}
+		if named[name] {
+			return nil, invalidRead(statement, "two objects of class %s are named %s.%s", object.Key.Class, object.Schema, object.Name)
+		}
+		named[name] = true
 		if object.Key.Class == m.ClassDBTrigger {
 			if object.Schema != "" {
 				return nil, invalidRead(statement, "database-level trigger %s names a schema, %s", object.Name, object.Schema)
