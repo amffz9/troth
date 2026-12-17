@@ -67,6 +67,20 @@ describe("Suggestions", { skip }, () => {
     }
   });
 
+  it("says why a name is not among them", async () => {
+    await page.press("i", ["Ctrl"]);
+    await page.waitFor(`document.querySelector('#details h2')?.textContent === 'Why these suggestions'`);
+    await write(page, "SELECT * FROM dbo.Customers AS c WHERE EXISTS (SELECT ");
+    await page.waitFor(
+      `document.getElementById('details').textContent.includes('They belong to the outer query')`,
+    );
+    await write(page, "SELECT * FROM ");
+    await page.waitFor(`document.getElementById('details').textContent.includes('Expected at the cursor')`);
+    await page.waitFor(`!document.getElementById('details').textContent.includes('outer query')`);
+    await page.press("i", ["Ctrl"]);
+    await page.waitFor(`!document.getElementById('details')`);
+  });
+
   it("gives way to Enter once a name is complete", async () => {
     await write(page, "SELECT * FROM dbo.Customers");
     await new Promise((resolve) => setTimeout(resolve, 400));
