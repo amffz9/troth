@@ -8,6 +8,7 @@ import { say } from "./messages";
 import { openObject } from "./objectActions";
 import { activate, openTab } from "./opentabs";
 import { state, type Tab } from "./store";
+import { openSettings } from "./windowactions";
 import { canReturnTo, takeStep, walkOn } from "./trail";
 
 function openAgain(tab: Tab, options: { keep: boolean; at?: number }) {
@@ -21,6 +22,8 @@ function openAgain(tab: Tab, options: { keep: boolean; at?: number }) {
       return openOverview(tab.profile, tab.db);
     case "attention":
       return openAttention();
+    case "settings":
+      return openSettings();
     case "certificate":
       return reviewCertificate(tab.profile); // nothing opens if it was settled meanwhile
     case "connection":

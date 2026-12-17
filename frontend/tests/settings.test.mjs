@@ -2,7 +2,7 @@
 // after a restart.
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { command, session, skip } from "./scene.mjs";
+import { command, expandBilling, isOpen, openRow, session, skip } from "./scene.mjs";
 
 describe("The theme", { skip }, () => {
   let started, page;
@@ -56,5 +56,69 @@ describe("The theme", { skip }, () => {
     await reload();
     assert.equal(await page.eval(`document.documentElement.dataset.theme ?? ''`), "");
     assert.equal(await page.eval(`document.querySelector('.trow').offsetHeight`), 24);
+  });
+});
+
+describe("The settings page", { skip }, () => {
+  let started;
+  before(async () => (started = await session()));
+  after(async () => started?.stop());
+
+  it("is used by keyboard, and each choice takes effect at once", async () => {
+    const { page } = started;
+    await page.press(",", ["Ctrl"]);
+    await page.waitFor(`!!document.querySelector('.segments')`, 2000, "the settings");
+    assert.equal(await page.text(".tabs .tab.on .tab-name"), "Settings");
+    await page.eval(`document.querySelector('[name=density]:checked').focus()`);
+    await page.press("ArrowRight");
+    await page.waitFor(`document.querySelector('.trow').offsetHeight === 30`, 2000, "roomy rows");
+    await page.eval(`document.querySelector('[name=theme]:checked').focus()`);
+    await page.press("ArrowRight");
+    await page.waitFor(`document.documentElement.dataset.theme === 'light'`, 2000, "the light theme");
+    // Expect: asking for the settings again shows the same tab.
+    await page.press(",", ["Ctrl"]);
+    assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 1);
+  });
+});
+
+describe("A narrow window", { skip }, () => {
+  let started;
+  before(async () => {
+    started = await session();
+    await resizeTo(740);
+  });
+  after(async () => started?.stop());
+
+  const resizeTo = async (width) => {
+    const metrics = { width, height: 600, deviceScaleFactor: 1, mobile: false };
+    await started.page.send("Emulation.setDeviceMetricsOverride", metrics);
+  };
+  const explorerShows = `document.querySelector('.explorer').checkVisibility({ visibilityProperty: true })`;
+
+  it("lays the explorer over the page, and it makes room for what is chosen in it", async () => {
+    const { page } = started;
+    await page.waitFor(`!${explorerShows}`, 2000, "the page has the window");
+    await page.press("1", ["Ctrl"]);
+    await page.waitFor(`document.activeElement?.id === 'tree'`, 2000, "the explorer, by its key");
+    await expandBilling(page);
+    await openRow(page, "Orders");
+    await page.waitFor(isOpen("dbo.Orders"), 5000, "Orders");
+    await page.waitFor(`!${explorerShows}`, 2000, "the explorer is gone");
+    assert.equal(await page.eval(`document.activeElement.closest('#panel') !== null`), true);
+  });
+
+  it("opens the explorer by its button, and Escape closes it", async () => {
+    const { page } = started;
+    await page.click("#toggle-explorer");
+    await page.waitFor(`document.activeElement?.id === 'tree'`, 2000, "the explorer");
+    await page.press("Escape");
+    await page.waitFor(`!${explorerShows}`, 2000, "closed");
+  });
+
+  it("has it beside the page again when there is room", async () => {
+    const { page } = started;
+    await resizeTo(1100);
+    await page.waitFor(explorerShows, 2000, "the explorer");
+    assert.equal(await page.eval(`!!document.getElementById('toggle-explorer')`), false);
   });
 });

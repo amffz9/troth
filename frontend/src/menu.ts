@@ -41,7 +41,7 @@ export interface OpenMenu extends Menu {
   from: HTMLElement | null;
 }
 
-export function openMenuAt(x: number, y: number, { head, groups }: Menu) {
+function openMenuAt(x: number, y: number, { head, groups }: Menu) {
   const from = state.menu ? state.menu.from : (document.activeElement as HTMLElement | null);
   state.menu = { head, groups: groups.filter((group) => group.length > 0), x, y, from };
   changed();

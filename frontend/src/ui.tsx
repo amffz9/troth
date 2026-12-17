@@ -4,17 +4,9 @@ import type { ComponentChildren } from "preact";
 import { Icon, type IconName } from "./icons";
 import { colourNames } from "./connectionSwatch";
 import { state } from "./store";
-import { joinNames, qualifiedName, segments, vis } from "./text";
-import type { Definition, Environment, Mark, Profile, Unit } from "./types";
-import {
-  environmentWord,
-  retryText,
-  unconfirmedReason,
-  unitLabel,
-  unverifiedTLSReason,
-  unverifiedTLSWord,
-  type Word,
-} from "./words";
+import { segments, vis } from "./text";
+import type { Definition, Environment, Profile } from "./types";
+import { environmentWord, shownKeys } from "./words";
 
 export function T(props: { text: string | null | undefined; ml?: boolean; cls?: string; tip?: boolean }) {
   const segs = segments(props.text, props.ml);
@@ -30,62 +22,6 @@ export function T(props: { text: string | null | undefined; ml?: boolean; cls?: 
         ),
       )}
     </span>
-  );
-}
-
-/** An identifier: monospace, isolated from surrounding text direction. */
-export function Id(props: { text: string | null | undefined; cls?: string }) {
-  return <T text={props.text} cls={"id " + (props.cls ?? "")} tip />;
-}
-
-/** "schema.name", with brackets where a name alone would be ambiguous. */
-export function Qual(props: { schema?: string; name?: string }) {
-  return <T text={qualifiedName(props.schema, props.name)} cls="id qual" tip />;
-}
-
-/** A list of column names in parentheses, with brackets where needed. */
-export function ColumnList(props: { names: string[] | null | undefined }) {
-  return (
-    <>
-      (<T text={joinNames(props.names)} cls="id" />)
-    </>
-  );
-}
-
-export function StateWord(props: { word: Word; cls?: string; tip?: string }) {
-  const { word } = props;
-  if (!word.word) return null;
-  return (
-    <span class={`st t-${word.tone} ${props.cls ?? ""}`} title={props.tip ? vis(props.tip) : undefined}>
-      {word.glyph && (
-        <span class="g" aria-hidden="true">
-          {word.glyph}
-        </span>
-      )}
-      {vis(word.word)}
-    </span>
-  );
-}
-
-/**
- * The state of something the core read. unconfirmed must be true when the view
- * it came from may be out of date (isUnconfirmed in store.ts); then a current
- * "read" is not shown.
- */
-export function UnitWord(props: {
-  unit: Pick<Unit, "state"> & { mark?: Mark };
-  unconfirmed: boolean;
-  seconds?: boolean;
-}) {
-  const { unit, unconfirmed } = props;
-  const reasons = [...(unit.mark?.reasons ?? []), unconfirmed ? unconfirmedReason : ""]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    <StateWord
-      word={unitLabel(unit.state, unit.mark, unconfirmed, props.seconds)}
-      tip={reasons || undefined}
-    />
   );
 }
 
@@ -133,7 +69,7 @@ export function IconButton(props: {
       id={props.id}
       class={"icon-button " + (props.cls ?? "")}
       aria-label={label}
-      title={keys ? `${label} (${keys})` : label}
+      title={keys ? `${label} (${shownKeys(keys)})` : label}
       aria-pressed={props.pressed}
       disabled={props.disabled}
       tabIndex={props.tab}
@@ -144,90 +80,15 @@ export function IconButton(props: {
   );
 }
 
-/** The permanent badge of a connection that accepts any certificate. */
-export function TLSBadge(props: { profile: Profile }) {
-  if (props.profile.tlsPolicy !== "trust-unverified") return null;
-  return <StateWord word={unverifiedTLSWord} cls="tls-badge" tip={unverifiedTLSReason} />;
-}
-
-/**
- * The connection's label, glyph and colour, and the badge of an unverified
- * certificate. badge={false} is for a place that shows the badge itself.
- * Colour comes from a fixed set of classes.
- */
-export function Chip(props: { profile: Profile; badge?: boolean }) {
-  const colourName = colourNames.includes(props.profile.colour) ? props.profile.colour : "unknown";
-  return (
-    <span class="chip-wrap">
-      <span class={`chip c-${colourName}`} title={`colour ${vis(props.profile.colour)}`}>
-        <T text={props.profile.glyph} />
-      </span>
-      <T text={props.profile.label} cls="label" tip />
-      {props.badge !== false && <TLSBadge profile={props.profile} />}
-    </span>
-  );
-}
-
 export function Def(props: { definition: Definition; ml?: boolean }) {
   switch (props.definition.state) {
     case "hidden":
       return <b class="t-warn">hidden from this login</b>;
     case "present":
-      return <T text={props.definition.text} cls="id def" ml={props.ml} tip />;
+      return <T text={props.definition.text} cls="id" ml={props.ml} tip />;
     default:
       return null;
   }
-}
-
-/** What the user must know about a read: its problems, and the reasons of its mark in words. */
-export function Banner(props: {
-  mark?: Mark | null;
-  unconfirmed?: boolean;
-  error?: string;
-  attempt?: number;
-}) {
-  const markKind = props.mark?.kind;
-  const prominent = markKind === "stale" || markKind === "partial" || markKind === "inconsistent";
-  // A read mark can have reasons too, such as where its limits are stated.
-  const quietReasons = prominent
-    ? []
-    : props.unconfirmed && markKind
-      ? [unconfirmedReason]
-      : (props.mark?.reasons ?? []);
-  return (
-    <>
-      {prominent && (
-        <div class={`banner t-${markKind === "inconsistent" ? "bad" : "warn"}`} role="status">
-          <strong>
-            {markKind === "inconsistent" ? "✕ INCONSISTENT" : markKind === "stale" ? "⚠ STALE" : "⚠ PARTIAL"}
-          </strong>
-          {(props.mark?.reasons ?? []).map((r, i) => (
-            <span class="reason" key={i}>
-              <T text={r} />
-            </span>
-          ))}
-        </div>
-      )}
-      {retryText(props.attempt) && (
-        <div class="banner t-info" role="status">
-          ◌ {retryText(props.attempt)}
-        </div>
-      )}
-      {quietReasons.map((reason, i) => (
-        <div class="quiet small pad mark-reason" key={i}>
-          <T text={reason} />
-        </div>
-      ))}
-      {props.error && (
-        <div class="banner t-bad" role="alert">
-          <strong>✕</strong>
-          <span class="reason">
-            <T text={props.error} />
-          </span>
-        </div>
-      )}
-    </>
-  );
 }
 
 /**

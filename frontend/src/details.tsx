@@ -1,84 +1,82 @@
-// The details panel (Ctrl+I): evidence, coverage and what a read does not
-// prove, for the selected connection, database or object (design §7).
-import { OutdatedBand } from "./bands";
+// The panel at the right (Ctrl+I): how Troth knows what it shows. It has the
+// evidence, the coverage, what a read does not prove, and the statement that
+// was sent, for what is open or selected (design §7).
 import { useEffect, useState } from "preact/hooks";
-import { changed, state, type State } from "./store";
+import { OutdatedBand } from "./bands";
 import { DETAILS } from "./heldViews";
+import type { State } from "./store";
 import { vis } from "./text";
-import { Btn, copyText, T } from "./ui";
+import type { DetailsView } from "./types";
+import { Btn, copyText, IconButton, T } from "./ui";
+import { toggleDetails } from "./windowactions";
 
 export function DetailsPanel(props: { appState: State }) {
-  const shownDetails = props.appState.details;
-  const [copied, setCopied] = useState(false);
-  useEffect(() => setCopied(false), [shownDetails?.view?.statement]);
+  const { details, outdated } = props.appState;
   return (
-    <aside class="details" aria-label="Details" tabIndex={-1} id="details">
-      <div class="dhead">
-        <strong>Details</strong>
-        <span class="grow" />
-        <Btn
-          cls="small"
-          about="details"
-          onClick={() => {
-            state.detailsOpen = false;
-            changed();
-          }}
-        >
-          Close
-        </Btn>
+    <aside class="details" aria-label="How this is known" tabIndex={-1} id="details">
+      <div class="details-head">
+        <h2>How this is known</h2>
+        <IconButton icon="close" label="Close" keys="Ctrl+I" onClick={toggleDetails} />
       </div>
-      {!shownDetails && <div class="quiet pad">Select something to see its details.</div>}
       <OutdatedBand view={DETAILS} />
-      {shownDetails && !shownDetails.view && !props.appState.outdated.has(DETAILS) && (
-        <div class="quiet pad">Reading…</div>
-      )}
-      {shownDetails?.view && (
-        <div class="dbody">
-          <h3>
-            <T text={shownDetails.view.title} />
-          </h3>
-          <dl>
-            {(shownDetails.view.fields ?? []).map((f, i) => (
-              <div key={i} class="field">
-                <dt>
-                  <T text={f.label} />
-                </dt>
-                <dd>
-                  <T text={f.value} cls="id" />
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {(shownDetails.view.limits?.length ?? 0) > 0 && (
-            <>
-              <h4 class="small-heading">What this does not prove</h4>
-              <ul class="limits">
-                {shownDetails.view.limits!.map((l, i) => (
-                  <li key={i}>
-                    <T text={l} />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {shownDetails.view.statement && (
-            <>
-              <h4 class="small-heading">
-                Catalog statement{" "}
-                <Btn
-                  cls="small"
-                  onClick={async () => setCopied(await copyText(vis(shownDetails.view!.statement, true)))}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </Btn>
-              </h4>
-              <pre class="code small" tabIndex={0}>
-                <T text={shownDetails.view.statement} ml />
-              </pre>
-            </>
-          )}
-        </div>
-      )}
+      {!details && <p class="details-body quiet">Select something in the explorer.</p>}
+      {details && !details.view && !outdated.has(DETAILS) && <p class="details-body quiet">Reading…</p>}
+      {details?.view && <Evidence view={details.view} />}
     </aside>
+  );
+}
+
+function Evidence(props: { view: DetailsView }) {
+  const { title, fields, limits, statement } = props.view;
+  return (
+    // A stop for Tab, so that the arrow keys can scroll it.
+    <div class="details-body" tabIndex={0}>
+      <h3>
+        <T text={title} />
+      </h3>
+      <dl>
+        {(fields ?? []).map(({ label, value }, i) => (
+          <div key={i} class="field">
+            <dt>
+              <T text={label} />
+            </dt>
+            <dd>
+              <T text={value} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {!!limits?.length && (
+        <>
+          <h3>What this does not prove</h3>
+          <ul>
+            {limits.map((limit, i) => (
+              <li key={i}>
+                <T text={limit} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {statement && <Statement text={statement} />}
+    </div>
+  );
+}
+
+function Statement(props: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [props.text]);
+  return (
+    <>
+      <h3>
+        Statement sent
+        <Btn onClick={async () => setCopied(await copyText(vis(props.text, true)))}>
+          {copied ? "Copied" : "Copy"}
+        </Btn>
+      </h3>
+      <pre>
+        <T text={props.text} ml />
+      </pre>
+    </>
   );
 }

@@ -1,14 +1,24 @@
 // Actions of the window itself, which its keys and its list of actions share.
 import { refreshServer } from "./connectionActions";
 import { focusSoon } from "./focus";
+import { explorerIsOverlay } from "./layout";
 import { refetchConnections } from "./heldViews";
 import { openDetails } from "./lookupActions";
 import { loadNames } from "./nameActions";
 import { readObject } from "./objectActions";
+import { activate, openTab } from "./opentabs";
 import { activeTab, changed, currentTarget, state } from "./store";
 
 export function focusTree() {
+  if (explorerIsOverlay() && !state.explorerOpen) return toggleExplorer();
   document.getElementById("tree")?.focus();
+}
+
+/** Shows or hides the explorer where a narrow window has no room for it beside the page. */
+export function toggleExplorer() {
+  state.explorerOpen = !state.explorerOpen;
+  changed();
+  focusSoon(() => document.getElementById(state.explorerOpen ? "tree" : "panel"));
 }
 
 export function focusPage() {
@@ -16,7 +26,11 @@ export function focusPage() {
 }
 
 export function focusFilter() {
-  document.getElementById("filter")?.focus();
+  if (explorerIsOverlay()) {
+    state.explorerOpen = true;
+    changed();
+  }
+  focusSoon(() => document.getElementById("filter"));
 }
 
 /** Shows every name again, and goes back to the rows. */
@@ -51,12 +65,20 @@ export function refreshCurrent() {
   else void refreshServer(target.profile);
 }
 
+export function openSettings() {
+  const id = "settings";
+  if (state.tabs.some((tab) => tab.id === id)) activate(id);
+  else openTab({ id, kind: "settings" });
+}
+
 /** The large parts of the window, in the order F6 visits them. */
 const regions = ["tree", "panel", "details"];
 
 export function goToNextRegion(direction: 1 | -1) {
-  const shown = regions.map((id) => document.getElementById(id)).filter((region) => region !== null);
-  const at = shown.findIndex((region) => region.contains(document.activeElement));
+  const shown = regions
+    .map((id) => document.getElementById(id))
+    .filter((region) => region?.checkVisibility({ visibilityProperty: true }));
+  const at = shown.findIndex((region) => region!.contains(document.activeElement));
   const from = at < 0 && direction < 0 ? 0 : at;
   shown[(from + direction + shown.length) % shown.length]?.focus();
 }

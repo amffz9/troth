@@ -60,6 +60,11 @@ export interface AttentionTab {
   id: string;
   kind: "attention";
 }
+/** The settings of the window. */
+export interface SettingsTab {
+  id: string;
+  kind: "settings";
+}
 export interface CertificateTab {
   id: string;
   kind: "certificate";
@@ -96,7 +101,8 @@ export interface VerifyTab {
   error?: string;
   busy: boolean;
 }
-export type Tab = ObjectTab | OverviewTab | AttentionTab | CertificateTab | ConnectionTab | VerifyTab;
+export type Tab =
+  ObjectTab | OverviewTab | AttentionTab | SettingsTab | CertificateTab | ConnectionTab | VerifyTab;
 
 /** A connection, one of its databases, or an object in that. */
 export interface Place {
@@ -123,6 +129,8 @@ export interface State {
   selected: string | null;
   area: "tree" | "content";
   detailsOpen: boolean;
+  /** Whether the explorer lies over the page. Only a narrow window needs to ask; see layout.ts. */
+  explorerOpen: boolean;
   settings: Settings;
   /** The explorer width the user chose, in pixels; see layout.ts. */
   explorerWidth: number;
@@ -160,6 +168,7 @@ export const state: State = {
   selected: null,
   area: "tree",
   detailsOpen: false,
+  explorerOpen: false,
   settings: defaultSettings,
   explorerWidth: 0, // main.tsx sets it before the first drawing
   palette: null,
@@ -275,6 +284,7 @@ export function tabPlace(tab: Tab): Place | undefined {
     case "certificate":
       return { profile: tab.profile };
     case "attention":
+    case "settings":
       return undefined;
     case "connection":
       return tab.profile ? { profile: tab.profile } : undefined;

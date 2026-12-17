@@ -2,7 +2,8 @@
 // the connection, the database and the environment, so a page never has to, and
 // it is red for as long as that is a live database.
 import { useRef } from "preact/hooks";
-import { toggleDetails } from "./windowactions";
+import { explorerIsOverlay } from "./layout";
+import { toggleDetails, toggleExplorer } from "./windowactions";
 import { placeMenu } from "./tabmenu";
 import { databaseOf } from "./tabtext";
 import { useOverflow } from "./fits";
@@ -40,6 +41,16 @@ export function PlaceRow(props: { appState: State }) {
   const tone = environment === "live" ? " on-live" : environment === "" ? " on-live on-unset" : "";
   return (
     <header class={"place-row" + tone}>
+      {explorerIsOverlay() && (
+        <IconButton
+          id="toggle-explorer"
+          icon="explorer"
+          label="Explorer"
+          keys="Ctrl+1"
+          pressed={props.appState.explorerOpen}
+          onClick={toggleExplorer}
+        />
+      )}
       <div
         ref={row}
         class="places"
@@ -96,7 +107,7 @@ export function PlaceRow(props: { appState: State }) {
 const nameOfPlace = (place: Place | undefined) => (place ? placeName(place) : "Troth");
 
 /** The environment that counts in a place: the database's own one, or the connection's. */
-export function environmentOf(place: Place): Environment | undefined {
+function environmentOf(place: Place): Environment | undefined {
   if (place.db !== undefined) return dbView(place.profile, place.db)?.environment;
   return conn(place.profile)?.profile.environment ?? "";
 }

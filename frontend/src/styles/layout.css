@@ -5,27 +5,11 @@
   grid-template-rows: auto 1fr auto;
   height: 100vh;
 }
-.warnings {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
-  padding: var(--space-2) var(--space-4);
-  background: var(--warn-field);
-  border-bottom: 1px solid var(--warn);
-  color: var(--ink);
-}
 /* No contact with the program: above everything, because nothing below it is certain any more */
 .lost-contact {
   padding: 8px 12px;
   background: var(--ink);
   color: var(--page);
-}
-.warnings ul {
-  flex: 1;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-wrap: anywhere;
 }
 .main {
   position: relative;
@@ -42,6 +26,21 @@
   inset: 0 0 0 auto;
   width: var(--details-width);
   box-shadow: -8px 0 24px var(--shade);
+}
+/* A narrow window has no room for the explorer, so it lies over the page while it is open */
+.explorer-over-page .main {
+  grid-template-columns: minmax(0, 1fr);
+}
+.explorer-over-page .explorer {
+  position: absolute;
+  z-index: 7;
+  inset: 0 auto 0 0;
+  width: min(330px, 88%);
+  box-shadow: 8px 0 24px var(--shade);
+  visibility: hidden;
+}
+.explorer-open .explorer {
+  visibility: visible;
 }
 .status {
   display: flex;

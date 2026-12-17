@@ -18,6 +18,7 @@ import { trothMenu } from "./trothmenu";
 import { OutdatedBand } from "./bands";
 import { Btn, IconButton, T } from "./ui";
 import { VList } from "./vlist";
+import { shownKeys } from "./words";
 
 export function Explorer(props: { appState: State }) {
   const { appState } = props;
@@ -38,8 +39,7 @@ export function Explorer(props: { appState: State }) {
       <OutdatedBand view={CONNECTIONS} />
       {appState.filter && (
         <p class="filter-note">
-          Looks only at names that are read. Search ({appState.info?.platform.modifier ?? "Ctrl"}+K) says what
-          it covers.
+          Looks only at names that are read. Search ({shownKeys("Ctrl+K")}) says what it covers.
         </p>
       )}
       <VList

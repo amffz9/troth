@@ -9,6 +9,7 @@ import { openPalette } from "./palette";
 import { setSetting, themes } from "./settings";
 import { changed, state } from "./store";
 import { reopenItem } from "./tabmenu";
+import { openSettings } from "./windowactions";
 
 export function trothMenu(): Menu {
   const { theme, showDev } = state.settings;
@@ -50,6 +51,7 @@ export function trothMenu(): Menu {
           })),
         },
       ],
+      [{ label: "Settings", keys: "Ctrl+,", run: openSettings }],
     ],
   };
 }

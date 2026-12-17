@@ -9,7 +9,7 @@ import { ConnectionForm } from "./connectionform";
 import { DetailsPanel } from "./details";
 import { showDetailsOf } from "./heldViews";
 import { handleKey, handleKeyUp, handleMouseUp } from "./keys";
-import { detailsAreOverlay, layoutProperties } from "./layout";
+import { detailsAreOverlay, explorerIsOverlay, layoutProperties } from "./layout";
 import { MenuLayer } from "./menuview";
 import { MessageList } from "./messagelist";
 import { NothingOpen } from "./nothingopen";
@@ -19,6 +19,7 @@ import { handlePageKey } from "./page";
 import { PlaceRow } from "./placerow";
 import { QuestionBar } from "./questionbar";
 import { SearchPalette } from "./searchpalette";
+import { SettingsPage } from "./settingspage";
 import { Splitter } from "./splitter";
 import { StatusLine } from "./statusline";
 import { activeTab, changed, currentTarget, placeId, state, type State, type Tab, useStore } from "./store";
@@ -28,25 +29,30 @@ import { pageMenu } from "./tabmenu";
 import { endWalk, noteArrival } from "./trail";
 import { openMenuFor } from "./menu";
 import { Explorer } from "./tree";
+import { toggleExplorer } from "./windowactions";
 import { VerifyPage } from "./verify";
 
 export function App() {
   const appState = useStore();
   useEffect(listenToWindow, []);
   useLayoutEffect(noteArrival); // after every drawing: the explorer and Back follow what is open
+  // What was chosen in an explorer that lies over the page is under it, so the explorer makes room.
+  useEffect(() => {
+    if (state.explorerOpen) toggleExplorer();
+  }, [appState.active]);
   // An open details panel follows what the user is looking at.
   const detailsTarget = appState.detailsOpen ? placeId(currentTarget()) : null;
   useEffect(() => {
     if (state.detailsOpen) showDetailsOf(currentTarget());
   }, [detailsTarget]);
   return (
-    <div class={"app " + detailsClass(appState)} style={layoutProperties()}>
+    <div class={layoutClasses(appState)} style={layoutProperties()}>
       <div class="strips">
         <LostContact appState={appState} />
       </div>
       <div class="main">
         <Explorer appState={appState} />
-        <Splitter />
+        {!explorerIsOverlay() && <Splitter />}
         <section class="work" aria-label="What is open">
           <PlaceRow appState={appState} />
           <TabRow appState={appState} />
@@ -83,8 +89,13 @@ function keepBrowserMenuAway(event: MouseEvent) {
   if (!(event.target as Element).matches("input, textarea")) event.preventDefault();
 }
 
-const detailsClass = (appState: State) =>
-  !appState.detailsOpen ? "" : detailsAreOverlay() ? "details-over-page" : "details-beside-page";
+function layoutClasses(appState: State): string {
+  const classes = ["app"];
+  if (appState.detailsOpen) classes.push(detailsAreOverlay() ? "details-over-page" : "details-beside-page");
+  if (explorerIsOverlay()) classes.push("explorer-over-page");
+  if (appState.explorerOpen) classes.push("explorer-open");
+  return classes.join(" ");
+}
 
 /** Shown for as long as the program does not answer; it cannot be dismissed. */
 function LostContact(props: { appState: State }) {
@@ -113,10 +124,10 @@ function Page(props: { appState: State }) {
         if (tab && !(event.target as Element).matches("input")) openMenuFor(event, pageMenu(tab));
       }}
       onFocusIn={() => {
-        if (state.area !== "content") {
-          state.area = "content";
-          changed();
-        }
+        if (state.area === "content" && !state.explorerOpen) return;
+        state.area = "content";
+        state.explorerOpen = false; // it lay over the page that is in use now
+        changed();
       }}
     >
       {tab ? <PageOf key={tab.id} tab={tab} /> : <NothingOpen appState={props.appState} />}
@@ -133,6 +144,8 @@ function PageOf(props: { tab: Tab }) {
       return <OverviewPage tab={tab} />;
     case "attention":
       return <AttentionPage appState={state} />;
+    case "settings":
+      return <SettingsPage appState={state} />;
     case "certificate":
       return <CertificatePage tab={tab} />;
     case "connection":

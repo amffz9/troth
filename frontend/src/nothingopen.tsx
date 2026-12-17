@@ -6,25 +6,24 @@ import { objectTitle, type ObjectTab, type State, tabPlace } from "./store";
 import { canReturnTo } from "./trail";
 import { tabInFull } from "./tabtext";
 import { Btn, T } from "./ui";
+import { shownKeys } from "./words";
 
 const MOST_LISTED = 5;
 
 export function NothingOpen(props: { appState: State }) {
   const { appState } = props;
-  const modifier = appState.info?.platform.modifier ?? "Ctrl";
   const last = appState.closed.findLast(({ tab }) => canReturnTo(tab));
   const keys = [
-    [`${modifier}+K`, "Search names in every connection"],
-    [`${modifier}+Shift+P`, "Every action, by name"],
-    [`${modifier}+1`, "To the explorer"],
-    ["F1", "Every action too"],
+    ["Ctrl+K", "Search names in every connection"],
+    ["Ctrl+Shift+P", "Every action, by name"],
+    ["Shift+F10", "The menu of whatever is selected"],
   ];
   return (
     <div class="empty-page">
       <h2>Nothing is open</h2>
       {last ? (
         <div class="actions">
-          <Btn id="reopen" onClick={reopenClosed} title={`${modifier}+Shift+T`}>
+          <Btn id="reopen" onClick={reopenClosed} title={shownKeys("Ctrl+Shift+T")}>
             Reopen <T text={tabInFull(last.tab)} />
           </Btn>
         </div>
@@ -37,7 +36,7 @@ export function NothingOpen(props: { appState: State }) {
           {keys.map(([key, what]) => (
             <tr key={key}>
               <td>
-                <kbd>{key}</kbd>
+                <kbd>{shownKeys(key)}</kbd>
               </td>
               <td>{what}</td>
             </tr>
