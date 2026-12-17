@@ -248,7 +248,9 @@ func markFor(unit *unitState, extraStale, partial []string) api.Mark {
 	if len(partial) > 0 {
 		return api.Mark{Kind: api.MarkPartial, At: at, Reasons: partial}
 	}
-	return api.Mark{Kind: api.MarkRead, At: at, Reasons: []string{"Read at " + timeText(unit.readStart) + "; the limits of this read are in the details panel."}}
+	// Nothing is said about a read that is in order. What it does not prove is in
+	// the details.
+	return api.Mark{Kind: api.MarkRead, At: at}
 }
 
 func unitView(unit *unitState, extraStale, partial []string) api.Unit {
