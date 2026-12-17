@@ -7,10 +7,10 @@
   left: 50%;
   transform: translateX(-50%);
   width: min(820px, 92vw);
-  background: var(--colour-pane);
-  border: 1px solid var(--colour-line);
+  background: var(--page);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  box-shadow: 0 8px 28px var(--colour-shadow);
+  box-shadow: 0 8px 28px var(--shade);
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -18,7 +18,7 @@
 }
 .palette input {
   border: 0;
-  border-bottom: 1px solid var(--colour-line);
+  border-bottom: 1px solid var(--line);
   padding: var(--space-4) var(--space-5);
   font-size: var(--size-input);
   background: transparent;
@@ -50,8 +50,8 @@
   justify-self: start;
 }
 .palette li.sel {
-  background: var(--colour-selected);
-  box-shadow: inset 2px 0 0 var(--colour-focus);
+  background: var(--sel);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .palette li kbd {
   margin-left: auto;
@@ -60,12 +60,12 @@
   width: 66px;
 }
 .palette .hits .where {
-  color: var(--colour-muted);
+  color: var(--muted);
 }
 .palette .coverage {
-  border-top: 1px solid var(--colour-line);
+  border-top: 1px solid var(--line);
   padding: 5px var(--space-5);
   font-size: var(--size-small);
-  color: var(--colour-muted);
-  background: var(--colour-pane-alt);
+  color: var(--muted);
+  background: var(--nav);
 }

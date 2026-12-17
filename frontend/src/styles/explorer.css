@@ -4,42 +4,42 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--colour-line);
-  background: var(--colour-pane);
+  border-right: 1px solid var(--line);
+  background: var(--page);
 }
 .explorer-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--colour-line-light);
+  border-bottom: 1px solid var(--hair);
 }
 .filter {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   flex: 1;
-  color: var(--colour-muted);
+  color: var(--muted);
   font-size: var(--size-small);
 }
 .filter input {
   flex: 1;
   min-width: 0;
   padding: 1px var(--space-3);
-  background: var(--colour-background);
-  font-family: var(--font-mono);
+  background: var(--nav);
+  font-family: var(--mono);
   font-size: var(--size-small);
 }
 .filter-note {
   font-size: var(--size-word);
-  color: var(--colour-muted);
+  color: var(--muted);
   padding: var(--space-1) var(--space-4);
-  border-bottom: 1px solid var(--colour-line-light);
+  border-bottom: 1px solid var(--hair);
 }
 .explorer-foot {
   font-size: var(--size-word);
   padding: var(--space-1) var(--space-4);
-  border-top: 1px solid var(--colour-line-light);
+  border-top: 1px solid var(--hair);
 }
 .vlist {
   position: relative;
@@ -70,20 +70,20 @@
   border-bottom: 1px solid transparent;
 }
 .trow:hover {
-  background: var(--colour-pane-alt);
+  background: var(--nav);
 }
 .trow.sel {
-  background: var(--colour-selected);
+  background: var(--sel);
 }
 .tree:focus .trow.sel {
-  box-shadow: inset 2px 0 0 var(--colour-focus);
-  outline: 1px solid var(--colour-selected-line);
+  box-shadow: inset 2px 0 0 var(--accent);
+  outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
 .trow .twisty {
   width: 12px;
   flex: none;
-  color: var(--colour-muted);
+  color: var(--muted);
   text-align: center;
   font-size: 10px;
 }
@@ -103,7 +103,7 @@
   flex: none;
   overflow: hidden;
   text-overflow: ellipsis;
-  font: var(--size-code) var(--font-mono);
+  font: var(--size-code) var(--mono);
 }
 .trow.k-conn {
   gap: var(--space-2);
@@ -112,7 +112,7 @@
   width: calc(var(--name-conn) * 1ch);
 }
 .trow.k-conn .name .label {
-  font: 600 var(--size-body) var(--font-ui);
+  font: 600 var(--size-body) var(--ui);
 }
 .trow.k-db .name {
   width: calc(var(--name-db) * 1ch);
@@ -132,8 +132,8 @@
   align-items: center;
 }
 .trow .engine {
-  font: 600 var(--size-label) var(--font-mono);
-  color: var(--colour-bad);
+  font: 600 var(--size-label) var(--mono);
+  color: var(--bad);
 }
 .trow .note,
 .trow .info {
@@ -144,10 +144,10 @@
   font-size: var(--size-small);
 }
 .trow .note {
-  color: var(--colour-muted);
+  color: var(--muted);
 }
 .trow .conn-note .addr {
-  color: var(--colour-text);
+  color: var(--ink);
 }
 .trow .note .id {
   font-size: var(--size-small);

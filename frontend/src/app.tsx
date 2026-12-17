@@ -18,7 +18,8 @@ import {
   type State,
 } from "./store";
 import { Tabs, tabDomId } from "./tabs";
-import { shownExplorerWidth, Splitter } from "./splitter";
+import { detailsAreOverlay, layoutProperties } from "./layout";
+import { Splitter } from "./splitter";
 import { Explorer } from "./tree";
 import { Btn, Chip, Env, Id, StateWord, T } from "./ui";
 import { availabilityWord, connectionWord, identityWord } from "./words";
@@ -47,13 +48,13 @@ export function App() {
     if (state.detailsOpen) showDetailsOf(currentTarget());
   }, [detailsTarget]);
   return (
-    <div class={"app " + (appState.detailsOpen ? "with-details" : "")}>
+    <div class={"app " + detailsClass(appState)} style={layoutProperties()}>
       <ContextBar appState={appState} />
       <div class="strips">
         <LostContactStrip appState={appState} />
         <WarningsStrip appState={appState} />
       </div>
-      <div class="main" style={{ gridTemplateColumns: mainColumns(appState) }}>
+      <div class="main">
         <Explorer appState={appState} />
         <Splitter />
         <section class="work" aria-label="Open tabs">
@@ -68,6 +69,9 @@ export function App() {
     </div>
   );
 }
+
+const detailsClass = (appState: State) =>
+  !appState.detailsOpen ? "" : detailsAreOverlay() ? "details-over-page" : "details-beside-page";
 
 /** Shown for as long as the program does not answer; it cannot be dismissed. */
 function LostContactStrip(props: { appState: State }) {
@@ -233,14 +237,6 @@ function Welcome(props: { appState: State }) {
       </table>
       <Btn onClick={newConnection}>New connection</Btn>
     </div>
-  );
-}
-
-/** Explorer, splitter, open tab and, when shown, details. */
-function mainColumns(appState: State): string {
-  return (
-    `${shownExplorerWidth(appState)}px 5px minmax(0, 1fr)` +
-    (appState.detailsOpen ? " minmax(300px, 26%)" : "")
   );
 }
 

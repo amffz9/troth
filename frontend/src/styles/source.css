@@ -9,13 +9,13 @@
 pre.code {
   margin: 0;
   padding: var(--space-4) var(--space-5);
-  font: var(--size-code)/1.45 var(--font-mono);
+  font: var(--size-code)/1.45 var(--mono);
   white-space: pre;
   overflow: auto;
   tab-size: 4;
-  background: var(--colour-background);
-  border-top: 1px solid var(--colour-line-light);
-  border-bottom: 1px solid var(--colour-line-light);
+  background: var(--nav);
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
 }
 pre.code.small {
   font-size: var(--size-word);

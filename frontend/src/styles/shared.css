@@ -1,15 +1,15 @@
 /* ---- Shared: buttons ---- */
 
 .btn {
-  background: var(--colour-pane);
-  border: 1px solid var(--colour-line);
+  background: var(--page);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-4);
   cursor: default;
   white-space: nowrap;
 }
 .btn:hover {
-  background: var(--colour-pane-alt);
+  background: var(--nav);
 }
 .btn.small {
   padding: 0 var(--space-3);
@@ -17,17 +17,17 @@
   line-height: 18px;
 }
 .btn.primary {
-  border-color: var(--colour-focus);
-  color: var(--colour-focus);
+  border-color: var(--accent);
+  color: var(--accent);
   font-weight: 600;
 }
 .btn.warn {
-  border-color: var(--colour-warn-line);
-  color: var(--colour-warn);
+  border-color: var(--warn);
+  color: var(--warn);
 }
 .btn.danger {
-  border-color: var(--colour-bad-line);
-  color: var(--colour-bad);
+  border-color: var(--bad);
+  color: var(--bad);
   font-weight: 600;
 }
 .btn[disabled] {
@@ -42,7 +42,7 @@ button.link,
 }
 button.link {
   padding: 0;
-  color: var(--colour-link);
+  color: var(--accent);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -62,27 +62,27 @@ button.link {
   font-weight: 400;
 }
 .t-quiet {
-  color: var(--colour-muted);
+  color: var(--muted);
   font-weight: 400;
   letter-spacing: 0;
 }
 .t-ok {
-  color: var(--colour-ok);
+  color: var(--connected);
 }
 .t-info {
-  color: var(--colour-info);
-  --tone-line: var(--colour-info);
+  color: var(--info);
+  --tone-line: var(--info);
   --tone-background: transparent;
 }
 .t-warn {
-  color: var(--colour-warn);
-  --tone-line: var(--colour-warn-line);
-  --tone-background: var(--colour-warn-background);
+  color: var(--warn);
+  --tone-line: var(--warn);
+  --tone-background: var(--warn-field);
 }
 .t-bad {
-  color: var(--colour-bad);
-  --tone-line: var(--colour-bad-line);
-  --tone-background: var(--colour-bad-background);
+  color: var(--bad);
+  --tone-line: var(--bad);
+  --tone-background: var(--bad-field);
 }
 .st.t-warn,
 .st.t-bad {
@@ -93,20 +93,20 @@ button.link {
 /* Tags: an environment, and the glyph of a connection on its colour. */
 .env,
 .chip {
-  font: 600 var(--size-tag) var(--font-mono);
+  font: 600 var(--size-tag) var(--mono);
   padding: 0 3px;
   border-radius: var(--radius-small);
 }
 .env {
   letter-spacing: 0.04em;
-  border: 1px solid var(--colour-line);
+  border: 1px solid var(--line);
 }
 .env.t-warn,
 .env.t-bad {
   border-color: var(--tone-line);
 }
 .chip {
-  color: var(--colour-on-swatch);
+  color: var(--on-live);
   min-width: 20px;
   text-align: center;
 }
@@ -185,7 +185,7 @@ button.link {
   content: "· ";
 }
 .tls-badge {
-  border: 1px solid var(--colour-bad-line);
+  border: 1px solid var(--bad);
   border-radius: var(--radius-small);
 }
 
@@ -202,7 +202,7 @@ table.grid th {
   text-align: left;
   font-weight: 500;
   font-size: var(--size-label);
-  color: var(--colour-faint);
+  color: var(--muted);
   padding: 1px var(--space-4) 1px 0;
 }
 table.grid td {
@@ -229,16 +229,16 @@ table.grid td.nowrap {
 table.grid td.num,
 table.grid th.num {
   text-align: right;
-  color: var(--colour-faint);
-  font-family: var(--font-mono);
+  color: var(--muted);
+  font-family: var(--mono);
   font-size: var(--size-small);
   padding-right: var(--space-5);
 }
 table.grid tbody tr:hover td {
-  background: var(--colour-pane-alt);
+  background: var(--nav);
 }
 table.grid .type {
-  color: var(--colour-info);
+  color: var(--info);
 }
 table.grid .def {
   white-space: pre-wrap;
@@ -256,12 +256,12 @@ table.grid .def {
 select,
 .filter input,
 .connform input:not([type="checkbox"]) {
-  border: 1px solid var(--colour-line);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
 select {
-  background: var(--colour-pane);
+  background: var(--page);
   padding: 1px var(--space-2);
 }
 
@@ -273,14 +273,14 @@ select {
 .afoot {
   display: flex;
   align-items: center;
-  background: var(--colour-pane);
+  background: var(--page);
   position: sticky;
 }
 .ohead,
 .dhead {
   top: 0;
   padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--colour-line-light);
+  border-bottom: 1px solid var(--hair);
 }
 .ohead {
   flex-wrap: wrap;
@@ -295,13 +295,13 @@ select {
   flex-wrap: wrap;
   gap: var(--space-5);
   padding: var(--space-4) var(--space-5);
-  border-top: 1px solid var(--colour-line-light);
+  border-top: 1px solid var(--hair);
 }
 .small-heading {
   font-size: var(--size-label);
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: var(--colour-muted);
+  color: var(--muted);
 }
 .hint {
   margin: var(--space-3) var(--space-5);

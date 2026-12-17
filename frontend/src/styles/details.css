@@ -1,8 +1,8 @@
 /* Details panel */
 
 .details {
-  border-left: 1px solid var(--colour-line);
-  background: var(--colour-pane);
+  border-left: 1px solid var(--line);
+  background: var(--page);
   overflow: auto;
   min-height: 0;
 }
@@ -28,7 +28,7 @@
   grid-template-columns: 130px 1fr;
   gap: var(--space-4);
   padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--colour-line-light);
+  border-bottom: 1px solid var(--hair);
 }
 .dbody dd {
   margin: 0;

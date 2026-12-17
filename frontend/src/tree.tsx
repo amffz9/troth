@@ -3,6 +3,7 @@
 import { changed, conn, dbKey, isUnconfirmed, state, type State } from "./store";
 import { CONNECTIONS, connectionsUnconfirmed, refetchConnections } from "./heldViews";
 import { rowDomId } from "./domids";
+import { rowHeight } from "./layout";
 import { hhmm, vis } from "./text";
 import type { ConnectionView, DatabaseView } from "./types";
 import { Btn, Chip, Env, Id, OutdatedBanner, StateWord, T, TLSBadge, UnitWord } from "./ui";
@@ -14,9 +15,6 @@ import { expandDb, loadNames, toggle } from "./nameActions";
 import { openChangedDatabases } from "./databaseActions";
 import { openFound } from "./lookupActions";
 import { dbNote, flatten, nameColumnWidths, rowReasons, schemaTitle, type Row } from "./treerows";
-
-/** Row height in pixels; matches --row-height in styles.css. */
-const ROW_HEIGHT = 24;
 
 export function Explorer(props: { appState: State }) {
   const appState = props.appState;
@@ -142,7 +140,7 @@ export function Explorer(props: { appState: State }) {
         tabIndex={0}
         style={nameColumnWidths(rows)}
         count={rows.length}
-        rowH={ROW_HEIGHT}
+        rowH={rowHeight()}
         keyOf={(i) => rows[i].node}
         active={idx >= 0 ? rowDomId(rows[idx].node) : undefined}
         scrollTo={idx}

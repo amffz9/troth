@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import type { Tone } from "./words";
 import { focusSoon } from "./focus";
+import { defaultSettings, type Settings } from "./settings";
 
 export interface ObjectTab {
   id: string;
@@ -94,7 +95,8 @@ export interface State {
   selected: string | null;
   area: "tree" | "content";
   detailsOpen: boolean;
-  /** Explorer width in pixels; see splitter.tsx. */
+  settings: Settings;
+  /** The explorer width the user chose, in pixels; see layout.ts. */
   explorerWidth: number;
   details?: { target: DetailsTarget; view?: DetailsView };
   palette: null | "search" | "command";
@@ -122,7 +124,8 @@ export const state: State = {
   selected: null,
   area: "tree",
   detailsOpen: false,
-  explorerWidth: 520,
+  settings: defaultSettings,
+  explorerWidth: 0, // main.tsx sets it before the first drawing
   palette: null,
   filter: "",
   notice: null,

@@ -16,5 +16,5 @@
   overflow-wrap: anywhere;
 }
 .difference tr.differs td {
-  color: var(--colour-warn);
+  color: var(--warn);
 }

@@ -13,6 +13,7 @@ import { qualifiedName } from "./text";
 import { formerName } from "./tabs";
 import { openPalette } from "./palettes";
 import { focusSoon } from "./focus";
+import { setSetting, themes } from "./settings";
 
 export interface Command {
   id: string;
@@ -36,6 +37,12 @@ export function commands(appState: State): Command[] {
     { id: "prev", title: "Previous tab", hint: "Ctrl+Shift+Tab", run: () => cycleTab(-1) },
     { id: "list", title: "Reload the connection list (no reads)", run: () => void refetchConnections() },
   ];
+  for (const theme of themes)
+    out.push({
+      id: "theme-" + theme.value,
+      title: `Theme: ${theme.label.toLowerCase()}`,
+      run: () => setSetting("theme", theme.value),
+    });
   const tab = state.tabs.find((x) => x.id === state.active);
   if (tab?.kind === "object") {
     out.push(

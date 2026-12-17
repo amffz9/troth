@@ -11,7 +11,7 @@
   flex-direction: column;
   gap: var(--space-1);
   font-size: var(--size-small);
-  color: var(--colour-muted);
+  color: var(--muted);
 }
 .connform .named-databases {
   display: flex;
@@ -23,7 +23,7 @@
   padding: 0;
   border: 0;
   font-size: var(--size-small);
-  color: var(--colour-muted);
+  color: var(--muted);
 }
 .connform .named-databases legend {
   padding: 0 0 var(--space-1);
@@ -45,9 +45,9 @@
 .connform input:not([type="checkbox"]),
 .connform select {
   padding: 3px var(--space-3);
-  background: var(--colour-background);
-  color: var(--colour-text);
-  font-family: var(--font-mono);
+  background: var(--nav);
+  color: var(--ink);
+  font-family: var(--mono);
   font-size: var(--size-code);
 }
 .connform input.short {
