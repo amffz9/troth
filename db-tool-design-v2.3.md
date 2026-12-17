@@ -41,6 +41,14 @@ From the user [R]:
 - Read-only comes first.
 - MCP is off by default and not wanted while connected to a live source.
 
+Decided on 2026-12-16, not yet built. Where they differ from the sections below, they win:
+
+- **The purpose comes first: an object is never filed under the wrong database, and never listed twice.** In the tool that prompted this one, tables of one database appeared under another on the same server. So a check of the server alone is not enough: the database that answered is checked on every read.
+- **No approval step.** After connecting, every database the login can open loads by itself, live ones included. Each database's identity is remembered, and only a difference is reported. The environment stays, set on the connection with exceptions per database; not set counts as live. Live is not refreshed by itself after the first load.
+- **What is useful at once is loaded at once:** schemas, objects, columns with types, keys, foreign keys, indexes and parameters, read once for the whole database. Measured for 5,000 tables with 100,000 columns: about 0.2 s as plain lists. Everything else is read when it is opened, twice and compared as in §5.2.
+- **Levels differ per engine.** SQL Server and PostgreSQL have connection, database, schema, object. In MySQL and MariaDB database and schema are the same thing, and one connection reads them all, so each row's own schema name says where it belongs, never the question that was asked. SQLite has file and object, plus attached files. The adapter declares its levels; the core and the window do not assume them.
+- **Each engine gets its own way to a consistent read.** SQL Server does not version its metadata, so a transaction does not help there. PostgreSQL and SQLite (WAL) can use a transaction. MySQL is to be tested.
+
 Recommended by both reviews and adopted as defaults, which the user can change:
 
 - **Live queries with a powerful login** are allowed through a per-session override (§10.2).
@@ -403,7 +411,7 @@ type Conn interface {
 
 `ReadEvidence` holds what the server returned in the header and trailer, and whether the two passes matched. Only the core compares it with the approval and decides whether to publish. `Resolution` is found, not visible or missing, or cannot tell.
 
-**Pools:** one per database, so the tool never switches databases inside a session. Entra sign-in and the Azure cloud service wait until a database needs them.
+**Sessions:** one per database, kept open, so the tool never switches databases inside a session and does not log in again for every read. Calls for one database take turns on it. Its settings are sent in a batch of their own before each use: inside the reading batch they make the server compile every statement again (measured: six times slower). That first batch also shows whether a kept session is still alive; a dead one is replaced by a new login before anything is read. Verify opens its own session, and so will each query tab. Entra sign-in and the Azure cloud service wait until a database needs them.
 
 ### 8.1 Platforms
 
