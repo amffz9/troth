@@ -80,6 +80,8 @@ export interface VerifyTab {
   profile: string;
   db: string;
   view?: VerifyView;
+  /** Counts the runs asked for: only the last one's answer is shown. */
+  run: number;
   error?: string;
   busy: boolean;
 }

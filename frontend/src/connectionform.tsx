@@ -3,7 +3,7 @@
 // certificate changed, the tab shows certificatepanel.tsx instead.
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { changed, conn, type ConnectionTab, state } from "./store";
-import type { TLSPolicy } from "./types";
+import type { ConnectionView, Profile, TLSPolicy } from "./types";
 import { Banner, Btn, Chip, StateWord, T } from "./ui";
 import { connectionWord } from "./words";
 import { connectionsUnconfirmed } from "./heldViews";
@@ -161,9 +161,7 @@ function ConnectionForm(props: { tab: ConnectionTab }) {
             aria-describedby="hint-password"
           />
           <span class="field-hint" id="hint-password">
-            {savedConnection?.needsPassword
-              ? "Needed for this session."
-              : "Leave empty to keep the stored password."}
+            {passwordHint(savedConnection, draftProfile)}
           </span>
         </label>
         <label class="check">
@@ -257,6 +255,13 @@ const tlsOptions: Array<{ value: TLSPolicy; label: string; explanation: string }
       "Accepts any certificate every time and does not notice a change. The connection carries a permanent badge.",
   },
 ];
+
+function passwordHint(saved: ConnectionView | undefined, draft: Profile): string {
+  if (!saved) return "Kept for this session only, unless you save it below.";
+  if (saved.profile.host !== draft.host || saved.profile.user !== draft.user)
+    return "The password used so far is not sent to another host or login. Type the one for these.";
+  return saved.needsPassword ? "Needed for this session." : "Leave empty to keep the stored password.";
+}
 
 function dirty(tab: ConnectionTab): boolean {
   const connection = tab.profile ? conn(tab.profile) : undefined;

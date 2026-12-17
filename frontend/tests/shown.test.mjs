@@ -335,6 +335,45 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await page.waitFor(`${passwordField}.value === ''`, 3000, "password cleared");
   });
 
+  it("what is typed while a save is under way is not sent to the connection being saved", async () => {
+    await page.press("w", ["Ctrl"]);
+    await page.press("n", ["Ctrl"]);
+    await page.waitFor(`document.activeElement === document.querySelector('.connform input')`);
+    await page.type("snapshot");
+    await page.eval(
+      `[...document.querySelectorAll('.connform label')].find(l => l.textContent.startsWith('Login')).querySelector('input').focus()`,
+    );
+    await page.type("sa");
+    await page.eval(`${passwordField}.focus()`);
+    await page.type("first");
+    // Act: Enter saves and connects; the answer to the save is held while more is typed.
+    await wire.hold("saveConnection");
+    await page.press("Enter");
+    await wire.waitForHeld();
+    await page.type("-second");
+    const connectsBefore = (await wire.calls("connect")).length;
+    await wire.release("saveConnection");
+    await page.waitFor(
+      `window.__wire.calls.filter((c) => c.method === 'connect').length > ${connectsBefore}`,
+    );
+    // Expect: the password that was saved, and the one typed since still in the form.
+    assert.equal((await wire.calls("connect")).at(-1).password, "first");
+    assert.equal(await page.eval(`${passwordField}.value`), "first-second");
+  });
+
+  it("the form says that another host or login needs its own password", async () => {
+    await command(page, "Edit connection staging-copy");
+    await page.waitFor(`document.querySelector('.connform')?.textContent.includes('staging-copy')`);
+    const hint = () => page.text("#hint-password");
+    assert.doesNotMatch(await hint(), /not sent to another host/);
+    await page.eval(
+      `[...document.querySelectorAll('.connform label')].find(l => l.textContent.startsWith('Login')).querySelector('input').focus()`,
+    );
+    await page.type("2");
+    assert.match(await hint(), /not sent to another host or login/);
+    await page.press("w", ["Ctrl"]);
+  });
+
   it("a password stays after a refused connect, and is gone after closing the form or disconnecting", async () => {
     await command(page, "Edit connection staging-copy");
     await page.waitFor(`document.querySelector('.connform')?.textContent.includes('staging-copy')`);

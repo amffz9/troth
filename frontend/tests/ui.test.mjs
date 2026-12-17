@@ -594,6 +594,19 @@ describe("X2 in the window: hostile names and definitions are text, with control
     assert.equal(await page.eval(`document.querySelectorAll('img').length`), 0);
     assert.equal(await page.eval(`window.__pwned`), false);
   });
+
+  it("a copied definition is the exact text, and the view says that it differs from what is shown", async () => {
+    await page.eval(
+      `Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.copied = text) } })`,
+    );
+    await page.eval(
+      `[...document.querySelectorAll('.source-head button')].find(b => b.textContent === 'Copy').click()`,
+    );
+    await page.waitFor(`typeof window.copied === 'string'`);
+    const copied = await page.eval(`window.copied`);
+    assert.ok(copied.includes("\u202Eevil comment") && copied.includes("bell\u0007"), JSON.stringify(copied));
+    assert.match(await page.text(".source-head"), /shown as codes such as \\u202E/);
+  });
 });
 
 describe("Layout: places are named in full and nothing that tells two things apart is cut", { skip }, () => {

@@ -82,7 +82,7 @@ export function segments(input: string | null | undefined, multiline = false): S
   return out;
 }
 
-/** The visible form as one string, for titles, tooltips and copied text. */
+/** The visible form as one string, for titles and tooltips. */
 export function vis(s: string | null | undefined, multiline = false): string {
   return segments(s, multiline)
     .map((x) => x.text)
@@ -90,8 +90,8 @@ export function vis(s: string | null | undefined, multiline = false): string {
 }
 
 /** True when s holds a character that is shown escaped. */
-export function hasSpecial(s: string): boolean {
-  return segments(s).some((x) => x.esc);
+export function hasSpecial(s: string, multiline = false): boolean {
+  return segments(s, multiline).some((x) => x.esc);
 }
 
 // ---- names in running text ---------------------------------------------------

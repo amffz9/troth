@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { changed, isUnconfirmed, state, type State } from "./store";
 import { qualifiedName, vis } from "./text";
-import type { SearchView } from "./types";
+import type { SearchHit, SearchView } from "./types";
 import { Env, Qual, T, UnitWord } from "./ui";
 import { classWord, unconfirmedReason } from "./words";
 import { openFound, search } from "./lookupActions";
@@ -90,12 +90,19 @@ export function CommandPalette(props: { appState: State }) {
   );
 }
 
+function open(hit: SearchHit | undefined) {
+  if (!hit) return;
+  closePalette();
+  requestAnimationFrame(() => void openFound(hit.profile, hit.object));
+}
+
 export function SearchPalette(props: { appState: State }) {
   const [q, setQ] = useState("");
   const [view, setView] = useState<SearchView | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [answeredQuery, setAnsweredQuery] = useState<string | undefined>(); // what the results are for
   const seq = useRef(0);
+  const enterPressed = useRef(false); // before the hits for the typed text were there
   useEffect(() => {
     const requestNumber = ++seq.current;
     const hit = window.setTimeout(
@@ -105,17 +112,19 @@ export function SearchPalette(props: { appState: State }) {
         setView(result.view);
         setError(result.error);
         setAnsweredQuery(q);
+        if (enterPressed.current) open(result.view?.hits?.[0]);
+        enterPressed.current = false;
       },
       q ? 90 : 0,
     );
     return () => window.clearTimeout(hit);
   }, [q, props.appState.conns]); // a new list arrives with every event, so the hits follow
   const hits = view?.hits ?? [];
+  // The hits on screen can still be those of the text before. Enter then waits
+  // for its own, and never opens a hit of another search.
   const pick = (i: number) => {
-    const hit = hits[i];
-    if (!hit) return;
-    closePalette();
-    requestAnimationFrame(() => void openFound(hit.profile, hit.object));
+    if (answeredQuery === q) open(hits[i]);
+    else enterPressed.current = true;
   };
   const { sel, setSel, onKey } = useListKeys(hits.length, pick);
   const ref = useScrollIntoView(sel);
@@ -134,6 +143,7 @@ export function SearchPalette(props: { appState: State }) {
         aria-controls="palette-list"
         aria-activedescendant={hits.length ? `pal-${sel}` : undefined}
         onInput={(e) => {
+          enterPressed.current = false;
           setQ((e.currentTarget as HTMLInputElement).value);
           setSel(0);
         }}

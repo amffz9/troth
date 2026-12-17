@@ -126,6 +126,10 @@ export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  // What is being saved. The form stays open for typing meanwhile, and anything
+  // typed from here on belongs to the next save, never to this connection.
+  const { password: typedPassword, draft: submitted } = tab;
+  const submittedText = JSON.stringify(submitted);
   const reply = await invoke<ConnectionView>("saveConnection", {
     input: {
       profile: { ...tab.draft, port: Number(tab.draft.port) || 0, namedDatabases: named },
@@ -133,15 +137,15 @@ export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
       savePassword: tab.savePassword,
     },
   });
-  if (reply.error || !reply.value) {
+  const saved = reply.value?.profile;
+  if (!saved?.id) {
     tab.busy = false;
     tab.error = reply.error ?? "Not saved.";
     changed();
     return;
   }
-  const typedPassword = tab.password;
-  tab.password = "";
-  const saved = reply.value.profile;
+  // Saved. An error beside it is about the password only.
+  if (tab.password === typedPassword) tab.password = "";
   await refetchConnections(); // first, so the tab never names a connection the list lacks
   tab.busy = false;
   changed();
@@ -151,10 +155,12 @@ export async function saveConnection(tab: ConnectionTab, andConnect: boolean) {
     tab.id = "conn:" + saved.id;
     tab.profile = saved.id;
   }
-  tab.draft = { ...saved };
+  const editedMeanwhile = JSON.stringify(tab.draft) !== submittedText;
+  tab.draft = editedMeanwhile ? { ...tab.draft, id: saved.id } : { ...saved };
+  tab.error = reply.error;
   state.selected = connNode(saved.id);
   changed();
-  if (andConnect) await connectFromTab(tab, typedPassword);
+  if (andConnect && !reply.error) await connectFromTab(tab, typedPassword);
 }
 
 /** Connects with the typed password, which comes back into the form only if that failed. */
@@ -165,13 +171,13 @@ export async function connectFromTab(tab: ConnectionTab, typedPassword = tab.pas
   }
   tab.busy = true;
   tab.error = undefined;
-  tab.password = "";
+  if (tab.password === typedPassword) tab.password = "";
   changed();
   const reply = await connect(tab.profile, typedPassword);
   tab.busy = false;
   tab.error = reply?.error;
   const connected = reply?.value?.transport === "connected" && !reply.error;
-  if (!connected && isOpen(tab)) tab.password = typedPassword;
+  if (!connected && isOpen(tab) && !tab.password) tab.password = typedPassword;
   changed();
 }
 

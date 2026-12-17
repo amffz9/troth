@@ -8,7 +8,7 @@ import { useState } from "preact/hooks";
 import type { ObjectTab } from "./store";
 import { readSource } from "./objectActions";
 import type { Standing } from "./objectview";
-import { vis } from "./text";
+import { hasSpecial } from "./text";
 import type { SourceView } from "./types";
 import { Banner, Btn, copyText, T, UnitWord } from "./ui";
 
@@ -32,11 +32,12 @@ export function Source(props: { tab: ObjectTab; standing: Standing }) {
   );
 }
 
-/** Copy uses the escaped text, so control characters stay visible when pasted. */
+/** Copy gives the exact text: it is SQL, and an escape would change what it means. */
 function SourceText(props: { source: SourceView; unconfirmed: boolean }) {
   const { source, unconfirmed } = props;
   const { unit, definition } = source;
   const [copied, setCopied] = useState(false);
+  const hiddenCharacters = hasSpecial(definition.text ?? "", true);
   return (
     <>
       <div class="source-head">
@@ -48,11 +49,17 @@ function SourceText(props: { source: SourceView; unconfirmed: boolean }) {
           <Btn
             cls="small"
             onClick={async () => {
-              setCopied(await copyText(vis(definition.text, true)));
+              setCopied(await copyText(definition.text ?? ""));
             }}
           >
             {copied ? "Copied" : "Copy"}
           </Btn>
+        )}
+        {definition.state === "present" && hiddenCharacters && (
+          <span class="quiet">
+            Characters you could not see are shown as codes such as \u202E. A copy has the characters
+            themselves.
+          </span>
         )}
       </div>
       {/* Why an old read is unconfirmed is said above, by the object's header. */}

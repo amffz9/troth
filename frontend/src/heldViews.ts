@@ -52,6 +52,8 @@ import { dropChangedSelections } from "./approvalSelection";
 
 interface HeldView<T> {
   id: string;
+  /** What the answer is put into, where the same id can come back for another one. */
+  holder?: unknown;
   /** False once nothing on screen shows this view any more. */
   wanted(): boolean;
   ask(): Promise<Reply<T>>;
@@ -92,11 +94,15 @@ async function fetchUntilAnswered(fetcher: Fetcher) {
     }, ANSWER_EXPECTED_WITHIN);
     const reply = await view.ask();
     window.clearTimeout(overdue);
-    // The same id can be wanted again for a new tab; then its own fetch follows.
-    if (fetcher.view === view && view.wanted()) take(fetcher, reply);
+    // An answer for a tab closed meanwhile is dropped, also when a new tab has
+    // the same id; that one's own fetch follows. Any other answer is used, even
+    // if it was asked for again: under steady events the next would be too.
+    if (fetcher.view.holder === view.holder && view.wanted()) take(fetcher, reply);
   } while (fetcher.askedAgain);
   fetcher.running = undefined;
+  const willRetry = fetcher.failures > 0;
   if (!fetcher.view.wanted()) forget(fetcher);
+  else if (!willRetry) fetchers.delete(fetcher.view.id); // it would keep a closed tab's contents
   changed();
 }
 
@@ -204,6 +210,7 @@ function namesView(profileId: string, db: string): HeldView<NamesView> {
 function objectView(tab: ObjectTab): HeldView<ObjectView> {
   return {
     id: tab.id,
+    holder: tab,
     wanted: () => isOpen(tab),
     ask: () => invokeHeld<ObjectView>("object", { profile: tab.profile, key: tab.key }),
     accept: (view) => {
@@ -217,6 +224,7 @@ function objectView(tab: ObjectTab): HeldView<ObjectView> {
 function approvalView(tab: ApprovalTab): HeldView<ApprovalView> {
   return {
     id: tab.id,
+    holder: tab,
     wanted: () => isOpen(tab),
     ask: () => invokeHeld<ApprovalView>("approval", { profile: tab.profile }),
     accept: (view) => {
@@ -229,6 +237,7 @@ function approvalView(tab: ApprovalTab): HeldView<ApprovalView> {
 function detailsView(target: DetailsTarget): HeldView<DetailsView> {
   return {
     id: DETAILS,
+    holder: target,
     wanted: () => state.detailsOpen && state.details?.target === target,
     ask: () =>
       invokeHeld<DetailsView>("details", {

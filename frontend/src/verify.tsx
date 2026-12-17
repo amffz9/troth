@@ -15,7 +15,7 @@ export function VerifyPanel(props: { tab: VerifyTab }) {
         <span class="title">Verify</span>
         {connection && <Chip profile={connection.profile} />}
         <span class="sep">›</span>
-        {database && <Id text={database.name} />}
+        {database && <Id text={tab.view?.database ?? database.name} />}
         {database && <Env env={database.environment} />}
         {tab.view && <span class="quiet">on a new session at {dateTime(tab.view.at)}</span>}
         {tab.busy && (
@@ -28,6 +28,15 @@ export function VerifyPanel(props: { tab: VerifyTab }) {
         Verify reports agreement or differences between independent sources. It never reports "correct".
       </p>
       <Banner error={tab.error} />
+      {tab.view && database && tab.view.database !== database.name && (
+        <div class="banner t-warn">
+          <strong>⚠</strong>
+          <span class="reason">
+            These results are for <Id text={tab.view.database} />, which is now listed as{" "}
+            <Id text={database.name} />.
+          </span>
+        </div>
+      )}
       {tab.view && (
         <table class="grid">
           <thead>

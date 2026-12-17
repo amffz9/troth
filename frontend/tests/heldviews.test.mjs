@@ -174,6 +174,30 @@ describe("Held views: a slow answer", { skip }, () => {
   });
 });
 
+describe("Held views: under steady events", { skip }, () => {
+  let page, wire;
+  eachFresh((s) => ({ page, wire } = s));
+
+  it("an answer is shown even if the next one was already asked for", async () => {
+    await expandBilling(page);
+    await openRow(page, "Customers");
+    // Act: two events, the second while the answer to the first is on its way.
+    await wire.change("object", `(reply) => { reply.value.detail.columns[0].name = 'FirstAnswer'; }`);
+    await wire.hold("object");
+    await page.core("setEnvironment", { ...BILLING, environment: "staging" });
+    await wire.waitForHeld();
+    await wire.unchange("object");
+    await page.core("setEnvironment", { ...BILLING, environment: "dev" });
+    await pause(200);
+    await page.eval(`window.__wire.held.shift().release()`);
+    await wire.waitForHeld();
+    // Expect: the first answer is on screen while the second is awaited.
+    assert.match(await panel(page), /FirstAnswer/);
+    await wire.release("object");
+    await page.waitFor(`!document.getElementById('panel').textContent.includes('FirstAnswer')`);
+  });
+});
+
 describe("Held views: a failed fetch", { skip }, () => {
   let page, wire;
   eachFresh((s) => ({ page, wire } = s));
@@ -417,6 +441,24 @@ describe("Held views: a renamed object", { skip }, () => {
     );
     assert.match(await page.text(".tabs [role=tab]"), /dbo\.Clients.*was dbo\.Customers/);
     await command(page, "Go to tab: dbo.Clients (was dbo.Customers)");
+  });
+
+  it("Enter pressed before the results arrive opens the typed name, not an earlier result", async () => {
+    // Set up: results on screen, then another name typed whose results are held back.
+    await openSearch(page, "Customers");
+    await wire.hold("search");
+    await page.press("a", ["Ctrl"]);
+    await page.type("OrderLines");
+    await page.press("Enter");
+    await wire.waitForHeld();
+    assert.ok(await page.eval(`!!document.querySelector('.palette')`), "an earlier result was opened");
+    // Act and expect: its own results arrive, and the first of them opens.
+    await wire.release("search");
+    await page.waitFor(
+      `document.querySelector('.objpanel .ohead')?.textContent.includes('OrderLines')`,
+      6000,
+      "the typed name opened",
+    );
   });
 
   it("search results follow an event and say how many are not shown", async () => {

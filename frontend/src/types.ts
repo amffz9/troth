@@ -327,6 +327,8 @@ export interface VerifyCheck {
   findings: string[] | null;
 }
 export interface VerifyView {
+  /** The name of the database that was checked. */
+  database: string;
   at: string;
   checks: VerifyCheck[] | null;
 }

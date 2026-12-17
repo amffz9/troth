@@ -21,14 +21,16 @@ export async function openVerify(profileId: string, db: string) {
   const id = "verify:" + dbKey(profileId, db);
   let tab = state.tabs.find((x) => x.id === id) as VerifyTab | undefined;
   if (!tab) {
-    tab = { id, kind: "verify", profile: profileId, db, busy: true };
+    tab = { id, kind: "verify", profile: profileId, db, run: 0, busy: true };
     state.tabs.push(tab);
   }
   activate(id);
+  const run = ++tab.run;
   tab.busy = true;
   tab.error = undefined;
   changed();
   const reply = await invoke<VerifyView>("verify", { profile: profileId, database: db });
+  if (run !== tab.run) return;
   tab.busy = false;
   tab.error = reply.error;
   if (reply.value) tab.view = reply.value;
