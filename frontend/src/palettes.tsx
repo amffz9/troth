@@ -130,12 +130,12 @@ export function SearchPalette(props: { appState: State }) {
   const ref = useScrollIntoView(sel);
   const hitReasons = isUnconfirmed(SEARCH) ? unconfirmedReason : (hits[sel]?.mark.reasons ?? []).join(" ");
   return (
-    <Shell label="Search names">
+    <Shell label="Search names and columns">
       <input
         id="palette-input"
         ref={useAutoFocus()}
-        aria-label="Search names"
-        placeholder="Search table, view and routine names"
+        aria-label="Search names and columns"
+        placeholder="Search tables, views, routines and columns"
         value={q}
         spellcheck={false}
         role="combobox"
@@ -152,7 +152,7 @@ export function SearchPalette(props: { appState: State }) {
       <ul id="palette-list" role="listbox" ref={ref} class="hits">
         {hits.map((hit, i) => (
           <li
-            key={`${hit.profile}-${JSON.stringify(hit.object.key)}`}
+            key={`${hit.profile}-${JSON.stringify(hit.object.key)}-${hit.column?.name ?? ""}`}
             id={`pal-${i}`}
             data-i={i}
             role="option"
@@ -166,7 +166,13 @@ export function SearchPalette(props: { appState: State }) {
           >
             <Qual schema={hit.object.schema} name={hit.object.name} />
             <span class="kind">
-              <T text={classWord[hit.object.key.class] ?? hit.object.key.class} />
+              {hit.column ? (
+                <>
+                  column <T text={hit.column.name} cls="id" /> <T text={hit.column.type} />
+                </>
+              ) : (
+                <T text={classWord[hit.object.key.class] ?? hit.object.key.class} />
+              )}
             </span>
             <span class="where">
               <T text={hit.connection} /> › <T text={hit.database} cls="id" />

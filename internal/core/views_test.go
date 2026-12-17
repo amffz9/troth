@@ -92,7 +92,7 @@ func TestSearchCoverageLine(t *testing.T) {
 		t.Fatalf("coverage line: %q", search.Coverage)
 	}
 	search = f.core.Search(f.ctx, "order", 1)
-	if search.Total != 2 || len(search.Hits) != 1 || search.Hits[0].Database != "Billing" || search.Hits[0].Connection != "billing-dev" {
+	if search.Total != 3 || len(search.Hits) != 1 || search.Hits[0].Database != "Billing" || search.Hits[0].Connection != "billing-dev" {
 		t.Fatalf("hits name their connection and database: %+v", search)
 	}
 }

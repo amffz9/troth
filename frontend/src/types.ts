@@ -289,6 +289,8 @@ export interface SearchHit {
   database: string;
   environment: Environment;
   object: DbObject;
+  /** Set when a column of the object matches, not its name. */
+  column: { name: string; type: string } | null;
   mark: Mark;
 }
 export interface SearchView {

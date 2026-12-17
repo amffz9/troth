@@ -76,6 +76,21 @@ func TestModifiedObjectLooksOld(t *testing.T) {
 	}
 }
 
+func TestSearchFindsColumnsAfterNames(t *testing.T) {
+	f := newFixture(t, m.EnvDev)
+	f.billing.AddTable("dbo", "CustomerIdMap", fake.Col{Name: "Id", Type: "int"})
+	f.loadNames(f.profileID, f.billingID)
+
+	hits := f.core.Search(f.ctx, "customerid", 10).Hits
+
+	if len(hits) != 2 || hits[0].Object.Name != "CustomerIdMap" || hits[0].Column != nil {
+		t.Fatalf("hits %+v", hits)
+	}
+	if hits[1].Object.Name != "Orders" || hits[1].Column == nil || hits[1].Column.Name != "CustomerId" {
+		t.Errorf("the column: %+v", hits[1])
+	}
+}
+
 // Verify compares the columns of every table, also of those nobody opened.
 func TestVerifyChecksTheColumnsOfUnopenedTables(t *testing.T) {
 	f := newFixture(t, m.EnvDev)

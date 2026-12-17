@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"troth/internal/api"
+	m "troth/internal/model"
 )
 
 func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchView {
@@ -20,6 +21,7 @@ func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchVi
 		limit = 100
 	}
 	total, searched, stale := 0, 0, 0
+	var columnHits []api.SearchHit // shown after the names, as in the real core
 	var notSearched []string
 	for _, conn := range f.conns {
 		for _, db := range conn.dbs {
@@ -43,6 +45,15 @@ func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchVi
 				if object.state == api.UnitDropped || object.state == api.UnitNoLongerListed {
 					continue
 				}
+				mark := object.mark
+				if isStale {
+					mark = api.Mark{Kind: api.MarkStale, At: object.mark.At, Reasons: []string{search.Reason}}
+				}
+				hit := api.SearchHit{Profile: conn.profile.ID, Connection: conn.profile.Label,
+					Database: db.name, Environment: db.env, Object: object.obj, Mark: mark}
+				if needle != "" {
+					columnHits = append(columnHits, columnsFound(object, hit, needle)...)
+				}
 				full := strings.ToLower(object.obj.Schema + "." + object.obj.Name)
 				if needle != "" && !strings.Contains(full, needle) {
 					continue
@@ -51,15 +62,12 @@ func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchVi
 				if len(view.Hits) >= limit {
 					continue
 				}
-				mark := object.mark
-				if isStale {
-					mark = api.Mark{Kind: api.MarkStale, At: object.mark.At, Reasons: []string{search.Reason}}
-				}
-				view.Hits = append(view.Hits, api.SearchHit{Profile: conn.profile.ID, Connection: conn.profile.Label,
-					Database: db.name, Environment: db.env, Object: object.obj, Mark: mark})
+				view.Hits = append(view.Hits, hit)
 			}
 		}
 	}
+	view.Total += len(columnHits)
+	view.Hits = append(view.Hits, columnHits[:min(len(columnHits), limit-len(view.Hits))]...)
 	cov := fmt.Sprintf("Searched names in %d of %d databases", searched, total)
 	if stale > 0 {
 		cov += fmt.Sprintf(" (%d from held, stale names)", stale)
@@ -79,6 +87,22 @@ func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchVi
 	}
 	view.Coverage = cov
 	return view
+}
+
+// columnsFound returns a hit for each matching column of a hand-made object.
+// The thousands of generated ones have no columns until they are opened.
+func columnsFound(object *fakeObject, hit api.SearchHit, needle string) []api.SearchHit {
+	if object.detail == nil {
+		return nil
+	}
+	var hits []api.SearchHit
+	for _, column := range object.detail.Columns {
+		if strings.Contains(strings.ToLower(column.Name), needle) {
+			hit.Column = &m.OutlineColumn{Name: column.Name, Type: column.Type, Nullable: column.Nullable}
+			hits = append(hits, hit)
+		}
+	}
+	return hits
 }
 
 // wordFor names why a database is left out of search, for the coverage line.

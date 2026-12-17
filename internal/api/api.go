@@ -213,7 +213,9 @@ type SearchHit struct {
 	Database    string        `json:"database"`
 	Environment m.Environment `json:"environment"`
 	Object      m.Object      `json:"object"`
-	Mark        Mark          `json:"mark"`
+	// Column is set when a column of the object matches, not its name.
+	Column *m.OutlineColumn `json:"column"`
+	Mark   Mark             `json:"mark"`
 }
 
 type SearchView struct {
