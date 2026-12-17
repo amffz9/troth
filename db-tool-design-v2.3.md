@@ -431,6 +431,8 @@ type Conn interface {
 
 **Sessions:** one per database, kept open, so the tool never switches databases inside a session and does not log in again for every read. Calls for one database take turns on it. Its settings are sent in a batch of their own before each use: inside the reading batch they make the server compile every statement again (measured: six times slower). That first batch also shows whether a kept session is still alive; a dead one is replaced by a new login before anything is read. Verify opens its own session, and so will each query tab. Entra sign-in and the Azure cloud service wait until a database needs them.
 
+**One session per database, or a few for all?** A shared session can read any database with `EXEC [Name].sys.sp_executesql`, which runs in that database and leaves the session where it was. Measured with 20 databases of 300 tables each, three reads at a time, databases already warm: 0.69 s with new sessions for each against 0.58 s with three shared ones on 2022, 0.49 s against 0.36 s on 2019; every later refresh takes about the same or is faster with its own sessions. The lists were identical, also for a login with access to one table per database. Sharing saves too little to give up sessions that can never be in the wrong database. Its one real advantage is that an idle session keeps others from renaming, dropping or restoring its database, which a shared one does not.
+
 ### 8.1 Platforms
 
 | | Windows x64 | macOS ARM64 | Linux x64 and ARM64, Windows ARM64, macOS x64 |
