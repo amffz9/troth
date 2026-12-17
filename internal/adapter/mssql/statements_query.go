@@ -18,7 +18,8 @@ const placeSQL = `SELECT @@TRANCOUNT AS open_transactions, CAST(XACT_STATE() AS 
 // rightsSQL lists what the login may do here besides reading. VIEW ... rights
 // show definitions and state. EXECUTE counts as a right to change, because a
 // procedure runs with its owner's rights; of functions it does not, because a
-// function cannot change data.
+// function cannot change data. UPDATE on a sequence (SO) moves it on, RECEIVE on
+// a queue (SQ) takes messages out.
 //
 // Objects and schemas are asked one by one, because a grant on a single table
 // does not appear among the rights on the database. Schemas from 16384 on belong
@@ -41,7 +42,16 @@ WHERE EXISTS (
   WHERE o.is_ms_shipped = 0 AND (
     (o.type IN ('U', 'V') AND (HAS_PERMS_BY_NAME(q.name, 'OBJECT', 'INSERT') = 1 OR HAS_PERMS_BY_NAME(q.name, 'OBJECT', 'UPDATE') = 1 OR HAS_PERMS_BY_NAME(q.name, 'OBJECT', 'DELETE') = 1))
     OR (o.type IN ('P', 'PC', 'X') AND HAS_PERMS_BY_NAME(q.name, 'OBJECT', 'EXECUTE') = 1)
+    OR (o.type = 'SO' AND HAS_PERMS_BY_NAME(q.name, 'OBJECT', 'UPDATE') = 1)
+    OR (o.type = 'SQ' AND HAS_PERMS_BY_NAME(q.name, 'OBJECT', 'RECEIVE') = 1)
     OR HAS_PERMS_BY_NAME(q.name, 'OBJECT', 'ALTER') = 1))
+UNION ALL
+SELECT N'on single columns: UPDATE'
+WHERE EXISTS (
+  SELECT 1
+  FROM sys.database_permissions AS p
+  WHERE p.class = 1 AND p.minor_id > 0 AND p.permission_name = 'UPDATE' AND p.state IN ('G', 'W')
+    AND (p.grantee_principal_id = DATABASE_PRINCIPAL_ID() OR IS_MEMBER(USER_NAME(p.grantee_principal_id)) = 1))
 UNION ALL
 SELECT N'on single schemas: INSERT, UPDATE, DELETE or ALTER'
 WHERE EXISTS (

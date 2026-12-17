@@ -332,7 +332,7 @@ func TestQuerySessionHolds(t *testing.T) {
 func TestQueryRights(t *testing.T) {
 	forVersions(t, func(t *testing.T, container *testkit.Container) {
 		name := databaseWith(t, container, "CREATE TABLE dbo.T (Id int);", "CREATE SCHEMA sales;",
-			"CREATE PROCEDURE dbo.P AS DELETE dbo.T;", "CREATE FUNCTION dbo.F() RETURNS int AS BEGIN RETURN 1 END;")
+			"CREATE PROCEDURE dbo.P AS DELETE dbo.T;", "CREATE FUNCTION dbo.F() RETURNS int AS BEGIN RETURN 1 END;", "CREATE SEQUENCE dbo.S AS int;")
 		cases := []struct {
 			grants    string
 			mayChange bool
@@ -341,6 +341,8 @@ func TestQueryRights(t *testing.T) {
 			{"GRANT SELECT ON dbo.T TO $U; GRANT EXECUTE ON dbo.F TO $U; GRANT VIEW DEFINITION TO $U; GRANT SHOWPLAN TO $U", false},
 			{"ALTER ROLE db_datawriter ADD MEMBER $U", true},
 			{"GRANT UPDATE ON dbo.T TO $U", true},
+			{"GRANT UPDATE ON dbo.T (Id) TO $U", true},
+			{"GRANT UPDATE ON dbo.S TO $U", true},
 			{"GRANT EXECUTE ON dbo.P TO $U", true},
 			{"GRANT INSERT ON SCHEMA::sales TO $U", true},
 			{"ALTER ROLE db_ddladmin ADD MEMBER $U", true},
