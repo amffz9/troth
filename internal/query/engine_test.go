@@ -31,6 +31,7 @@ type world struct {
 	before     func(ctx context.Context, text string) error
 	sent       []string
 	opened     int
+	careful    bool // how the last session was opened
 	lostNotice int
 	now        time.Time
 }
@@ -60,10 +61,11 @@ func (w *world) Target(_ m.ProfileID, db m.DatabaseID) (Target, error) {
 	return Target{}, fmt.Errorf("no such database")
 }
 
-func (w *world) OpenSession(ctx context.Context, target Target, _ m.QueryOptions) (m.QuerySession, m.QueryPlace, error) {
+func (w *world) OpenSession(ctx context.Context, target Target, options m.QueryOptions) (m.QuerySession, m.QueryPlace, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.opened++
+	w.careful = options.Careful
 	session := &madeup.Session{
 		Stamp: func(name string) (m.Stamp, bool) {
 			known := slices.ContainsFunc(w.databases, func(n Neighbour) bool { return n.Name == name })
@@ -320,6 +322,54 @@ func TestEnvironmentChangedToLive(t *testing.T) {
 	}
 	if got := w.userText(); len(got) != 1 {
 		t.Errorf("sent %q", got)
+	}
+}
+
+// What counts is what the database is now, and not what it was when the session
+// was opened: a change on what has become a dev database still waits for the
+// user's commit.
+func TestEnvironmentChangedToDev(t *testing.T) {
+	w := newWorld(t)
+	id := w.open("prod")
+	w.until(id, "it may run", func(view api.QueryView) bool { return view.Right.Allow })
+	wantState(t, w.run(id, "SELECT 1"), api.RunDone)
+	w.set(func() { w.databases[2].Environment = m.EnvDev })
+
+	view := w.run(id, "DELETE dbo.T")
+
+	if !view.Transaction.Open {
+		t.Errorf("the change was kept without a question: %+v", view)
+	}
+	if w.careful {
+		t.Error("the session still gives way to others, as on live")
+	}
+}
+
+// The other way round the session has to give way from then on. One with an
+// open transaction stays: the user has to end that.
+func TestSessionFollowsTheEnvironment(t *testing.T) {
+	w := newWorld(t)
+	calm, changing := w.open("sales"), w.open("sales")
+	w.run(calm, "SELECT 1")
+	w.run(changing, "DELETE dbo.T")
+	w.set(func() { w.databases[0].Environment = m.EnvLive })
+
+	w.until(changing, "it may run", func(view api.QueryView) bool { return view.Right.Allow })
+	if view := w.run(changing, "SELECT 1"); !view.Transaction.Open || w.opened != 2 {
+		t.Errorf("the open transaction was lost: %+v", view.Transaction)
+	}
+	w.until(calm, "it may run", func(view api.QueryView) bool { return view.Right.Allow })
+	w.run(calm, "SELECT 1")
+	if w.opened != 3 || !w.careful {
+		t.Errorf("%d sessions opened, the last one careful: %v", w.opened, w.careful)
+	}
+
+	// Once the user has ended it, that session is replaced as well.
+	w.engine.EndTransaction(t.Context(), changing, false)
+	w.until(changing, "it is rolled back", func(view api.QueryView) bool { return !view.Transaction.Open })
+	w.run(changing, "SELECT 1")
+	if w.opened != 4 {
+		t.Errorf("%d sessions opened", w.opened)
 	}
 }
 

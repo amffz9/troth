@@ -117,12 +117,13 @@ const (
 	endingTransaction
 )
 
-// openSession is a login, with the target it was opened for and the state it
-// was last seen in.
+// openSession is a login, with the target as it was when last checked and the
+// state it was last seen in.
 type openSession struct {
 	m.QuerySession
-	target Target
-	place  m.QueryPlace
+	target  Target
+	place   m.QueryPlace
+	careful bool // it was opened to give way to others
 }
 
 // NewEngine returns an engine without tabs.
@@ -352,22 +353,25 @@ func (e *Engine) dropSession(tab *tab, session *openSession) {
 }
 
 // acquire returns the tab's session for target, opening it when there is none
-// or when it belongs to an earlier connection. The caller has made the tab busy.
+// or when the one there does not fit. The caller has made the tab busy.
 func (e *Engine) acquire(ctx context.Context, tab *tab, target Target) (*openSession, error) {
 	e.mu.Lock()
 	session := tab.session
-	e.mu.Unlock()
-	if session != nil && session.target.Session == target.Session && session.target.Principal == target.Principal {
+	if session != nil && session.fits(target, tab.transaction != nil) {
+		session.target = target // its environment, for one, may be another now
+		e.mu.Unlock()
 		return session, nil
 	}
+	e.mu.Unlock()
 	if session != nil {
 		e.dropSession(tab, session)
 	}
-	opened, place, err := e.host.OpenSession(ctx, target, m.QueryOptions{Careful: isLive(target.Environment)})
+	careful := isLive(target.Environment)
+	opened, place, err := e.host.OpenSession(ctx, target, m.QueryOptions{Careful: careful})
 	if err != nil {
 		return nil, err
 	}
-	session = &openSession{QuerySession: opened, target: target, place: place}
+	session = &openSession{QuerySession: opened, target: target, place: place, careful: careful}
 	e.mu.Lock()
 	current := e.tabs[tab.id] == tab && !e.closed && ctx.Err() == nil && tab.database == target.Ref.ID
 	if current {
@@ -379,6 +383,15 @@ func (e *Engine) acquire(ctx context.Context, tab *tab, target Target) (*openSes
 		return nil, context.Canceled
 	}
 	return session, nil
+}
+
+// fits reports whether the session can go on being used for target. It cannot
+// when it belongs to an earlier connection. On live a session gives way to
+// others, so one opened for the other kind is replaced too, unless it holds a
+// transaction: only the user ends that.
+func (s *openSession) fits(target Target, holdsTransaction bool) bool {
+	sameLogin := s.target.Session == target.Session && s.target.Principal == target.Principal
+	return sameLogin && (s.careful == isLive(target.Environment) || holdsTransaction)
 }
 
 // isLost reports an error after which the session is of no use.
