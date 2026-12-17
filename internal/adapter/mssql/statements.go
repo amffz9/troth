@@ -140,7 +140,7 @@ ORDER BY feature`
 // class. 'TT' (table types) is also left out of the "other object types"
 // count because table types are counted from sys.types.
 const (
-	readObjectTypes    = `'U', 'V', 'P', 'PC', 'X', 'RF', 'FN', 'IF', 'TF', 'FS', 'FT', 'AF', 'SN', 'SO', 'TR', 'TA', 'PK', 'UQ', 'F', 'C', 'D', 'EC'`
+	readObjectTypes    = `'U', 'V', 'P', 'PC', 'X', 'RF', 'FN', 'IF', 'TF', 'FS', 'FT', 'AF', 'SN', 'SO', 'TR', 'TA', 'PK', 'UQ', 'F', 'C', 'D'`
 	notReadObjectTypes = readObjectTypes + `, 'TT'`
 )
 
@@ -389,7 +389,7 @@ func buildReadBatch(sections []section, passes int, hook func(hookPoint) string)
 var (
 	serverBatch     = serverInfoSQL + ";\n" + databasesSQL + ";\n"
 	capabilityBatch = capabilitySQL + ";\n"
-	resolveBatch    = resolveSQL + ";\n"
+	resolveBatch    = stampSQL + ";\n" + resolveSQL + ";\n"
 )
 
 // allStatements lists every text this adapter can send with the given lock

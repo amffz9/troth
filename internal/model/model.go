@@ -299,7 +299,14 @@ type ObjectDetail struct {
 	// ValidFrom is GENERATED ALWAYS AS ROW START." A feature must never be
 	// left out without a line here.
 	NotShown []string `json:"notShown"`
+	// ForeignKeys are the foreign keys this read saw on the table. What they
+	// refer to comes from the names read (Edge); these tell whether the two
+	// reads saw the same ones.
+	ForeignKeys []ForeignKeyID `json:"-"`
 }
+
+// ForeignKeyID is a foreign key's object id, as in its Edge's key, and name.
+type ForeignKeyID struct{ ID, Name string }
 
 // Property is one named setting in the engine's own words.
 type Property struct {

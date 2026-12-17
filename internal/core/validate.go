@@ -82,7 +82,11 @@ func checkObjects(listed []m.Object, schemaNames map[string]bool, ref m.Database
 			return nil, invalidRead(statement, "duplicate object key %s/%s", object.Key.Class, object.Key.ID)
 		}
 		objects[object.Key] = object
-		if !schemaNames[object.Schema] {
+		if object.Key.Class == m.ClassDBTrigger {
+			if object.Schema != "" {
+				return nil, invalidRead(statement, "database-level trigger %s names a schema, %s", object.Name, object.Schema)
+			}
+		} else if !schemaNames[object.Schema] {
 			return nil, invalidRead(statement, "object %s.%s names a schema that is not in the list", object.Schema, object.Name)
 		}
 	}

@@ -229,7 +229,7 @@ func classOf(objectType string) (model.Class, bool) {
 		return model.ClassSequence, true
 	case "TR", "TA":
 		return model.ClassTrigger, true
-	case "PK", "UQ", "F", "C", "D", "EC":
+	case "PK", "UQ", "F", "C", "D":
 		return model.ClassConstraint, true
 	}
 	return "", false

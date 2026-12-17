@@ -86,6 +86,9 @@ func cloneDetail(detail m.ObjectDetail) m.ObjectDetail {
 	if detail.Checks != nil {
 		detail.Checks = append([]m.Check{}, detail.Checks...)
 	}
+	if detail.ForeignKeys != nil {
+		detail.ForeignKeys = append([]m.ForeignKeyID{}, detail.ForeignKeys...)
+	}
 	if detail.Triggers != nil {
 		triggers := make([]m.Trigger, len(detail.Triggers))
 		for i, trigger := range detail.Triggers {

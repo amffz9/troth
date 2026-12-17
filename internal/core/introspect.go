@@ -345,6 +345,7 @@ func (c *Core) settleBatch(profile *profileState, database *databaseState, run *
 	var toClose m.Conn
 	var readAgain, finished []*flight
 	callFailed := err != nil && !isTimeout(err)
+	callFailureRecorded := false
 	for i, inFlight := range batch {
 		result := reads[i].result
 		result.attemptsLeft = true
@@ -359,11 +360,13 @@ func (c *Core) settleBatch(profile *profileState, database *databaseState, run *
 			// One locked object does not block the catalog: the rest could be read.
 			noteFinishedLocked(inFlight)
 			c.failUnitLocked(inFlight.unit, "Not read: "+errorMessage(err), false)
-		case decision == vFail && callFailed && i > 0:
-			// The call failed once, which is recorded with the first object. The
-			// others were not read at all.
-			decision = vDiscard
+		case decision == vFail && callFailureRecorded:
+			// What one failed call means for the database and the connection is
+			// recorded once. Every object it was to read still looks old.
+			noteFinishedLocked(inFlight)
+			c.failUnitLocked(inFlight.unit, reason, false)
 		default:
+			callFailureRecorded = callFailureRecorded || (decision == vFail && callFailed)
 			if closing := c.applyLocked(currentProfile, currentDatabase, inFlight, decision, reason, result, reads[i].content, start, end); closing != nil {
 				toClose = closing
 			}

@@ -141,7 +141,7 @@ func envWord(e m.Environment) string {
 // verifyFor runs the checks V1 to V6 of design §7 against made-up second
 // sources. V4 differs when the database holds an inconsistent object.
 func verifyFor(fake *Fake, db *fakeDatabase) api.VerifyView {
-	view := api.VerifyView{At: fake.now()}
+	view := api.VerifyView{Database: db.name, At: fake.now()}
 	loaded, notLoaded := 0, 0
 	for _, object := range db.objects {
 		if object.shown {

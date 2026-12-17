@@ -49,8 +49,9 @@ func (c *Core) Verify(ctx context.Context, profileID m.ProfileID, databaseID m.D
 	}
 	if !c.readyForReadLocked(ctx, profile, database) {
 		decision := may(api.ActRead, profile, database)
+		name := database.name
 		c.mu.Unlock()
-		return results.nothingChecked(c.clock.Now(), decision.Reason), nil
+		return results.nothingChecked(name, c.clock.Now(), decision.Reason), nil
 	}
 	capture := c.captureForVerifyLocked(profile, database)
 	c.mu.Unlock()
@@ -58,7 +59,7 @@ func (c *Core) Verify(ctx context.Context, profileID m.ProfileID, databaseID m.D
 	conn, refusal := c.openVerifySession(ctx, &capture, &results[checkV6])
 	if refusal != "" {
 		c.actOnOtherEvidence(ctx, profile, database, capture, results[checkV6].differs)
-		return results.nothingChecked(c.clock.Now(), refusal), nil
+		return results.nothingChecked(capture.ref.Name, c.clock.Now(), refusal), nil
 	}
 	defer conn.Close()
 
@@ -68,7 +69,7 @@ func (c *Core) Verify(ctx context.Context, profileID m.ProfileID, databaseID m.D
 			results[check].skip("the new session's evidence did not match the approval (V6), so nothing read in it is compared")
 		}
 		c.actOnOtherEvidence(ctx, profile, database, capture, results[checkV6].differs)
-		return results.view(c.clock.Now()), nil
+		return results.view(capture.ref.Name, c.clock.Now()), nil
 	}
 	findings := c.runVerifyChecks(ctx, conn, capture, &results)
 
@@ -76,7 +77,7 @@ func (c *Core) Verify(ctx context.Context, profileID m.ProfileID, databaseID m.D
 	c.applyVerifyLocked(profile, database, capture, findings)
 	c.mu.Unlock()
 	c.actOnOtherEvidence(ctx, profile, database, capture, results[checkV6].differs)
-	return results.view(c.clock.Now()), nil
+	return results.view(capture.ref.Name, c.clock.Now()), nil
 }
 
 // actOnOtherEvidence makes V6's differences count outside the Verify view too.
@@ -120,8 +121,8 @@ const (
 // verifyResults holds one result per check, in the order of verifyTitles.
 type verifyResults [6]checkResult
 
-func (results *verifyResults) view(at time.Time) api.VerifyView {
-	view := api.VerifyView{At: at}
+func (results *verifyResults) view(database string, at time.Time) api.VerifyView {
+	view := api.VerifyView{Database: database, At: at}
 	for check, result := range results {
 		view.Checks = append(view.Checks, result.view(check))
 	}
@@ -129,11 +130,11 @@ func (results *verifyResults) view(at time.Time) api.VerifyView {
 }
 
 // nothingChecked is the view when no session could be used for any check.
-func (results *verifyResults) nothingChecked(at time.Time, why string) api.VerifyView {
+func (results *verifyResults) nothingChecked(database string, at time.Time, why string) api.VerifyView {
 	for check := range results {
 		results[check].skip("%s", why)
 	}
-	return results.view(at)
+	return results.view(database, at)
 }
 
 // openVerifySession opens the new session Verify reads in. It returns why it

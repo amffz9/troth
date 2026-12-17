@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 
 	"troth/internal/api"
@@ -96,16 +97,24 @@ func generateTable(database *databaseState, detailUnit unitState) (m.Definition,
 		for _, column := range detail.Columns {
 			columns[column.Name] = true
 		}
+		inNames := map[m.ForeignKeyID]bool{}
 		for _, edge := range names.names.Edges {
 			if edge.From.State != m.EndResolved || edge.From.Key != detail.Object.Key {
 				continue
 			}
+			inNames[m.ForeignKeyID{ID: edge.Key.ID, Name: edge.Name}] = true
 			if disagreement := readsDisagree(edge, detail, columns); disagreement != "" {
 				notes = append(notes, fmt.Sprintf("Foreign key %s is not included: %s (names read at %s, detail read at %s).",
 					tsql.QuoteIdent(edge.Name), disagreement, timeText(names.readStart), timeText(detailUnit.readStart)))
 				continue
 			}
 			foreignKeys = append(foreignKeys, cloneEdge(edge))
+		}
+		for _, key := range detail.ForeignKeys {
+			if !inNames[key] {
+				notes = append(notes, fmt.Sprintf("Foreign key %s is not included: the name list does not have it (names read at %s, detail read at %s).",
+					tsql.QuoteIdent(key.Name), timeText(names.readStart), timeText(detailUnit.readStart)))
+			}
 		}
 	}
 	sort.Slice(foreignKeys, func(i, j int) bool { return foreignKeys[i].Name < foreignKeys[j].Name })
@@ -118,6 +127,9 @@ func generateTable(database *databaseState, detailUnit unitState) (m.Definition,
 func readsDisagree(edge m.Edge, detail m.ObjectDetail, columns map[string]bool) string {
 	if edge.From.Schema != detail.Object.Schema || edge.From.Name != detail.Object.Name {
 		return fmt.Sprintf("the name list calls its table %s.%s, the detail %s.%s", edge.From.Schema, edge.From.Name, detail.Object.Schema, detail.Object.Name)
+	}
+	if !slices.Contains(detail.ForeignKeys, m.ForeignKeyID{ID: edge.Key.ID, Name: edge.Name}) {
+		return "the detail read does not have it"
 	}
 	for _, column := range edge.From.Columns {
 		if column != "" && !columns[column] {

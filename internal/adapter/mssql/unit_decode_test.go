@@ -337,3 +337,39 @@ func expectKind(t *testing.T, err error, want model.ErrorKind) {
 		t.Fatalf("got %v, want an error of kind %s", err, want)
 	}
 }
+
+// A session in another database: the read is refused, and which database it was
+// is passed on, so that nothing else held of the database keeps looking current.
+func TestReadFromAnotherDatabaseKeepsItsStamp(t *testing.T) {
+	stamp := setFor(t, stampSQL, row{"database_name": "CID", "create_date": someDate, "state": "ONLINE", "principal": "sa", "session_id": int64(51), "full_coverage": true})
+	var result readResult
+
+	err := splitRead("HR", []resultSet{stamp, stamp}, &result)
+
+	if err == nil || result.header.Evidence.Name != "CID" || result.trailer.Evidence.Name != "CID" {
+		t.Errorf("error %v, header %+v, trailer %+v", err, result.header, result.trailer)
+	}
+}
+
+// The type's text goes into generated DDL as it is.
+func TestUserDefinedTypeNamesAreQuotedWhereNeeded(t *testing.T) {
+	cases := []struct{ schema, name, want string }{
+		{"dbo", "PhoneNumber", "dbo.PhoneNumber"},
+		{"a.b", "c", "[a.b].c"},
+		{"a", "b.c", "a.[b.c]"},
+		{"dbo", "Phone ]Number", "dbo.[Phone ]]Number]"},
+	}
+	for _, c := range cases {
+		column := intColumn(1, "X")
+		column["type_schema"], column["type_name"], column["type_user_defined"] = c.schema, c.name, true
+		var columns []string
+		err := each("columns", setFor(t, detailColumnsSQL(everyFeature), column), func(f *fields) error {
+			display, _ := typeDisplay(f)
+			columns = append(columns, display)
+			return nil
+		})
+		if err != nil || len(columns) != 1 || columns[0] != c.want {
+			t.Errorf("%q.%q: got %v, want %s (%v)", c.schema, c.name, columns, c.want, err)
+		}
+	}
+}

@@ -93,8 +93,12 @@ func (c *Core) readFailedLocked(profile *profileState, database *databaseState, 
 	switch kind {
 	case m.ErrNotFound:
 		if unit.ref.kind != kindNames {
-			withholdLocked(unit, api.UnitNoLongerListed, "Not found or not visible to this login: "+modelErr.Message+
-				" The held content is not shown; refresh the names to see whether it moved.")
+			for _, held := range []*unitState{database.details[unit.ref.key], database.sources[unit.ref.key]} {
+				if held != nil && (held == unit || held.hasData) {
+					withholdLocked(held, api.UnitNoLongerListed, "Not found or not visible to this login: "+modelErr.Message+
+						" The held content is not shown; refresh the names to see whether it moved.")
+				}
+			}
 			return nil
 		}
 	case m.ErrNotReady:
@@ -149,9 +153,35 @@ func (c *Core) publishLocked(profile *profileState, database *databaseState, uni
 	case kindDetail:
 		c.publishCommon(unit, read.evidence, coverage, start, end)
 		unit.detail = read.detail
+		noteReadsDisagreeLocked(database, unit, database.sources[unit.ref.key])
+		noteForeignKeysDifferLocked(database, unit)
 	case kindSource:
 		c.publishCommon(unit, read.evidence, coverage, start, end)
 		unit.source = read.source
+		noteReadsDisagreeLocked(database, unit, database.details[unit.ref.key])
+	}
+}
+
+// noteReadsDisagreeLocked compares the modification date in a detail or source
+// just published with the object's other unit and with the name list. Where two
+// differ, the content read earlier is old, whichever of them was published last.
+func noteReadsDisagreeLocked(database *databaseState, published, other *unitState) {
+	object, _ := heldObjectOf(published)
+	if database.names != nil && database.names.hasData {
+		noteModifiedLocked(database, published, object, database.names.readStart)
+	}
+	if other == nil || !other.hasData {
+		return
+	}
+	otherObject, _ := heldObjectOf(other)
+	datesKnown := object.ModifiedHint != "" && otherObject.ModifiedHint != ""
+	if !datesKnown || object.ModifiedHint == otherObject.ModifiedHint {
+		return
+	}
+	if other.readStart.Before(published.readStart) {
+		other.addStale(modifiedSinceReason)
+	} else {
+		published.addStale(modifiedSinceReason)
 	}
 }
 
@@ -239,6 +269,35 @@ func (c *Core) publishNamesLocked(profile *profileState, database *databaseState
 			}
 		}
 	}
+}
+
+// noteForeignKeysDifferLocked compares the foreign keys a table's detail saw
+// with those of the name list, which the object's page shows. Where they differ,
+// whichever was read earlier is old.
+func noteForeignKeysDifferLocked(database *databaseState, detailUnit *unitState) {
+	names := database.names
+	if names == nil || !names.hasData {
+		return
+	}
+	object := detailUnit.detail.Object
+	inNames := map[m.ForeignKeyID]bool{}
+	for _, edge := range names.names.Edges {
+		if edge.From.State == m.EndResolved && edge.From.Key == object.Key {
+			inNames[m.ForeignKeyID{ID: edge.Key.ID, Name: edge.Name}] = true
+		}
+	}
+	same := len(inNames) == len(detailUnit.detail.ForeignKeys)
+	for _, key := range detailUnit.detail.ForeignKeys {
+		same = same && inNames[key]
+	}
+	if same {
+		return
+	}
+	older := names
+	if detailUnit.readStart.Before(names.readStart) {
+		older = detailUnit
+	}
+	older.addStale(fmt.Sprintf("The foreign keys of %s.%s changed on the server since this was read.", object.Schema, object.Name))
 }
 
 const modifiedSinceReason = "Modified on the server since it was read."

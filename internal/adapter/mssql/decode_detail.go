@@ -2,10 +2,12 @@ package mssql
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
+	"troth/internal/dialect/tsql"
 	"troth/internal/model"
 )
 
@@ -67,7 +69,7 @@ func decodeDetail(db model.DatabaseID, sets sectionSets) (model.ObjectDetail, er
 		},
 		func() error { return decodeStorage(sets["storage"], lines) },
 		func() (err error) { detail.Checks, err = decodeChecks(db, parentID, sets["checks"], lines); return },
-		func() error { return decodeForeignKeySettings(sets["foreign_keys"], lines) },
+		func() (err error) { detail.ForeignKeys, err = decodeForeignKeys(sets["foreign_keys"], lines); return },
 		func() (err error) {
 			detail.Triggers, err = decodeTriggers(db, parentID, sets["triggers"], sets["trigger_events"], lines)
 			return
@@ -596,15 +598,18 @@ func decodeChecks(db model.DatabaseID, parentID string, set resultSet, lines *no
 	return checks, err
 }
 
-// decodeForeignKeySettings reads detailForeignKeysSQL. The keys themselves
-// are edges of the names read; only what the edges cannot carry is here.
-func decodeForeignKeySettings(set resultSet, lines *notShown) error {
-	return each("foreign_keys", set, func(f *fields) error {
+// decodeForeignKeys reads detailForeignKeysSQL: which foreign keys there are,
+// and what the edges of the names read cannot carry.
+func decodeForeignKeys(set resultSet, lines *notShown) ([]model.ForeignKeyID, error) {
+	var keys []model.ForeignKeyID
+	err := each("foreign_keys", set, func(f *fields) error {
+		keys = append(keys, model.ForeignKeyID{ID: idText(f.integer("object_id")), Name: f.text("name")})
 		if f.flag("is_not_for_replication") {
 			lines.add("Foreign key %s is NOT FOR REPLICATION.", f.text("name"))
 		}
 		return nil
 	})
+	return keys, err
 }
 
 // decodeTriggers reads detailTriggersSQL and attaches the events from
@@ -729,6 +734,18 @@ func decodeSequence(set resultSet, lines *notShown) ([]model.Property, error) {
 	return properties, err
 }
 
+// plainName matches names that need no brackets in a statement.
+var plainName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// quotedIfNeeded brackets a name that would not be read as one name without
+// them. The type text goes into generated DDL as it is.
+func quotedIfNeeded(name string) string {
+	if plainName.MatchString(name) {
+		return name
+	}
+	return tsql.QuoteIdent(name)
+}
+
 // typeDisplay formats the type of a column, parameter or sequence from the
 // type columns their statements share. visible is false when this login
 // cannot see the type's row and the type is not a system type: the result
@@ -744,7 +761,7 @@ func typeDisplay(f *fields) (display string, visible bool) {
 			return "(type not visible to this login)", false
 		}
 	} else if f.flag("type_user_defined") {
-		return f.text("type_schema") + "." + name, true
+		return quotedIfNeeded(f.text("type_schema")) + "." + quotedIfNeeded(name), true
 	}
 	if name == "sysname" {
 		// The one system alias type. INFORMATION_SCHEMA reports it as its

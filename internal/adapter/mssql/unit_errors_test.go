@@ -59,6 +59,7 @@ func TestClassifyServerErrors(t *testing.T) {
 	}{
 		{"login refused", mssqldrv.Error{Number: 18456, Message: "Login failed for user 'x'."}, phaseConnect, model.ErrLoginRefused, 18456},
 		{"database restoring, then login refused", mssqldrv.Error{Number: 18456, All: []mssqldrv.Error{{Number: 927, Message: "restoring"}, {Number: 18456, Message: "Login failed"}}}, phaseConnect, model.ErrNotReady, 927},
+		{"one database closed to the login", mssqldrv.Error{Number: 18456, All: []mssqldrv.Error{{Number: 4060, Message: "Cannot open database"}, {Number: 18456, Message: "Login failed"}}}, phaseConnect, model.ErrNotReady, 4060},
 		{"lock timeout", mssqldrv.Error{Number: 1222, Message: "Lock request time out period exceeded."}, phaseRead, model.ErrLockTimeout, 1222},
 		{"any other engine error", mssqldrv.Error{Number: 50002, Message: "raised"}, phaseRead, model.ErrOther, 50002},
 	}

@@ -260,7 +260,8 @@ func (c *Core) resolveListedNames(ctx context.Context, conn m.Conn, capture veri
 	var resolved []resolution
 	var skipped []string
 	for _, object := range objects {
-		if object.Key.Class == m.ClassTrigger || object.Key.Class == m.ClassConstraint {
+		switch object.Key.Class {
+		case m.ClassTrigger, m.ClassDBTrigger, m.ClassConstraint:
 			continue
 		}
 		if len(resolved)+len(skipped) >= c.limits.VerifyResolveMax {

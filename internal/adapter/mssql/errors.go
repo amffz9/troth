@@ -33,6 +33,7 @@ var notReadyNumbers = map[int32]bool{
 	955:   true, // database is in emergency mode or not accessible
 	978:   true, // availability replica not readable
 	983:   true, // availability replica not accessible
+	4060:  true, // cannot open the database requested by the login: missing, or closed to it; says nothing about the others
 	4063:  true, // cannot open the database requested by the login; the server falls back to master, and the driver refuses that login (row F3)
 	18401: true, // server is in script upgrade mode
 	40613: true, // database not currently available
@@ -40,7 +41,6 @@ var notReadyNumbers = map[int32]bool{
 
 // Engine error numbers that refuse a login.
 var loginRefusedNumbers = map[int32]bool{
-	4060:  true, // cannot open database requested by the login
 	4064:  true, // cannot open user default database
 	18452: true, // login from an untrusted domain
 	18456: true, // login failed

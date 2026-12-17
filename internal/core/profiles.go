@@ -52,7 +52,7 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 		return api.ConnectionView{}, fmt.Errorf("the colour and glyph are already used by %q", owner)
 	}
 	profile, existed := c.profiles[settings.ID]
-	routeChanged := false
+	routeChanged, otherAddress, otherAccount := false, false, false
 	if existed {
 		settings.Principal = profile.settings.Principal
 		settings.PinnedCert = ""
@@ -60,6 +60,11 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 			settings.PinnedCert = profile.settings.PinnedCert
 		}
 		routeChanged = !sameRoute(profile.settings, settings)
+		otherAccount = profile.settings.Host != settings.Host || profile.settings.User != settings.User
+		otherAddress = otherAccount || profile.settings.Port != settings.Port
+		if profile.settings.Host != settings.Host {
+			settings.PinnedCert = "" // it was the other server's
+		}
 	} else {
 		settings.Principal = ""
 		settings.PinnedCert = ""
@@ -82,6 +87,12 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 		toClose = c.disconnectLocked(profile, "the connection settings changed")
 	}
 	var credentialErr error
+	if otherAddress {
+		c.dropStructureLocked(profile)
+	}
+	if otherAccount {
+		credentialErr = c.forgetPasswordLocked(profile)
+	}
 	if in.Password != "" {
 		credentialErr = c.keepPasswordLocked(profile, in.Password, in.SavePassword)
 	}
@@ -182,6 +193,26 @@ func (c *Core) markerOwnerLocked(settings m.Profile) string {
 // as the same login.
 func sameRoute(a, b m.Profile) bool {
 	return a.Host == b.Host && a.Port == b.Port && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
+}
+
+// dropStructureLocked forgets what was read at the address or with the login a
+// profile had before. It must not be found under the profile's name afterwards.
+func (c *Core) dropStructureLocked(profile *profileState) {
+	profile.refusedCert = ""
+	for _, database := range profile.databases {
+		c.dropUnitsLocked(database)
+	}
+}
+
+// forgetPasswordLocked removes the password of the host and login a profile had
+// before, which must not be sent to the new ones. Another port alone keeps it:
+// a recreated container usually comes back on another port.
+func (c *Core) forgetPasswordLocked(profile *profileState) error {
+	profile.password = ""
+	if err := c.creds.Delete(profile.settings.ID); err != nil {
+		return errors.New("the credential store could not remove the password of the address or login used before; it may still be stored there")
+	}
+	return nil
 }
 
 // keepPasswordLocked keeps a typed password for this session and saves it in,

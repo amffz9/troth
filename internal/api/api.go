@@ -255,8 +255,11 @@ type VerifyCheck struct {
 }
 
 type VerifyView struct {
-	At     time.Time     `json:"at"`
-	Checks []VerifyCheck `json:"checks"`
+	// Database is the name of the database that was checked. Its entry in the
+	// tree can have another name by the time the result is looked at.
+	Database string        `json:"database"`
+	At       time.Time     `json:"at"`
+	Checks   []VerifyCheck `json:"checks"`
 }
 
 // Event tells the window to fetch a view again. It carries no data.

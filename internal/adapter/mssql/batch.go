@@ -37,8 +37,9 @@ type sectionsFor func(features map[string]bool) []section
 // never come from two servers.
 func (c *conn) runRead(ctx context.Context, database, statementID string, sections sectionsFor, args ...any) (readResult, model.ReadEvidence, error) {
 	evidence := model.ReadEvidence{StatementID: "mssql/" + statementID + "/1", StartedAt: time.Now()}
-	var finished readResult         // written before withSession returns nil
-	var sent atomic.Pointer[string] // atomic: a read abandoned at its deadline may still be running
+	// Atomic, because a read abandoned at its deadline may still be running.
+	var sent atomic.Pointer[string]
+	var answered atomic.Pointer[readResult] // set once the stamps are known, also if the rest is not usable
 	err := c.withSession(ctx, database, func(ctx context.Context, session *sql.Conn) error {
 		var result readResult
 		if sections != nil {
@@ -54,20 +55,22 @@ func (c *conn) runRead(ctx context.Context, database, statementID string, sectio
 		if err != nil {
 			return err
 		}
-		if err := splitRead(database, sets, &result); err != nil {
-			return err
-		}
-		finished = result
-		return nil
+		err = splitRead(database, sets, &result)
+		answered.Store(&result)
+		return err
 	})
 	evidence.FinishedAt = time.Now()
 	if text := sent.Load(); text != nil {
 		evidence.StatementSQL = *text
 	}
+	finished := readResult{}
+	if result := answered.Load(); result != nil {
+		finished = *result
+	}
+	evidence.Header, evidence.Trailer = finished.header, finished.trailer
 	if err != nil {
 		return readResult{}, evidence, err
 	}
-	evidence.Header, evidence.Trailer = finished.header, finished.trailer
 	evidence.PassesMatched, evidence.Mismatch = finished.passesMatched, finished.mismatch
 	return finished, evidence, nil
 }
@@ -124,16 +127,23 @@ func splitRead(database string, sets []resultSet, result *readResult) error {
 	if result.trailer, err = decodeStamp(sets[len(sets)-1]); err != nil {
 		return err
 	}
-	// Sessions in a pool are opened in that pool's database and never switch
-	// (§8). A session that reports another database is never used.
 	for _, stamp := range []model.Stamp{result.header, result.trailer} {
-		if stamp.Evidence.Name != database {
-			return invalidRead("the session reports database %q, not %q; the read is not used", stamp.Evidence.Name, database)
+		if err := requireDatabase(stamp, database); err != nil {
+			return err
 		}
 	}
 	result.firstPass = sets[1 : 1+count]
 	result.secondPass = sets[1+count : 1+2*count]
 	result.passesMatched, result.mismatch = comparePasses(result.sections, result.firstPass, result.secondPass)
+	return nil
+}
+
+// requireDatabase refuses a read whose session was in another database.
+// Sessions in a pool are opened in that pool's database and never switch (§8).
+func requireDatabase(stamp model.Stamp, database string) error {
+	if stamp.Evidence.Name != database {
+		return invalidRead("the session reports database %q, not %q; the read is not used", stamp.Evidence.Name, database)
+	}
 	return nil
 }
 

@@ -366,6 +366,13 @@ func (s *Server) detailOf(database *DB, ref m.DatabaseRef, key m.ObjectKey) (m.O
 	}
 	detail.Properties = append([]m.Property(nil), object.properties...)
 	detail.NotShown = append([]string(nil), object.notShown...)
+	for _, key := range database.fks {
+		if key.from == object.id {
+			detail.ForeignKeys = append(detail.ForeignKeys, m.ForeignKeyID{ID: strconv.Itoa(key.id), Name: key.name})
+		}
+	}
+	// A map has no order, and the two passes of a read are compared.
+	sort.Slice(detail.ForeignKeys, func(i, j int) bool { return detail.ForeignKeys[i].ID < detail.ForeignKeys[j].ID })
 	return detail, nil
 }
 

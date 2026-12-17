@@ -275,8 +275,9 @@ FROM sys.check_constraints AS k
 WHERE k.parent_object_id IN (@ids)
 ORDER BY k.parent_object_id, k.object_id`
 
-// detailForeignKeysSQL returns the settings of foreign keys that the
-// names read's edges do not carry. The edges themselves come from Names.
+// detailForeignKeysSQL returns which foreign keys a table has, and the
+// settings that the names read's edges do not carry. The edges themselves come
+// from Names.
 const detailForeignKeysSQL = `SELECT
   CAST(f.parent_object_id AS int) AS owner_id,
   CAST(f.object_id AS int) AS object_id,

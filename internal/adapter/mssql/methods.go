@@ -137,10 +137,17 @@ func (c *conn) Resolve(ctx context.Context, db model.DatabaseRef, name model.Qua
 		if err != nil {
 			return err
 		}
-		if len(sets) != 1 {
+		if len(sets) != 2 {
 			return invalidRead("resolve returned %d result sets", len(sets))
 		}
-		key, resolution, err = decodeResolve(db.ID, sets[0])
+		stamp, err := decodeStamp(sets[0])
+		if err != nil {
+			return err
+		}
+		if err := requireDatabase(stamp, db.Name); err != nil {
+			return err
+		}
+		key, resolution, err = decodeResolve(db.ID, sets[1])
 		return err
 	})
 	if err != nil {

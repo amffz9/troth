@@ -372,3 +372,62 @@ func TestX3SecretsStayOutOfFiles(t *testing.T) {
 		t.Errorf("only %d files were checked: %v", checked, err)
 	}
 }
+
+// A database-level trigger belongs to no schema. It must not keep the names of
+// the whole database from being read.
+func TestDatabaseWithItsOwnTrigger(t *testing.T) {
+	server := shared(t)
+	makeDatabase(t, server, "E2E_Trigger",
+		"CREATE TABLE dbo.T (Id int NOT NULL)",
+		"CREATE TRIGGER NoDrops ON DATABASE FOR DROP_VIEW AS PRINT 'kept'")
+	troth := startTool(t)
+	profile := troth.addConnection("Trigger", server.Port, "sa", server.Password)
+	troth.connect(profile)
+	troth.approve(profile, "E2E_Trigger")
+
+	names := troth.readNames(profile, "E2E_Trigger")
+
+	found := map[model.Class]string{}
+	for _, row := range names.Objects {
+		found[row.Object.Key.Class] = row.Object.Name
+	}
+	if found[model.ClassTable] != "T" || found[model.ClassDBTrigger] != "NoDrops" {
+		t.Errorf("objects %v", found)
+	}
+}
+
+// Losing access to one database is not losing the server.
+func TestOneDatabaseClosedToTheLogin(t *testing.T) {
+	server := shared(t)
+	password := makeLogin(t, "e2e_closed", server)
+	for _, name := range []string{"E2E_Closed", "E2E_Open"} {
+		makeDatabase(t, server, name, "CREATE TABLE dbo.T (Id int NOT NULL)",
+			"CREATE USER e2e_closed FOR LOGIN e2e_closed", "GRANT VIEW DEFINITION TO e2e_closed")
+	}
+	troth := startTool(t)
+	profile := troth.addConnection("Closed", server.Port, "e2e_closed", password)
+	troth.connect(profile)
+	troth.approve(profile, "E2E_Closed", "E2E_Open")
+	troth.readNames(profile, "E2E_Closed")
+	troth.readNames(profile, "E2E_Open")
+
+	// The user goes, and with it the session Troth keeps in that database.
+	run(t, server, "E2E_Closed", "DROP USER e2e_closed")
+	run(t, server, "master",
+		"ALTER DATABASE E2E_Closed SET SINGLE_USER WITH ROLLBACK IMMEDIATE",
+		"ALTER DATABASE E2E_Closed SET MULTI_USER")
+	closed := troth.database(profile, "E2E_Closed")
+	if _, err := troth.core.LoadNames(testContext(t), profile, closed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, connection := range troth.core.Connections(testContext(t)) {
+		if connection.Transport != api.Connected {
+			t.Errorf("the whole connection is %s: %s", connection.Transport, connection.Message)
+		}
+	}
+	if state := troth.database(profile, "E2E_Closed").Names.State; state == api.UnitRead {
+		t.Error("the closed database still looks current")
+	}
+	troth.readNames(profile, "E2E_Open")
+}

@@ -130,12 +130,13 @@ func (c *Core) passwordFor(profile *profileState, typed string) (string, api.Con
 	if password == "" {
 		password = profile.password
 	}
+	profileID := profile.settings.ID
 	c.mu.Unlock()
 	if password != "" {
 		return password, api.ConnectionView{}, nil
 	}
 
-	stored, found, err := c.creds.Get(profile.settings.ID)
+	stored, found, err := c.creds.Get(profileID)
 	if err == nil && found {
 		return stored, api.ConnectionView{}, nil
 	}
