@@ -1,10 +1,14 @@
-// Package mssql is the SQL Server catalog adapter: it implements model.Adapter
-// and model.Conn with github.com/microsoft/go-mssqldb.
+// Package mssql is the SQL Server adapter: it implements model.Adapter and
+// model.Conn with github.com/microsoft/go-mssqldb.
 //
-// It sends only the fixed catalog statements in statements*.go, keeps one
-// session open per database, logged in to that database, and
-// reports what the server returned with the evidence of how it was read. It
-// never decides whether a result may be published; the core does.
+// For the structure it sends only the fixed catalog statements in
+// statements*.go, keeps one session open per database, logged in to that
+// database, and reports what the server returned with the evidence of how it
+// was read. It never decides whether a result may be published; the core does.
+//
+// A query tab has a session of its own (query.go), which is never used for the
+// catalog. There the user's text is sent as it is. Whether it may be sent is
+// decided before, by package query.
 //
 // A read (design §5.1) is one batch: a stamp that says which database answers,
 // the content sections, and the same sections again in the same order. The two
@@ -26,6 +30,10 @@
 //	decode_names.go   names, schemas, foreign keys and the "not read" list
 //	decode_detail.go  an object's detail, with its NotShown sentences
 //	decode_source.go  an object's source, and the second source
+//	query.go          the session of a query tab: running a text, cancelling,
+//	                  transactions, and where the session stands afterwards
+//	query_values.go   the server's values as text
+//	statements_query.go  the fixed statements for such a session
 //	session.go        the kept sessions, driver settings, and a call's deadline
 //	transport.go      the connector and dialer that own the socket, and the
 //	                  evidence they record during a login
