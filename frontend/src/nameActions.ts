@@ -33,6 +33,18 @@ export async function loadNames(profileId: string, db: string) {
   if (names) expandFirstSchemas(profileId, db, names);
 }
 
+/** Reads the objects that are missing or out of date, in the background. */
+export async function introspect(profileId: string, db: string) {
+  const reply = await invoke<null>("introspect", { profile: profileId, database: db });
+  if (reply.error) notify(reply.error);
+}
+
+/** Ends the background reading after the batch being read now. */
+export async function stopIntrospection(profileId: string, db: string) {
+  const reply = await invoke<null>("stopIntrospection", { profile: profileId, database: db });
+  if (reply.error) notify(reply.error);
+}
+
 /** Opens the schemas most people want to see: dbo, or all when there are few. */
 function expandFirstSchemas(profileId: string, db: string, names: NamesView) {
   const schemas = new Set(objectsToList(names).map((row) => row.object.schema));

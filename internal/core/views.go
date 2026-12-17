@@ -64,7 +64,7 @@ func neverApprovedSystemDatabase(database *databaseState) bool {
 func (c *Core) databaseViewLocked(profile *profileState, database *databaseState) api.DatabaseView {
 	view := api.DatabaseView{
 		ID: database.id, Name: database.name, Environment: database.env(), Identity: database.comparison.identity, Availability: database.availability,
-		EngineState: database.engineState, Coverage: database.coverage,
+		EngineState: database.engineState, Coverage: database.coverage, Introspection: introspectionView(database),
 		Show: may(api.ActShow, profile, database), Read: may(api.ActRead, profile, database), Search: may(api.ActSearch, profile, database),
 	}
 	if database.observed != nil && view.EngineState == "" {

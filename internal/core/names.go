@@ -63,8 +63,15 @@ func (c *Core) loadNames(ctx context.Context, profileID m.ProfileID, databaseID 
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := profile.databases[databaseID]; !ok {
+	if profile.databases[databaseID] != database {
 		return api.NamesView{}, fmt.Errorf("the database entry was removed")
+	}
+	if result == vPublish && database.names != nil && database.names.hasData {
+		var rereadBefore time.Time
+		if from == byUser {
+			rereadBefore = database.names.readStart // the user asked for everything to be fresh
+		}
+		c.startIntrospectionLocked(profile, database, from, rereadBefore)
 	}
 	return c.namesViewLocked(profile, database), nil
 }

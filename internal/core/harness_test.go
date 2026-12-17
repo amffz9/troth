@@ -41,6 +41,9 @@ func waitIdle(t *testing.T, c *Core) {
 		busy := false
 		for _, profile := range c.profiles {
 			for _, database := range profile.databases {
+				if database.introspection != nil {
+					busy = true
+				}
 				for _, unit := range database.allUnits() {
 					if len(unit.flights) > 0 {
 						busy = true
@@ -109,8 +112,11 @@ type harness struct {
 	configDir string
 	creds     *memoryCredentials
 	limits    Limits
-	core      *Core
-	ctx       context.Context
+	// introspects turns on the reading of every object after the names. Tests of
+	// single reads leave it off: it would read their objects first.
+	introspects bool
+	core        *Core
+	ctx         context.Context
 }
 
 // newHarness starts a core; the test fails if Close leaves a goroutine running.
@@ -141,6 +147,7 @@ func (e *harness) start() {
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	c.introspects = e.introspects
 	e.core = c
 }
 

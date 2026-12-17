@@ -55,6 +55,11 @@ troth
 Troth uses the real core: it reads your saved connections and connects to
 SQL Server when you ask it to.
 
+When you load a database's names, Troth goes on to read the structure of all its
+objects in the background. The row under the database says how far it is and has
+a Stop button; anything you open is read at once. On a live database, or one
+whose environment is not set, nothing is read until you load it yourself.
+
 ```
 troth --demo
 ```

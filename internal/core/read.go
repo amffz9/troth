@@ -13,6 +13,41 @@ import (
 // startReadLocked captures a ticket before any I/O and starts (or joins) a
 // flight. fresh requests never join: a user's refresh reads after the click.
 func (c *Core) startReadLocked(profile *profileState, database *databaseState, unit *unitState, fresh bool) *flight {
+	if !fresh {
+		captured := captureLocked(profile, database, unit)
+		for _, inFlight := range unit.flights {
+			if !inFlight.cancelled && sameCapture(inFlight.ticket, captured) {
+				inFlight.waiters++
+				return inFlight
+			}
+		}
+	}
+	inFlight := c.newFlightLocked(profile, database, unit)
+	ctx, cancel := context.WithCancel(c.root)
+	inFlight.cancel = cancel
+	c.wg.Add(1)
+	go c.run(ctx, inFlight, approvedEvidenceLocked(database))
+	c.emitLocked(profile.settings.ID, database.id, keyPtr(unit.ref))
+	return inFlight
+}
+
+// newFlightLocked registers a read of a unit, with its ticket. The caller does
+// the reading, and sets cancel if the read can be cancelled.
+func (c *Core) newFlightLocked(profile *profileState, database *databaseState, unit *unitState) *flight {
+	captured := captureLocked(profile, database, unit)
+	unit.seq++
+	captured.seq = unit.seq
+	inFlight := &flight{ticket: captured, unit: unit, waiters: 1, cancel: func() {}, done: make(chan struct{})}
+	unit.flights = append(unit.flights, inFlight)
+	if unit.attempt == 0 {
+		unit.attempt = 1
+	}
+	return inFlight
+}
+
+// captureLocked records the state a request is made in. The ticket has no
+// sequence number yet.
+func captureLocked(profile *profileState, database *databaseState, unit *unitState) ticket {
 	captured := ticket{
 		unit:          unit.ref,
 		session:       profile.session,
@@ -29,31 +64,16 @@ func (c *Core) startReadLocked(profile *profileState, database *databaseState, u
 			captured.expect = &object
 		}
 	}
-	if !fresh {
-		for _, inFlight := range unit.flights {
-			if !inFlight.cancelled && sameCapture(inFlight.ticket, captured) {
-				inFlight.waiters++
-				return inFlight
-			}
-		}
+	return captured
+}
+
+// approvedEvidenceLocked is a copy of the evidence the user approved.
+func approvedEvidenceLocked(database *databaseState) *m.DatabaseEvidence {
+	if database.approval == nil {
+		return nil
 	}
-	unit.seq++
-	captured.seq = unit.seq
-	ctx, cancel := context.WithCancel(c.root)
-	inFlight := &flight{ticket: captured, unit: unit, waiters: 1, fresh: fresh, cancel: cancel, done: make(chan struct{})}
-	unit.flights = append(unit.flights, inFlight)
-	if unit.attempt == 0 {
-		unit.attempt = 1
-	}
-	var approved *m.DatabaseEvidence
-	if database.approval != nil {
-		evidence := config.CloneEvidence(database.approval.Evidence)
-		approved = &evidence
-	}
-	c.wg.Add(1)
-	go c.run(ctx, inFlight, approved)
-	c.emitLocked(profile.settings.ID, database.id, keyPtr(unit.ref))
-	return inFlight
+	evidence := config.CloneEvidence(database.approval.Evidence)
+	return &evidence
 }
 
 // keyPtr is the key an event names for a unit: none for a names unit.
@@ -187,17 +207,38 @@ func (c *Core) gateNowLocked(inFlight *flight) (*profileState, *databaseState, g
 	return profile, database, now
 }
 
-// attempt does one adapter call with a deadline, then the checks that need
-// no state: the stamps (rule R1), the two passes (section 5.2) and the
-// content's own consistency. No lock is held.
+// attempt does one adapter call with a deadline and examines the answer. No
+// lock is held.
 func (c *Core) attempt(ctx context.Context, captured ticket, approved *m.DatabaseEvidence) (outcome, payload) {
 	if captured.conn == nil {
-		return outcome{err: &m.Error{Kind: m.ErrInterrupted, Message: "no connection"}}, payload{}
+		return outcome{err: errNoConnection}, payload{}
 	}
 	callCtx, cancel := c.callCtx(ctx)
 	defer cancel()
-	read, returned, err := callAdapter(callCtx, captured)
-	if err != nil {
+	answer := callAdapter(callCtx, captured)
+	if answer.err != nil {
+		answer.err = c.normalise(callCtx, answer.err)
+	}
+	return examine(captured, approved, answer)
+}
+
+var errNoConnection = &m.Error{Kind: m.ErrInterrupted, Message: "no connection"}
+
+// adapterAnswer is what the adapter said about one unit. Everything in it is
+// copied, so nothing the adapter keeps can change what is held. For a detail or
+// source, returned is the object as read, for gate rule 3.
+type adapterAnswer struct {
+	read     payload
+	returned *m.Object
+	err      error
+}
+
+// examine runs the checks on an answer that need no state: the stamps (rule
+// R1), the two passes (section 5.2) and the content's own consistency. The
+// error in the answer is already normalised.
+func examine(captured ticket, approved *m.DatabaseEvidence, answer adapterAnswer) (outcome, payload) {
+	read := answer.read
+	if answer.err != nil {
 		// The answer may say which database gave it even if its content could
 		// not be used: "object not found" from a replaced database is first of
 		// all a replaced database. Without evidence only the error counts.
@@ -205,9 +246,9 @@ func (c *Core) attempt(ctx context.Context, captured ticket, approved *m.Databas
 		if problem != nil && problem.kind != problemInvalid {
 			return outcome{evidence: problem}, payload{}
 		}
-		return outcome{err: c.normalise(callCtx, err)}, payload{}
+		return outcome{err: answer.err}, payload{}
 	}
-	result := outcome{returned: returned}
+	result := outcome{returned: answer.returned}
 	if problem := checkStamps(read.evidence, approved, captured.ref, captured.principal); problem != nil {
 		result.evidence = problem
 		return result, payload{}
@@ -227,37 +268,28 @@ func (c *Core) attempt(ctx context.Context, captured ticket, approved *m.Databas
 	return result, checked
 }
 
-// callAdapter reads the unit's content. Everything received is copied, so
-// nothing the adapter keeps can change what is held. For a detail or source
-// it also returns the object as read, for gate rule 3.
-func callAdapter(ctx context.Context, captured ticket) (payload, *m.Object, error) {
-	var (
-		read     payload
-		err      error
-		returned *m.Object
-	)
+// callAdapter reads one unit.
+func callAdapter(ctx context.Context, captured ticket) adapterAnswer {
 	switch captured.unit.kind {
-	case kindNames:
-		var names m.NamesAndEdges
-		names, read.evidence, err = captured.conn.Names(ctx, captured.ref)
-		names = cloneNames(names)
-		read.names = &names
 	case kindDetail:
-		var detail m.ObjectDetail
-		detail, read.evidence, err = captured.conn.Detail(ctx, captured.ref, captured.unit.key)
-		detail = cloneDetail(detail)
-		read.detail = &detail
-		object := detail.Object
-		returned = &object
+		return detailAnswer(captured.conn.Detail(ctx, captured.ref, captured.unit.key))
 	case kindSource:
-		var source m.SourceText
-		source, read.evidence, err = captured.conn.Source(ctx, captured.ref, captured.unit.key)
-		read.source = &source
-		object := source.Object
-		returned = &object
+		return sourceAnswer(captured.conn.Source(ctx, captured.ref, captured.unit.key))
 	}
-	read.evidence = cloneReadEvidence(read.evidence)
-	return read, returned, err
+	names, evidence, err := captured.conn.Names(ctx, captured.ref)
+	names = cloneNames(names)
+	return adapterAnswer{read: payload{names: &names, evidence: cloneReadEvidence(evidence)}, err: err}
+}
+
+func detailAnswer(detail m.ObjectDetail, evidence m.ReadEvidence, err error) adapterAnswer {
+	detail = cloneDetail(detail)
+	object := detail.Object
+	return adapterAnswer{read: payload{detail: &detail, evidence: cloneReadEvidence(evidence)}, returned: &object, err: err}
+}
+
+func sourceAnswer(source m.SourceText, evidence m.ReadEvidence, err error) adapterAnswer {
+	object := source.Object
+	return adapterAnswer{read: payload{source: &source, evidence: cloneReadEvidence(evidence)}, returned: &object, err: err}
 }
 
 // checkContent runs the checks of validate.go on the content read. A names
@@ -360,9 +392,22 @@ func transportFor(err error) (api.Transport, string) {
 	return api.Unreachable, text("unreachable")
 }
 
-// finishFlightLocked ends a flight, wakes its waiters and releases units
-// beyond the memory limit.
+// finishFlightLocked ends a flight, releases units beyond the memory limit and
+// tells the window.
 func (c *Core) finishFlightLocked(database *databaseState, inFlight *flight, decision verdict, reason string) {
+	c.endFlightLocked(database, inFlight, decision, reason)
+	if database == nil {
+		return
+	}
+	// Eviction runs after the flight is gone, so the unit just published is a
+	// candidate too (review 35).
+	c.evictLocked()
+	ref := inFlight.ticket.unit
+	c.emitLocked(ref.profile, ref.database, keyPtr(ref))
+}
+
+// endFlightLocked takes a flight off its unit and wakes its waiters.
+func (c *Core) endFlightLocked(database *databaseState, inFlight *flight, decision verdict, reason string) {
 	unit := inFlight.unit
 	for i, other := range unit.flights {
 		if other == inFlight {
@@ -378,9 +423,6 @@ func (c *Core) finishFlightLocked(database *databaseState, inFlight *flight, dec
 	if database == nil {
 		return
 	}
-	// Eviction runs after the flight is gone, so the unit just published is a
-	// candidate too (review 35).
-	defer c.evictLocked()
 	// A unit that holds nothing and is no longer wanted is released.
 	if !unit.hasData && len(unit.flights) == 0 && unit.state == api.UnitNotLoaded {
 		switch unit.ref.kind {
@@ -394,5 +436,4 @@ func (c *Core) finishFlightLocked(database *databaseState, inFlight *flight, dec
 			}
 		}
 	}
-	c.emitLocked(unit.ref.profile, unit.ref.database, keyPtr(unit.ref))
 }

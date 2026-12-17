@@ -161,7 +161,9 @@ func (c *Core) heldSourceLocked(profile *profileState, database *databaseState, 
 		}
 		view = c.generatedViewLocked(profile, database, key)
 	} else {
-		if database.sources[key] == nil {
+		unit := database.sources[key]
+		neverRead := unit == nil || (unit.state == api.UnitNotLoaded && !unit.loading())
+		if neverRead {
 			return nil
 		}
 		view = c.sourceViewLocked(profile, database, key)

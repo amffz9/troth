@@ -884,3 +884,46 @@ describe("Content security and safe rendering (static)", () => {
     assert.ok(!/\beval\(|new Function\(/.test(js), "bundle evaluates strings");
   });
 });
+
+describe("Reading every object after the names", { skip }, () => {
+  let started, page;
+  const treeText = () => page.eval(`document.getElementById('tree').textContent`);
+  const progress = async () =>
+    (await page.core("names", { profile: "p-billing", database: "p-billing/warehouse" })).value.database
+      .introspection;
+  before(async () => {
+    started = await session();
+    page = started.page;
+    await page.rowKey("billing-dev", "Enter");
+    await page.rowKey("Warehouse", "Enter");
+  });
+  after(async () => {
+    await started?.stop();
+  });
+
+  it("the database says how far it is, and can be stopped and continued", async () => {
+    await page.waitFor(
+      `/Reading structure: [\\d,]+ of 15,040 objects read/.test(document.getElementById('tree').textContent)`,
+      8000,
+      "progress",
+    );
+    await page.click(`.trow button[aria-label^="Stop"]`);
+    await page.waitFor(
+      `document.getElementById('tree').textContent.includes('objects read. Stopped.')`,
+      5000,
+      "stopped",
+    );
+    const stopped = await progress();
+    assert.ok(!stopped.running && stopped.current < stopped.total, JSON.stringify(stopped));
+
+    await page.rowKey("objects read. Stopped.", "Enter"); // the row does what its button does
+    await page.waitFor(
+      `!document.getElementById('tree').textContent.includes('objects read')`,
+      15000,
+      "everything read",
+    );
+    const finished = await progress();
+    assert.equal(finished.current, finished.total);
+    assert.ok(!(await treeText()).includes("Read the rest"));
+  });
+});

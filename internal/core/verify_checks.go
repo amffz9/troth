@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -325,60 +326,49 @@ func checkResolution(resolved []resolution, result *checkResult) {
 
 // verifyDetails is V5 for held details.
 func (c *Core) verifyDetails(ctx context.Context, conn m.Conn, capture verifyCapture, result *checkResult, findings *verifyFindings) {
-	keys := sortedKeys(capture.details)
-	for _, key := range keys {
+	c.readAgainForVerify(ctx, conn, capture, kindDetail, sortedKeys(capture.details), func(key m.ObjectKey, answer adapterAnswer) {
 		held := capture.details[key]
 		name := held.Object.Schema + "." + held.Object.Name
-		callCtx, cancel := c.callCtx(ctx)
-		fresh, readEvidence, err := conn.Detail(callCtx, capture.ref, key)
-		if err != nil {
-			err = c.normalise(callCtx, err)
+		evidence := answer.read.evidence
+		if answer.err != nil {
+			result.skip("%s: the fresh read failed: %s", name, errorMessage(answer.err))
+			return
 		}
-		cancel()
-		if err != nil {
-			result.skip("%s: the fresh read failed: %s", name, errorMessage(err))
-			continue
-		}
-		fresh = cloneDetail(fresh)
-		if why := acceptFresh(readEvidence, capture); why != "" {
+		if why := acceptFresh(evidence, capture); why != "" {
 			result.skip("%s: the fresh read was not used: %s", name, why)
-			continue
+			return
 		}
-		if invalid := validateDetail(fresh, capture.ref, key, readEvidence.StatementID); invalid != nil {
+		fresh := *answer.read.detail
+		if invalid := validateDetail(fresh, capture.ref, key, evidence.StatementID); invalid != nil {
 			result.skip("%s: the fresh read failed its checks: %s", name, errorMessage(invalid))
-			continue
+			return
 		}
 		result.checked++
 		if !reflect.DeepEqual(withoutHints(held), withoutHints(fresh)) {
 			result.differ("%s: the detail differs from a fresh read", name)
 			findings.details[key] = append(findings.details[key], "Verify V5: differs from a fresh read.")
 		}
-	}
+	})
 }
 
 // verifySources is V5 for held source text (review 20).
 func (c *Core) verifySources(ctx context.Context, conn m.Conn, capture verifyCapture, result *checkResult, findings *verifyFindings) {
-	keys := sortedKeys(capture.sources)
-	for _, key := range keys {
+	c.readAgainForVerify(ctx, conn, capture, kindSource, sortedKeys(capture.sources), func(key m.ObjectKey, answer adapterAnswer) {
 		held := capture.sources[key]
 		name := held.Object.Schema + "." + held.Object.Name
-		callCtx, cancel := c.callCtx(ctx)
-		fresh, readEvidence, err := conn.Source(callCtx, capture.ref, key)
-		if err != nil {
-			err = c.normalise(callCtx, err)
+		evidence := answer.read.evidence
+		if answer.err != nil {
+			result.skip("%s source: the fresh read failed: %s", name, errorMessage(answer.err))
+			return
 		}
-		cancel()
-		if err != nil {
-			result.skip("%s source: the fresh read failed: %s", name, errorMessage(err))
-			continue
-		}
-		if why := acceptFresh(readEvidence, capture); why != "" {
+		if why := acceptFresh(evidence, capture); why != "" {
 			result.skip("%s source: the fresh read was not used: %s", name, why)
-			continue
+			return
 		}
-		if invalid := validateSource(fresh, capture.ref, readEvidence.StatementID); invalid != nil {
+		fresh := *answer.read.source
+		if invalid := validateSource(fresh, capture.ref, evidence.StatementID); invalid != nil {
 			result.skip("%s source: the fresh read failed its checks: %s", name, errorMessage(invalid))
-			continue
+			return
 		}
 		result.checked++
 		held.Object.ModifiedHint, fresh.Object.ModifiedHint = "", ""
@@ -386,6 +376,24 @@ func (c *Core) verifySources(ctx context.Context, conn m.Conn, capture verifyCap
 			result.differ("%s: the source differs from a fresh read", name)
 			findings.sources[key] = append(findings.sources[key], "Verify V5: the source differs from a fresh read.")
 		}
+	})
+}
+
+// readAgainForVerify reads objects in Verify's own session, many at a time, and
+// hands each answer to compare. A batch that times out is read in halves.
+func (c *Core) readAgainForVerify(ctx context.Context, conn m.Conn, capture verifyCapture, kind unitKind, keys []m.ObjectKey, compare func(m.ObjectKey, adapterAnswer)) {
+	timeoutsLeft := timeoutsPerIntrospection
+	for batch := range slices.Chunk(keys, m.MaxObjectsPerRead) {
+		inHalvesOnTimeout(batch, &timeoutsLeft, func(part []m.ObjectKey, last bool) (timedOut bool) {
+			answers, err := c.callAdapterForMany(ctx, conn, capture.ref, kind, part)
+			if isTimeout(err) && !last {
+				return true
+			}
+			for i, key := range part {
+				compare(key, answers[i])
+			}
+			return false
+		})
 	}
 }
 

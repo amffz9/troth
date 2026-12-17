@@ -18,9 +18,7 @@ func (c *Core) applyLocked(profile *profileState, database *databaseState, inFli
 	if decision == vDiscard || profile == nil || database == nil {
 		return nil
 	}
-	if inFlight.ticket.seq > unit.lastFinished {
-		unit.lastFinished = inFlight.ticket.seq
-	}
+	noteFinishedLocked(inFlight)
 	switch decision {
 	case vIdentity:
 		c.identityFailedLocked(profile, database, unit, api.IdentityState(result.evidence.identity), reason)
@@ -40,6 +38,12 @@ func (c *Core) applyLocked(profile *profileState, database *databaseState, inFli
 		c.publishLocked(profile, database, unit, read, start, end)
 	}
 	return nil
+}
+
+// noteFinishedLocked records that a read finished, so that an earlier request
+// for the same unit no longer counts (gate rule 2).
+func noteFinishedLocked(inFlight *flight) {
+	inFlight.unit.lastFinished = max(inFlight.unit.lastFinished, inFlight.ticket.seq)
 }
 
 // identityFailedLocked records that a read's evidence showed a different or
@@ -218,6 +222,7 @@ func (c *Core) publishNamesLocked(profile *profileState, database *databaseState
 	c.publishCommon(unit, readEvidence, coverage, start, end)
 	unit.names = names
 	unit.index = position
+	unit.edgeGaps = edgeGapsByObject(names.Edges)
 	unit.gone = gone
 	database.coverage = coverage
 
@@ -229,9 +234,23 @@ func (c *Core) publishNamesLocked(profile *profileState, database *databaseState
 	for _, units := range []map[m.ObjectKey]*unitState{database.details, database.sources} {
 		for _, held := range units {
 			if heldObject, ok := heldObjectOf(held); ok {
+				noteModifiedLocked(database, held, heldObject, start)
 				c.reconcileHeldLocked(profile, database, units, held, heldObject, goneState)
 			}
 		}
+	}
+}
+
+const modifiedSinceReason = "Modified on the server since it was read."
+
+// noteModifiedLocked marks a detail or source old when a name list read after
+// it gives the object another modification date. An unchanged date proves
+// nothing and changes nothing: not every change moves it.
+func noteModifiedLocked(database *databaseState, unit *unitState, held m.Object, namesReadStart time.Time) {
+	listed, ok := database.lookup(unit.ref.key)
+	datesKnown := ok && listed.ModifiedHint != "" && held.ModifiedHint != ""
+	if datesKnown && listed.ModifiedHint != held.ModifiedHint && unit.readStart.Before(namesReadStart) {
+		unit.addStale(modifiedSinceReason)
 	}
 }
 

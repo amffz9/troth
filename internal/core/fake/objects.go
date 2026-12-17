@@ -22,6 +22,7 @@ type fakeObject struct {
 	schemaID int
 	name     string
 	hidden   bool
+	locked   bool // by another session: reading it times out
 	cols     []Col
 	zeroCols bool
 	def      m.Definition
@@ -80,6 +81,16 @@ func (s *Server) findObj(id int) (*fakeObject, *DB) {
 		}
 	}
 	return nil, nil
+}
+
+// SetModified sets the modification date the catalog gives for an object. The
+// other methods leave it alone, as some real changes do.
+func (s *Server) SetModified(id int, date string) {
+	s.lock()
+	defer s.unlock()
+	if object, _ := s.findObj(id); object != nil {
+		object.modified = date
+	}
 }
 
 // Move transfers an object to another schema (same id, as ALTER SCHEMA TRANSFER).

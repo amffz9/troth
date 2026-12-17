@@ -92,18 +92,31 @@ type Unit struct {
 }
 
 type DatabaseView struct {
-	ID           m.DatabaseID  `json:"id"`
-	Name         string        `json:"name"`
-	Environment  m.Environment `json:"environment"`
-	Identity     IdentityState `json:"identity"`
-	Availability Availability  `json:"availability"`
-	EngineState  string        `json:"engineState"` // engine's own word
-	Coverage     m.Coverage    `json:"coverage"`
-	Names        Unit          `json:"names"`
-	Counts       string        `json:"counts"` // ready-made honest wording
-	Show         Decision      `json:"show"`
-	Read         Decision      `json:"read"`
-	Search       Decision      `json:"search"`
+	ID            m.DatabaseID  `json:"id"`
+	Name          string        `json:"name"`
+	Environment   m.Environment `json:"environment"`
+	Identity      IdentityState `json:"identity"`
+	Availability  Availability  `json:"availability"`
+	EngineState   string        `json:"engineState"` // engine's own word
+	Coverage      m.Coverage    `json:"coverage"`
+	Names         Unit          `json:"names"`
+	Counts        string        `json:"counts"` // ready-made honest wording
+	Introspection Introspection `json:"introspection"`
+	Show          Decision      `json:"show"`
+	Read          Decision      `json:"read"`
+	Search        Decision      `json:"search"`
+}
+
+// Introspection is how much of the structure behind the names is held, and
+// whether the rest is being read in the background. The numbers describe what
+// is held now, not what a run once read.
+type Introspection struct {
+	Running  bool   `json:"running"`
+	Stopping bool   `json:"stopping"` // stop was asked; the last batch is being read
+	Total    int    `json:"total"`    // objects listed, without constraints
+	Current  int    `json:"current"`  // read, and nothing known that makes them old
+	Failed   int    `json:"failed"`   // could not be read
+	Note     string `json:"note"`     // why the last run ended before everything was read
 }
 
 type ConnectionView struct {
@@ -274,7 +287,12 @@ type Core interface {
 
 	Names(ctx context.Context, id m.ProfileID, db m.DatabaseID) (NamesView, error)     // held view, no I/O
 	LoadNames(ctx context.Context, id m.ProfileID, db m.DatabaseID) (NamesView, error) // reads
-	FocusGained(ctx context.Context)                                                   // automatic refresh; never touches live or unset
+	// Introspect reads every object that is missing or out of date, in the
+	// background. LoadNames starts it by itself, and then everything that was
+	// read before the names is read again too.
+	Introspect(ctx context.Context, id m.ProfileID, db m.DatabaseID) error
+	StopIntrospection(ctx context.Context, id m.ProfileID, db m.DatabaseID) error
+	FocusGained(ctx context.Context) // automatic refresh; never touches live or unset
 
 	OpenObject(ctx context.Context, id m.ProfileID, key m.ObjectKey) (ObjectView, error) // reads live
 	Object(ctx context.Context, id m.ProfileID, key m.ObjectKey) (ObjectView, error)     // held view, no I/O

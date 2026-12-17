@@ -198,10 +198,12 @@ Index parts are columns, expressions or "not accessible". They are never assumed
 |---|---|---|
 | **Server** | Databases, their evidence and state, the login and its rights | Connect, server refresh |
 | **Names and edges** | For one database: schemas, every visible object's key, schema, name and kind, and every visible foreign key. One pair, published together. | The database is expanded, or search asks for it |
-| **Detail** | For one object: columns, indexes, keys, constraints, triggers | The object is opened, or the user loads a schema explicitly |
-| **Source** | Definition text, or DDL generated from the detail | Its tab is opened |
+| **Detail** | For one object: columns, indexes, keys, constraints, triggers | After the names, in the background; and when the object is opened |
+| **Source** | Definition text, or DDL generated from the detail | Definition text after the details, in the background; and when its tab is opened |
 
-Nothing else is loaded. Units live in memory only. Opening an object always reads it live. The least recently used units are dropped from memory first, and a displayed unit never is. Object kinds the adapter does not read are listed by name and count under the database. Within an object, a feature the adapter finds but cannot show, such as a temporal period column, is named in a "not shown in this version" line, and generated DDL for that object is marked incomplete.
+**The whole structure is read after the names.** Up to 200 objects share one call, details first and then definition text, with the objects on screen at the front. Each object still has its own request, its own two passes and its own verdict at the gate (§5.3), so one changing object does not affect the others. The database row says how many of its objects are read, and the run can be stopped and continued. If a call times out it is split in halves, so that one locked object does not block the rest. Opening an object never waits for its turn. On live and unset databases this starts only when the user loads the names, never by itself.
+
+Nothing else is loaded. Units live in memory only. Opening an object always reads it live. At most 100,000 detail and source units are held. The least recently used units are dropped from memory first, and a displayed unit never is. Object kinds the adapter does not read are listed by name and count under the database. Within an object, a feature the adapter finds but cannot show, such as a temporal period column, is named in a "not shown in this version" line, and generated DDL for that object is marked incomplete.
 
 ---
 
@@ -217,7 +219,7 @@ Nothing inside a read is retried. A reset or timeout discards everything.
 
 ### 5.2 What a SQL Server read proves
 
-SQL Server does not version metadata [V], so there is no snapshot to read from. `modify_date` is documented as moving on `ALTER` and on index changes to a table or view [V]. Nothing there says it moves for every change, so it is never used to accept a read or to skip one.
+SQL Server does not version metadata [V], so there is no snapshot to read from. `modify_date` is documented as moving on `ALTER` and on index changes to a table or view [V]. Nothing there says it moves for every change, so an equal `modify_date` is never used to accept a read or as proof that nothing changed. A different one in a later name list does prove a change, and marks what is held as stale.
 
 Instead, every content section is read twice in the same batch, in the same order, and the two passes are compared field by field in the core. If all sections match, then barring a change that was also reversed in between, there was a moment at which all of them were true together [E].
 
@@ -249,7 +251,7 @@ Discarded results have no effect of any kind: they do not clear a warning, set a
 |---|---|---|
 | Names and edges | On demand, and when the window regains focus after a configurable age | On demand only |
 | Displayed object | Re-read together with the names | On demand only |
-| Objects loaded but not displayed | Keep their "read at" time and are re-read when next opened | Same |
+| Objects loaded but not displayed | After a refresh the user asked for, all are read again in the background. After an automatic one, only those missing, stale or with another `modify_date`; the rest keep their "read at" time | All are read again, on demand only |
 
 A refresh never treats an equal `modify_date` as proof that nothing changed. Reconnecting never clears a stale mark; only a new read does.
 
@@ -534,7 +536,7 @@ Work is counted from the server's log, as round trips, statements and rows separ
 | Action | Allowed |
 |---|---|
 | Connect | Server unit only |
-| Expand a database | One names-and-edges batch |
+| Expand a database | One names-and-edges batch, then its objects in batches of up to 200 |
 | Open an object | One detail batch, independent of database size |
 | Idle | Nothing |
 | Anything automatic on a live database | Nothing |

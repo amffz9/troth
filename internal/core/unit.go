@@ -31,11 +31,12 @@ type unitState struct {
 	evidence           m.ReadEvidence
 	coverage           m.Coverage
 
-	names  *m.NamesAndEdges
-	index  map[m.ObjectKey]int
-	gone   []goneObject
-	detail *m.ObjectDetail
-	source *m.SourceText
+	names    *m.NamesAndEdges
+	index    map[m.ObjectKey]int      // position in names.Objects
+	edgeGaps map[m.ObjectKey]edgeGaps // by referencing object, where there are any
+	gone     []goneObject
+	detail   *m.ObjectDetail
+	source   *m.SourceText
 
 	lastUsed time.Time
 }
@@ -47,15 +48,15 @@ type goneObject struct {
 
 // flight is one read in progress, shared by equivalent requests.
 type flight struct {
-	ticket    ticket
-	unit      *unitState
-	waiters   int
-	fresh     bool
-	cancel    context.CancelFunc
-	cancelled bool
-	done      chan struct{}
-	verdict   verdict
-	reason    string
+	ticket     ticket
+	unit       *unitState
+	waiters    int
+	background bool // part of an introspection; not shown as loading
+	cancel     context.CancelFunc
+	cancelled  bool
+	done       chan struct{}
+	verdict    verdict
+	reason     string
 }
 
 func (c *Core) newUnitLocked(ref unitRef) *unitState {
@@ -126,6 +127,28 @@ func (c *Core) cancelUnitLocked(unit *unitState) {
 	}
 }
 
+// heldUnitsLocked counts the detail and source units in memory.
+func (c *Core) heldUnitsLocked() int {
+	held := 0
+	for _, profile := range c.profiles {
+		for _, database := range profile.databases {
+			held += len(database.details) + len(database.sources)
+		}
+	}
+	return held
+}
+
+// loading reports whether the window should show the unit as being read. A
+// read in the background shows only once somebody waits for it.
+func (unit *unitState) loading() bool {
+	for _, inFlight := range unit.flights {
+		if !inFlight.background || inFlight.waiters > 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // evictLocked drops the least recently used detail and source units beyond
 // the limit (section 4.4, review 35). Displayed objects and units with reads
 // in flight are never dropped. Names units are deliberately not bounded:
@@ -133,16 +156,18 @@ func (c *Core) cancelUnitLocked(unit *unitState) {
 // every object view and every source view need it, so dropping it would empty
 // the tree; its size follows the number of objects in the database.
 func (c *Core) evictLocked() {
+	held := c.heldUnitsLocked()
+	if held <= c.limits.MaxHeldUnits {
+		return
+	}
 	type candidate struct {
 		units map[m.ObjectKey]*unitState // the map that holds the unit
 		unit  *unitState
 	}
 	var candidates []candidate
-	held := 0
 	for _, profile := range c.profiles {
 		for _, database := range profile.databases {
 			for _, units := range []map[m.ObjectKey]*unitState{database.details, database.sources} {
-				held += len(units)
 				for key, unit := range units {
 					evictable := !database.displayed[key] && len(unit.flights) == 0
 					if evictable {
@@ -151,9 +176,6 @@ func (c *Core) evictLocked() {
 				}
 			}
 		}
-	}
-	if held <= c.limits.MaxHeldUnits {
-		return
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].unit.lastUsed.Before(candidates[j].unit.lastUsed) })
 	for _, option := range candidates {
@@ -230,7 +252,7 @@ func markFor(unit *unitState, extraStale, partial []string) api.Mark {
 		switch {
 		case unit.state == api.UnitFailed:
 			return api.Mark{Kind: api.MarkPartial, Reasons: []string{"The read failed: " + unit.errorText}}
-		case len(unit.flights) > 0:
+		case unit.loading():
 			return api.Mark{Kind: api.MarkPartial, Reasons: []string{"Loading."}}
 		case len(stale) > 0:
 			return api.Mark{Kind: api.MarkStale, Reasons: stale}
@@ -248,13 +270,13 @@ func unitView(unit *unitState, extraStale, partial []string) api.Unit {
 		return api.Unit{State: api.UnitNotLoaded, Mark: markFor(nil, extraStale, nil)}
 	}
 	state := unit.state
-	if len(unit.flights) > 0 {
+	if unit.loading() {
 		state = api.UnitLoading
 	} else if state == api.UnitRead && (len(unit.stale) > 0 || len(extraStale) > 0) {
 		state = api.UnitStale
 	}
 	view := api.Unit{State: state, Mark: markFor(unit, extraStale, partial), Error: unit.errorText}
-	if len(unit.flights) > 0 && unit.attempt > 1 {
+	if unit.loading() && unit.attempt > 1 {
 		view.Attempt = unit.attempt
 		if view.Error == "" {
 			view.Error = fmt.Sprintf("catalog changing, retrying (attempt %d)", unit.attempt)

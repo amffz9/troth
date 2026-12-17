@@ -96,6 +96,16 @@ func (s *Server) FailNext(op string, failure *m.Error) {
 	s.unlock()
 }
 
+// SetLocked makes every read that covers the object time out, as if another
+// session held a lock on it.
+func (s *Server) SetLocked(id int, on bool) {
+	s.lock()
+	defer s.unlock()
+	if object, _ := s.findObj(id); object != nil {
+		object.locked = on
+	}
+}
+
 // FailAt makes the next read that reaches point fail there with e.
 func (s *Server) FailAt(point string, failure *m.Error) {
 	s.lock()

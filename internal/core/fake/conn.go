@@ -421,7 +421,19 @@ func (s *Server) sourceOf(database *DB, ref m.DatabaseRef, key m.ObjectKey) (m.S
 	if err != nil {
 		return m.SourceText{}, err
 	}
-	return m.SourceText{Object: m.Object{Key: s.objKey(ref, object), Schema: database.schemas[object.schemaID], Name: object.name}, Definition: object.def}, nil
+	return m.SourceText{Object: m.Object{Key: s.objKey(ref, object), Schema: database.schemas[object.schemaID], Name: object.name, ModifiedHint: object.modified}, Definition: object.def}, nil
+}
+
+func (s *Server) anyLocked(keys []m.ObjectKey) bool {
+	s.lock()
+	defer s.unlock()
+	for _, key := range keys {
+		id, _ := strconv.Atoi(key.ID)
+		if object, _ := s.findObj(id); object != nil && object.locked {
+			return true
+		}
+	}
+	return false
 }
 
 // objectRead is what one read of several objects returned for one of them.
@@ -437,6 +449,12 @@ type objectRead[T any] struct {
 func readMany[T any](ctx context.Context, c *conn, op string, ref m.DatabaseRef, keys []m.ObjectKey, one func(*DB, m.DatabaseRef, m.ObjectKey) (T, error)) ([]objectRead[T], m.ReadEvidence, error) {
 	if len(keys) == 0 || len(keys) > m.MaxObjectsPerRead {
 		return nil, m.ReadEvidence{}, &m.Error{Kind: m.ErrOther, Message: fmt.Sprintf("%d objects in one read", len(keys))}
+	}
+	if c.s.anyLocked(keys) {
+		if err := c.begin(ctx, op, ref.Name); err != nil {
+			return nil, m.ReadEvidence{}, err
+		}
+		return nil, m.ReadEvidence{}, &m.Error{Kind: m.ErrLockTimeout, Code: 1222, Message: "Lock request time out period exceeded."}
 	}
 	var passes [][]objectRead[T]
 	_, evidence, err := c.read(ctx, op, ref, func(database *DB) (any, error) {

@@ -74,6 +74,18 @@ type databaseState struct {
 	// Verify runs are ordered: findings of an older run never replace a newer run's.
 	verifySeq     uint64
 	verifyApplied uint64
+
+	introspection        *introspection // the run in progress, if any
+	introspectionNote    string         // why the last run ended early
+	introspectionStopped bool           // by the user
+}
+
+// unitsOf returns the held details or sources.
+func (database *databaseState) unitsOf(kind unitKind) map[m.ObjectKey]*unitState {
+	if kind == kindSource {
+		return database.sources
+	}
+	return database.details
 }
 
 func newDBState(databaseID m.DatabaseID, name string) *databaseState {

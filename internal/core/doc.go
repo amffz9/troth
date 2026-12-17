@@ -21,7 +21,8 @@
 //
 // # Memory
 //
-// Detail and source units are bounded (Limits.MaxHeldUnits). The name list of
+// Detail and source units are bounded (Limits.MaxHeldUnits), far above what a
+// usual database has, because its whole structure is read and kept. The name list of
 // each approved database is deliberately not bounded: the tree displays it, and
 // search and every object view need it (see evictLocked in unit.go).
 //
@@ -38,6 +39,8 @@
 //   - unit.go, read.go, validate.go, publish.go: a unit's life, one read from
 //     request to verdict, the checks on its content, and what each verdict
 //     changes.
+//   - introspect.go: reading every object of a database in the background, many
+//     in one call, each judged by the same gate.
 //   - names.go, objects.go, generate.go, views.go, search.go, details.go,
 //     completeness.go: what the window asks for and what it is shown.
 //   - verify.go and verify_checks.go: the six checks of section 7.

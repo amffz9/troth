@@ -42,6 +42,8 @@ type world struct {
 
 func runRandom(t *testing.T, seed int64, steps int) {
 	e := newHarness(t)
+	e.introspects = seed%2 == 0
+	e.core.introspects = e.introspects
 	w := &world{harness: e, rng: rand.New(rand.NewSource(seed)), srv: e.server("srv")}
 	for i, n := range []string{"Alpha", "Beta"} {
 		database := w.srv.AddDB(n, fmt.Sprintf("guid-%d", i), "c1")
@@ -50,6 +52,7 @@ func runRandom(t *testing.T, seed int64, steps int) {
 		for j := 0; j < 4; j++ {
 			w.objs = append(w.objs, database.AddTable("dbo", fmt.Sprintf("T%d", j), fake.Col{Name: "a", Type: "int"}))
 		}
+		w.objs = append(w.objs, database.AddObject(m.ClassView, "dbo", "V", fake.Col{Name: "a", Type: "int"}))
 	}
 	w.pid = e.profile("p", w.srv)
 	e.connect(w.pid)
@@ -174,7 +177,7 @@ func (w *world) interfere() {
 var randPoints = []string{"after-header", "between-passes", "before-trailer"}
 
 func (w *world) step(t *testing.T) {
-	switch w.rng.Intn(12) {
+	switch w.rng.Intn(13) {
 	case 0, 1:
 		databaseID := w.pickDB()
 		if databaseID == "" {
@@ -229,9 +232,11 @@ func (w *world) step(t *testing.T) {
 			w.core.Connect(w.ctx, w.pid, "")
 		}
 	case 10:
+		w.introspectPaused(t)
+	case 11:
 		kinds := []m.ErrorKind{m.ErrLockTimeout, m.ErrInterrupted, m.ErrOther, m.ErrDeadline, m.ErrNotReady}
 		kind := kinds[w.rng.Intn(len(kinds))]
-		op := []string{"names", "detail", "probe"}[w.rng.Intn(3)]
+		op := []string{"names", "detail", "probe", "details", "sources"}[w.rng.Intn(5)]
 		w.note("fail next %s with %s", op, kind)
 		w.srv.FailNext(op, &m.Error{Kind: kind, Message: "injected"})
 	default:
@@ -240,6 +245,30 @@ func (w *world) step(t *testing.T) {
 		w.core.FocusGained(w.ctx)
 		w.core.wg.Wait()
 	}
+}
+
+// introspectPaused interferes while a batch of objects is being read.
+func (w *world) introspectPaused(t *testing.T) {
+	databaseID := w.pickDB()
+	if databaseID == "" {
+		return
+	}
+	point := []string{"details:", "sources:"}[w.rng.Intn(2)] + randPoints[w.rng.Intn(3)]
+	paused := w.srv.Pause(point)
+	w.note("introspect paused at %s", point)
+	w.core.LoadNames(w.ctx, w.pid, databaseID)
+	idle := inBackground(func() bool { waitIdle(t, w.core); return true })
+	select {
+	case <-paused.Reached():
+		w.interfere()
+		if key, ok := w.pickKey(databaseID); ok && w.rng.Intn(2) == 0 {
+			w.note("close %s", key.ID)
+			w.core.CloseObject(w.ctx, w.pid, key)
+		}
+	case <-idle: // refused, failed or nothing to read; a later read passes through
+	}
+	paused.Release()
+	waitIdle(t, w.core)
 }
 
 func (w *world) whilePaused(t *testing.T, paused *fake.Pause, done any) {
@@ -294,10 +323,11 @@ func (w *world) check(t *testing.T) {
 				all = append(all, shown{database.id, guid, object.Key, object.Schema, object.Name, unit.readStart, unit.readEnd, "names"})
 			}
 		}
-		for _, unit := range database.details {
-			if unit.hasData && unit.detail != nil {
-				object := unit.detail.Object
-				all = append(all, shown{database.id, guid, object.Key, object.Schema, object.Name, unit.readStart, unit.readEnd, "detail"})
+		for _, units := range []map[m.ObjectKey]*unitState{database.details, database.sources} {
+			for _, unit := range units {
+				if object, ok := heldObjectOf(unit); ok {
+					all = append(all, shown{database.id, guid, object.Key, object.Schema, object.Name, unit.readStart, unit.readEnd, unit.ref.kind.String()})
+				}
 			}
 		}
 	}

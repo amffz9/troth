@@ -4,6 +4,7 @@ import type {
   ApprovalGroup,
   Availability,
   ConnectionView,
+  DatabaseView,
   EndState,
   Environment,
   IdentityState,
@@ -55,6 +56,20 @@ export const identityWord: Record<IdentityState, Word> = {
   "cannot-verify": { glyph: "⚠", word: "CANNOT VERIFY", tone: "bad" },
   "not-listed": { glyph: "?", word: "NOT LISTED", tone: "warn" },
 };
+
+/** How far the reading of every object is, or nothing when all of it is read. */
+export function introspectionWords(database: DatabaseView): string | undefined {
+  const { running, stopping, total, current, failed, note } = database.introspection;
+  if (!database.read.allow || database.names.state === "not-loaded") return undefined;
+  const read = `${thousands(current)} of ${thousands(total)} objects read`;
+  if (stopping) return `Stopping. ${read}.`;
+  if (running) return `Reading structure: ${read}.`;
+  if (current === total) return undefined;
+  const notRead = failed > 0 ? ` ${thousands(failed)} could not be read.` : "";
+  return `Structure: ${read}.${notRead}${note ? " " + note : ""}`;
+}
+
+const thousands = (count: number) => count.toLocaleString("en-US");
 
 export const availabilityWord: Record<Availability, Word> = {
   online: { glyph: "", word: "", tone: "quiet" },

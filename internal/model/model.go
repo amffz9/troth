@@ -141,7 +141,8 @@ type Object struct {
 	Key    ObjectKey `json:"key"`
 	Schema string    `json:"schema"`
 	Name   string    `json:"name"`
-	// ModifiedHint is never used to accept or skip a read.
+	// ModifiedHint is never used to accept or skip a read. Another value in a
+	// later name list shows that held content is old.
 	ModifiedHint string `json:"modifiedHint,omitempty"`
 }
 

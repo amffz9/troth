@@ -79,11 +79,7 @@ func objectReasons(profile *profileState, database *databaseState, key m.ObjectK
 		fromNames.stale = withoutSharedCauses(fromNames.stale, held.stale)
 	}
 	reasons.add(fromNames)
-	var names *m.NamesAndEdges
-	if database.names != nil && database.names.hasData {
-		names = database.names.names
-	}
-	reasons.partial = append(reasons.partial, detailPartial(held, names, key)...)
+	reasons.partial = append(reasons.partial, detailPartial(held, database.names, key)...)
 	return reasons
 }
 
@@ -106,10 +102,11 @@ func namesPartial(unit *unitState) []string {
 		}
 	}
 	countReason(&out, noLongerListed, "object(s) no longer listed since an earlier read; they may be hidden from this login or removed")
-	notAccessible, unresolved, unreadableColumns := edgeGaps(unit.names.Edges, nil)
-	countReason(&out, notAccessible, "foreign key target(s) not accessible: a table this login cannot see")
-	countReason(&out, unresolved, "foreign key target(s) cannot be resolved")
-	countReason(&out, unreadableColumns, "foreign key(s) with a column that could not be read")
+	var gaps edgeGaps
+	for _, edge := range unit.names.Edges {
+		gaps.add(edge)
+	}
+	gaps.addReasons(&out)
 	for _, kind := range unit.names.NotRead {
 		switch {
 		case kind.Count < 0:
@@ -121,24 +118,42 @@ func namesPartial(unit *unitState) []string {
 	return out
 }
 
-// edgeGaps counts unresolved ends and unreadable columns, over every edge or,
-// with from set, over the edges of one referencing object.
-func edgeGaps(edges []m.Edge, from *m.ObjectKey) (notAccessible, unresolved, unreadableColumns int) {
+// edgeGaps counts what could not be read about some foreign keys.
+type edgeGaps struct{ notAccessible, unresolved, unreadableColumns int }
+
+func (gaps *edgeGaps) add(edge m.Edge) {
+	switch edge.To.State {
+	case m.EndNotAccessible:
+		gaps.notAccessible++
+	case m.EndUnknown:
+		gaps.unresolved++
+	}
+	if hasUnreadableColumn(edge) {
+		gaps.unreadableColumns++
+	}
+}
+
+func (gaps edgeGaps) addReasons(out *[]string) {
+	countReason(out, gaps.notAccessible, "foreign key target(s) not accessible: a table this login cannot see")
+	countReason(out, gaps.unresolved, "foreign key target(s) cannot be resolved")
+	countReason(out, gaps.unreadableColumns, "foreign key(s) with a column that could not be read")
+}
+
+// edgeGapsByObject counts the gaps per referencing object, once per name list:
+// the tree needs them for every row.
+func edgeGapsByObject(edges []m.Edge) map[m.ObjectKey]edgeGaps {
+	byObject := map[m.ObjectKey]edgeGaps{}
 	for _, edge := range edges {
-		if from != nil && (edge.From.State != m.EndResolved || edge.From.Key != *from) {
+		if edge.From.State != m.EndResolved {
 			continue
 		}
-		switch edge.To.State {
-		case m.EndNotAccessible:
-			notAccessible++
-		case m.EndUnknown:
-			unresolved++
-		}
-		if hasUnreadableColumn(edge) {
-			unreadableColumns++
+		gaps := byObject[edge.From.Key]
+		gaps.add(edge)
+		if gaps != (edgeGaps{}) {
+			byObject[edge.From.Key] = gaps
 		}
 	}
-	return notAccessible, unresolved, unreadableColumns
+	return byObject
 }
 
 func hasUnreadableColumn(edge m.Edge) bool {
@@ -152,7 +167,7 @@ func hasUnreadableColumn(edge m.Edge) bool {
 
 // detailPartial lists what is known to be missing from a detail and from the
 // foreign keys shown with it.
-func detailPartial(unit *unitState, names *m.NamesAndEdges, key m.ObjectKey) []string {
+func detailPartial(unit, names *unitState, key m.ObjectKey) []string {
 	var out []string
 	if unit != nil && unit.hasData && unit.detail != nil {
 		hiddenDefaults, hiddenComputed, hiddenChecks, hiddenFilters, inaccessibleParts := 0, 0, 0, 0, 0
@@ -185,11 +200,8 @@ func detailPartial(unit *unitState, names *m.NamesAndEdges, key m.ObjectKey) []s
 		countReason(&out, hiddenFilters, "index filter(s) hidden")
 		countReason(&out, inaccessibleParts, "index part(s) not accessible")
 	}
-	if names != nil {
-		notAccessible, unresolved, unreadableColumns := edgeGaps(names.Edges, &key)
-		countReason(&out, notAccessible, "foreign key target(s) not accessible: a table this login cannot see")
-		countReason(&out, unresolved, "foreign key target(s) cannot be resolved")
-		countReason(&out, unreadableColumns, "foreign key(s) with a column that could not be read")
+	if names != nil && names.hasData {
+		names.edgeGaps[key].addReasons(&out)
 	}
 	return out
 }
