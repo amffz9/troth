@@ -39,7 +39,8 @@ export function closePalette() {
   lastFocus = null;
   focusSoon(() => {
     if (state.palette) return null;
-    return back && document.contains(back) ? back : document.getElementById("tree");
+    const isThere = back && back !== document.body && document.contains(back);
+    return isThere ? back : document.getElementById("tree");
   });
 }
 
