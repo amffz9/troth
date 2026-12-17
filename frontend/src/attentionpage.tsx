@@ -1,6 +1,9 @@
 // The page "What to look at" (attention.ts): every thing with the word for its
 // state, the program's whole reason, and the next step.
 import { attention, attentionCount, type Concern } from "./attention";
+import { connectionMenu } from "./connectionmenu";
+import { databaseMenu } from "./databasemenu";
+import { objectMenu } from "./objectmenu";
 import { acceptAll } from "./databaseActions";
 import { dismissWarnings } from "./heldViews";
 import { classIcon, Icon } from "./icons";
@@ -97,7 +100,7 @@ function ConcernRow(props: { concern: Concern }) {
     <Glyph profile={profile} />
   );
   return (
-    <Row sign={sign}>
+    <Row sign={sign} menu={() => menuOfConcern(props.concern)}>
       <td>
         <button
           type="button"
@@ -133,6 +136,13 @@ function ConcernRow(props: { concern: Concern }) {
     </Row>
   );
 }
+
+const menuOfConcern = ({ connection, database, object }: Concern) =>
+  object
+    ? objectMenu(connection.profile.id, object.object)
+    : database
+      ? databaseMenu(connection, database)
+      : connectionMenu(connection);
 
 /** After a server was made anew every database on it is another one, and one answer is enough. */
 function AcceptAllOfEach(props: { list: Concern[] }) {

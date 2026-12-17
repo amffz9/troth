@@ -33,7 +33,7 @@ const here = (page) => page.text(".place.here");
 async function openHit(page, query, database) {
   await openSearch(page, query);
   const at = await page.eval(
-    `[...document.querySelectorAll('.palette .hits li')].findIndex(hit => hit.textContent.includes(${JSON.stringify(database)}))`,
+    `[...document.querySelectorAll('#palette-list li')].findIndex(hit => hit.textContent.includes(${JSON.stringify(database)}))`,
   );
   assert.ok(at >= 0, `no hit for ${query} in ${database}`);
   for (let i = 0; i < at; i++) await page.press("ArrowDown");
@@ -161,7 +161,7 @@ describe("Tabs of a place", { skip }, () => {
   });
 
   it("a closed tab comes back where it was, with the view it had", async () => {
-    await command(page, "Generated DDL of dbo.Orders");
+    await command(page, "Show Generated DDL");
     await page.waitFor(`document.querySelector('pre.code')`);
     await page.press("w", ["Ctrl"]);
     await page.waitFor(`!${isOpen("Orders")}`);
@@ -253,7 +253,7 @@ describe("The views of a table", { skip }, () => {
   });
 
   it("find goes through the source, over the borders of its colours", async () => {
-    await command(page, "Generated DDL of dbo.Customers");
+    await command(page, "Show Generated DDL");
     await page.waitFor(`document.querySelector('pre.code')`);
     await page.press("f", ["Ctrl"]);
     await page.waitFor(`document.activeElement.id === 'find'`);

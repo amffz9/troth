@@ -3,7 +3,9 @@
 import { changed, state, type State } from "./store";
 import { CONNECTIONS } from "./heldViews";
 import { rowDomId } from "./domids";
-import { closeFilter, focusTree } from "./commands";
+import { openMenuFor, openMenuUnder } from "./menu";
+import { rowMenu } from "./explorermenu";
+import { closeFilter, focusTree } from "./windowactions";
 import { rowHeight } from "./layout";
 import { newConnection } from "./connectionActions";
 import { handleTreeKey } from "./treekeys";
@@ -12,7 +14,7 @@ import { filterText, rowsAround } from "./treerows";
 import { TreeFoot } from "./treefoot";
 import { RowView } from "./treerow";
 import { Icon } from "./icons";
-import { openTrothMenu } from "./trothmenu";
+import { trothMenu } from "./trothmenu";
 import { OutdatedBand } from "./bands";
 import { Btn, IconButton, T } from "./ui";
 import { VList } from "./vlist";
@@ -54,6 +56,12 @@ export function Explorer(props: { appState: State }) {
         render={draw}
         above={(index) => rowsAround(rows, index)}
         onKeyDown={(event) => handleTreeKey(event, rows, selected)}
+        onContextMenu={(event) => {
+          // Only the list itself ever has the focus, so the menu key means the selected row.
+          const row = selected >= 0 ? document.getElementById(rowDomId(rows[selected].node)) : null;
+          if (event.button === 2 || !row) openMenuFor(event, trothMenu());
+          else openMenuFor(event, rowMenu(rows[selected]), row);
+        }}
         onFocus={() => {
           state.area = "tree";
           if (selected < 0 && rows.length) select(rows[0].node);
@@ -77,7 +85,7 @@ function ExplorerHead(props: { appState: State }) {
         id="troth-menu"
         icon="menu"
         label="Troth"
-        onClick={(event) => openTrothMenu(event.currentTarget)}
+        onClick={(event) => openMenuUnder(event.currentTarget, trothMenu())}
       />
       <label class="filter">
         <Icon name="search" />

@@ -1,0 +1,69 @@
+// What can be done with a connection.
+import { connect, disconnect, duplicateConnection, editConnection, refreshServer } from "./connectionActions";
+import { acceptAll } from "./databaseActions";
+import type { Menu, MenuItem } from "./menu";
+import { copyItem, copyMenu, detailsItem, environmentItem, noContact } from "./menuitems";
+import { connectionStep } from "./nextstep";
+import type { ConnectionView } from "./types";
+
+export function connectionMenu(connection: ConnectionView): Menu {
+  const { profile, transport, server } = connection;
+  const isConnected = transport === "connected";
+  const different = (connection.databases ?? []).filter((database) => database.difference);
+  return {
+    head: {
+      title: profile.label,
+      place: `${profile.host}:${profile.port}`,
+      environment: profile.environment ?? "",
+    },
+    groups: [
+      isConnected && different.length > 1
+        ? [
+            {
+              label: `Accept all ${different.length} different databases`,
+              off: noContact(),
+              run: () => void acceptAll(connection, different),
+            },
+          ]
+        : [],
+      reaching(connection),
+      [
+        { label: "Connection settings…", keys: "Alt+Enter", run: () => editConnection(profile.id) },
+        { label: "Duplicate…", run: () => duplicateConnection(profile) },
+        environmentItem({ profile: profile.id }),
+      ],
+      [
+        copyMenu(
+          copyItem("Name", profile.label, { keys: "Ctrl+C" }),
+          copyItem("Address", `${profile.host}:${profile.port}`),
+          copyItem("Login", profile.user),
+          copyItem("Message of the server", connection.message),
+          copyItem("Certificate SHA-256", server?.certSha256 || profile.pinnedCert, {
+            off: "None is remembered yet",
+          }),
+        ),
+        detailsItem({ profile: profile.id }),
+      ],
+      isConnected ? [{ label: "Disconnect", off: noContact(), run: () => void disconnect(profile.id) }] : [],
+    ],
+  };
+}
+
+/** What makes a connection work, or asks its server again. */
+function reaching(connection: ConnectionView): MenuItem[] {
+  const { transport, certificateChange } = connection;
+  const { id } = connection.profile;
+  const off = noContact();
+  if (transport === "connected")
+    return [{ label: "Read the server list again", keys: "F5", off, run: () => void refreshServer(id) }];
+  if (transport === "connecting") return [];
+  const step = connectionStep(connection);
+  const again: MenuItem = { label: "Try again", off, run: () => void connect(id) };
+  return [
+    step ? { ...step, keys: "Enter" } : again,
+    ...(transport === "login-refused" && step ? [again] : []),
+    ...(transport === "certificate-refused" && !certificateChange
+      ? [{ label: "Change how the certificate is checked…", run: () => editConnection(id) }]
+      : []),
+  ];
+}

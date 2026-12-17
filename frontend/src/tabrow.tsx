@@ -3,7 +3,7 @@
 import { useRef } from "preact/hooks";
 import { useOverflow } from "./fits";
 import { Icon } from "./icons";
-import { openMenuUnder } from "./menu";
+import { openMenuFor, openMenuUnder } from "./menu";
 import { isGenerated, showView } from "./objectActions";
 import { activate, closeTab, goToNextTab, keepTab, placeOfTab, tabsIn } from "./opentabs";
 import { goStep } from "./reopen";
@@ -12,6 +12,7 @@ import { isTrouble } from "./states";
 import { activeTab, formerName, type ObjectTab, type ObjectViewName, type State, type Tab } from "./store";
 import { quoteName, vis } from "./text";
 import { stepTarget } from "./trail";
+import { tabMenu } from "./tabmenu";
 import { tabIcon, tabInFull, tabName, tabState } from "./tabtext";
 import { IconButton, T } from "./ui";
 
@@ -43,14 +44,16 @@ export function TabRow(props: { appState: State }) {
           icon="down"
           label="All tabs here"
           onClick={(event) =>
-            openMenuUnder(event.currentTarget, [
-              tabs.map((open) => ({
-                label: tabName(open),
-                choice: "radio" as const,
-                on: open === tab,
-                run: () => activate(open.id),
-              })),
-            ])
+            openMenuUnder(event.currentTarget, {
+              groups: [
+                tabs.map((open) => ({
+                  label: tabName(open),
+                  choice: "radio" as const,
+                  on: open === tab,
+                  run: () => activate(open.id),
+                })),
+              ],
+            })
           }
         />
       )}
@@ -100,6 +103,7 @@ function TabButton(props: { tab: Tab; isActive: boolean }) {
         onClick={() => activate(tab.id)}
         onDblClick={() => keepTab(tab)}
         onAuxClick={(event) => event.button === 1 && closeTab(tab)}
+        onContextMenu={(event) => openMenuFor(event, tabMenu(tab))}
       >
         <Icon name={tabIcon(tab)} />
         <span class="tab-name">

@@ -56,7 +56,9 @@ function Waits(props: { appState: State }) {
       id="waits"
       class="status-part"
       aria-haspopup="menu"
-      onClick={(event) => openMenuUnder(event.currentTarget, [items], { title: "Waiting for" })}
+      onClick={(event) =>
+        openMenuUnder(event.currentTarget, { head: { title: "Waiting for" }, groups: [items] })
+      }
     >
       <Icon name="waiting" cls="turning" />
       Waiting for {counted(waits.length, "answer")}

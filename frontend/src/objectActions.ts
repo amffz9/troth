@@ -8,7 +8,7 @@ import {
   objectTitle,
   type ObjectTab,
   type ObjectViewName,
-  state,
+  openObjectTab,
   tabPlace,
   viewOf,
 } from "./store";
@@ -26,8 +26,6 @@ export interface OpenOptions {
   at?: number;
 }
 
-const tabId = (profileId: string, key: ObjectKey) => "obj:" + profileId + ":" + keyId(key);
-
 /** The classes that are their definition and little else, so they open on it. */
 const opensOnSource = ["procedure", "function", "db-trigger"];
 
@@ -39,16 +37,15 @@ export async function openObject(
   name: string | undefined,
   options: OpenOptions = {},
 ) {
-  const id = tabId(profileId, key);
-  const open = state.tabs.find((tab) => tab.id === id) as ObjectTab | undefined;
+  const open = openObjectTab(profileId, key);
   if (open) {
     if (options.keep) keepTab(open);
-    activate(id);
+    activate(open.id);
     if (options.view) await showView(open, options.view);
     return;
   }
   const tab: ObjectTab = {
-    id,
+    id: "obj:" + profileId + ":" + keyId(key),
     kind: "object",
     isPreview: !options.keep,
     profile: profileId,

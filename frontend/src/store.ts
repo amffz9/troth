@@ -16,6 +16,7 @@ import type {
   VerifyView,
 } from "./types";
 import type { OpenMenu } from "./menu";
+import type { OpenPalette } from "./palette";
 import type { Message } from "./messages";
 import type { Question } from "./questions";
 import type { Wait } from "./waits";
@@ -126,7 +127,7 @@ export interface State {
   /** The explorer width the user chose, in pixels; see layout.ts. */
   explorerWidth: number;
   details?: { target: Place; view?: DetailsView };
-  palette: null | "search" | "command";
+  palette: OpenPalette | null;
   filter: string;
   messages: Message[];
   /** What the window asks before it does something, above the page. */
@@ -279,6 +280,13 @@ export function tabPlace(tab: Tab): Place | undefined {
       return tab.profile ? { profile: tab.profile } : undefined;
   }
 }
+
+/** The tab of an object, if it is open. */
+export const openObjectTab = (profileId: string, key: ObjectKey) =>
+  state.tabs.find(
+    (tab): tab is ObjectTab =>
+      tab.kind === "object" && tab.profile === profileId && keyId(tab.key) === keyId(key),
+  );
 
 /** "dbo.Orders": the name an open object has now. */
 export const objectTitle = (tab: ObjectTab) => qualifiedName(tab.schema, tab.name);

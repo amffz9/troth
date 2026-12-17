@@ -226,6 +226,10 @@ export async function launchBrowser({ width = 1440, height = 900 } = {}) {
         End: [35, "End", ""],
         " ": [32, "Space", " "],
         F1: [112, "F1", ""],
+        F5: [116, "F5", ""],
+        F6: [117, "F6", ""],
+        F10: [121, "F10", ""],
+        ",": [188, "Comma", ","],
         PageDown: [34, "PageDown", ""],
         PageUp: [33, "PageUp", ""],
       };
@@ -272,6 +276,20 @@ export async function launchBrowser({ width = 1440, height = 900 } = {}) {
       await api.mouse("mouseReleased", at);
     },
     /** One event of the left mouse button: mousePressed, mouseMoved or mouseReleased. */
+    /** Asks for the menu of what is there. */
+    async rightClick(selector) {
+      const at = await api.eval(
+        `(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + 20, y: box.y + box.height / 2 }; })()`,
+      );
+      for (const type of ["mousePressed", "mouseReleased"])
+        await sendToPage("Input.dispatchMouseEvent", {
+          type,
+          ...at,
+          button: "right",
+          buttons: 2,
+          clickCount: 1,
+        });
+    },
     async mouse(type, at) {
       await sendToPage("Input.dispatchMouseEvent", {
         type,

@@ -1,6 +1,8 @@
 // What pages are made of: sections with their name in the rail at the left and
 // their rows beside it, and the page that has nothing to show.
 import type { ComponentChildren } from "preact";
+import { nameOfKey } from "./keys";
+import { type Menu, openMenuFor, runShortcut } from "./menu";
 import { moveInRow } from "./rowkeys";
 
 export function Section(props: {
@@ -35,10 +37,32 @@ export function Rows(props: { children: ComponentChildren }) {
   );
 }
 
+/** The shortcuts of a menu that a row takes itself. Every other one belongs to the whole page. */
+const copyingKeys = ["Ctrl+C", "Ctrl+Shift+C"];
+
 /** One row of a page. It can have the focus: the arrow keys move between rows, and Enter follows its link. */
-export function Row(props: { sign?: ComponentChildren; children: ComponentChildren }) {
+export function Row(props: {
+  sign?: ComponentChildren;
+  children: ComponentChildren;
+  /** What can be done with the thing in this row. Made only when somebody asks. */
+  menu?: () => Menu;
+}) {
+  const { menu } = props;
   return (
-    <tr data-row tabIndex={-1}>
+    <tr
+      data-row
+      tabIndex={-1}
+      onContextMenu={(event) => {
+        if (!menu) return; // the menu of the page opens instead
+        event.currentTarget.focus();
+        openMenuFor(event, menu());
+      }}
+      onKeyDown={(event) => {
+        // With text selected, Ctrl+C means that text.
+        if (!menu || !document.getSelection()?.isCollapsed) return;
+        if (runShortcut(menu(), nameOfKey(event), copyingKeys)) event.preventDefault();
+      }}
+    >
       <td class="sign">{props.sign}</td>
       {props.children}
     </tr>

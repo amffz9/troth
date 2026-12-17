@@ -200,7 +200,7 @@ describe("Held views: a slow answer", { skip }, () => {
   it("is not confirmed by an answer that something has overtaken", async () => {
     // Set up: a view that could not be fetched.
     await page.core("connect", { profile: "p-billing", password: "demo" });
-    await command(page, "Read dbo.Customers again");
+    await command(page, "Read again", "dbo.Customers,");
     await page.waitFor(isRead, 6000, "read again");
     await wire.fail("object");
     await page.core("setEnvironment", { ...BILLING, environment: "staging" });
@@ -296,11 +296,11 @@ describe("Held views: closing and deleting", { skip }, () => {
     // Set up: an object, the overview of a changed database and the form of billing-dev, with details open.
     await expandBilling(page);
     await openRow(page, "Customers");
-    await command(page, "Overview of Ledger on billing-dev");
+    await command(page, "Open overview", "Ledger, billing-dev");
     await page.waitFor(`document.querySelector('.different')`);
     await page.press("i", ["Ctrl"]);
     await page.waitFor(`document.querySelector('.details .field')`);
-    await command(page, "Edit connection billing-dev");
+    await command(page, "Connection settings…", "billing-dev, 127");
     await page.waitFor(`document.querySelector('.connform')`);
     // Three places are open: the two databases, and billing-dev itself with its form.
     assert.equal(await page.eval(`document.querySelectorAll('.place').length`), 3);
@@ -327,7 +327,7 @@ describe("Held views: closing and deleting", { skip }, () => {
 
   it("a connection deleted elsewhere takes its tabs along too", async () => {
     await page.rowKey("live-main", "Enter");
-    await command(page, "Edit connection live-main");
+    await command(page, "Connection settings…", "live-main,");
     await page.waitFor(`document.querySelector('.connform')`);
     await page.core("deleteConnection", { profile: "p-live" });
     await page.waitFor(`!document.querySelector('.tabs .tab')`, 5000, "tabs closed");
@@ -404,7 +404,7 @@ describe("A database that is another one than before", { skip }, () => {
     (await page.core("connections")).value[0].databases.find((database) => database.name === "Ledger");
 
   it("shows both databases, and accepting sends exactly the evidence on screen", async () => {
-    await command(page, "Overview of Ledger on billing-dev");
+    await command(page, "Open overview", "Ledger, billing-dev");
     await page.waitFor(`document.querySelector('.different')`);
     const { difference } = await ledger();
     const text = await page.text(".different");
@@ -444,10 +444,10 @@ describe("A database that is another one than before", { skip }, () => {
       const billing = value[0].databases.find((database) => database.name === "Billing");
       return [billing.environment, billing.ownEnvironment];
     };
-    await command(page, "Set environment of Billing on billing-dev to staging");
+    await command(page, "Environment: staging, for Billing only", "Billing, billing-dev");
     await pause(300);
     assert.deepEqual(await environment(), ["staging", "staging"]);
-    await command(page, "Set environment of Billing on billing-dev to the connection's");
+    await command(page, "Environment: As billing-dev: dev", "Billing, billing-dev");
     await pause(300);
     assert.deepEqual(await environment(), ["dev", ""]);
   });
@@ -468,7 +468,7 @@ describe("Held views: a renamed object", { skip }, () => {
       "new name in the tab",
     );
     assert.match(await page.text(".tabs [role=tab]"), /dbo\.Clients.*was dbo\.Customers/);
-    await command(page, "Go to tab: billing-dev › Billing › dbo.Clients (was dbo.Customers)");
+    await command(page, "Go to billing-dev › Billing › dbo.Clients (was dbo.Customers)");
     await wire.unchange("object"); // or every object the next tests open would be called Clients
   });
 
@@ -488,7 +488,7 @@ describe("Held views: a renamed object", { skip }, () => {
 
   it("Enter after a search without results opens what is typed next", async () => {
     await openSearch(page, "qqqq");
-    assert.ok((await page.text(".palette")).includes("No results."));
+    assert.ok((await page.text(".palette")).includes("Nothing found in what was searched."));
     await wire.hold("search");
     await page.press("a", ["Ctrl"]);
     await page.type("Invoices");
@@ -516,7 +516,7 @@ describe("Held views: a renamed object", { skip }, () => {
   it("search results follow an event and say how many are not shown", async () => {
     await wire.change("search", `(reply) => ({ ...reply, value: { ...reply.value, total: 5000 } })`);
     await openSearch(page, "Customers");
-    const hits = await page.eval(`document.querySelectorAll('.palette .hits [role=option]').length`);
+    const hits = await page.eval(`document.querySelectorAll('#palette-list [role=option]').length`);
     assert.ok((await page.text(".palette .coverage")).includes(`${hits} of 5000 shown`));
     assert.ok((await keyOf(page, "Customers")).id);
   });

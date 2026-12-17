@@ -1,4 +1,7 @@
 // The keys of the explorer, on the row that is selected.
+import { rowMenu } from "./explorermenu";
+import { nameOfKey } from "./keys";
+import { runShortcut } from "./menu";
 import { state } from "./store";
 import { activateRow, toggle } from "./treeactions";
 import { rowsAround, type Row } from "./treerows";
@@ -6,8 +9,15 @@ import { select } from "./treestate";
 
 const PAGE = 15;
 
+/** The shortcuts in the menu of a row that work on the selected row. */
+const menuKeys = ["Shift+Enter", "Alt+Enter", "Ctrl+C", "Ctrl+Shift+C"];
+
 export function handleTreeKey(event: KeyboardEvent, rows: Row[], selected: number) {
   const row = rows[selected] as Row | undefined;
+  if (row && runShortcut(rowMenu(row), nameOfKey(event), menuKeys)) {
+    event.preventDefault();
+    return;
+  }
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && row) {
     activateRow(row, { keep: true });
     event.preventDefault();

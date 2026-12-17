@@ -1,11 +1,11 @@
 // Going to a place: its tab if one is open, and else its row in the explorer.
 import { focusSoon } from "./focus";
-import { connNode, dbNode } from "./ids";
 import { activate } from "./opentabs";
 import { reviewCertificate } from "./certificateActions";
 import { editConnection } from "./connectionActions";
 import { openOverview } from "./databaseActions";
 import { openFound } from "./lookupActions";
+import { selectPlace } from "./treestate";
 import type { DbObject } from "./types";
 import { changed, conn, type Place, samePlace, state, tabPlace } from "./store";
 
@@ -25,8 +25,7 @@ export function openPageOf(place: Place, object?: DbObject) {
 
 /** Opens the way to a connection, database or object in the explorer, and goes there. */
 export function showInExplorer(place: Place) {
-  state.expanded.add(connNode(place.profile));
-  state.selected = place.db === undefined ? connNode(place.profile) : dbNode(place.profile, place.db);
+  selectPlace(place);
   state.area = "tree";
   changed();
   focusSoon(() => document.getElementById("tree"));

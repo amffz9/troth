@@ -32,19 +32,19 @@ describe("The theme", { skip }, () => {
 
   it("stays as chosen, whatever the system does, also after a restart", async () => {
     await page.theme(false);
-    await command(page, "Theme: dark");
+    await command(page, "Theme: Dark");
     await page.waitFor(`document.documentElement.dataset.theme === 'dark'`);
     assert.equal(await drawn(), "dark");
     await reload();
     assert.equal(await drawn(), "dark");
     await page.theme(true);
-    await command(page, "Theme: light");
+    await command(page, "Theme: Light");
     await page.waitFor(`document.documentElement.dataset.theme === 'light'`);
     assert.equal(await drawn(), "light");
   });
 
   it("follows the system again when that is chosen", async () => {
-    await command(page, "Theme: same as the system");
+    await command(page, "Theme: Same as the system");
     await page.waitFor(`!document.documentElement.dataset.theme`);
     assert.equal(await drawn(), "dark");
     await page.theme(false);

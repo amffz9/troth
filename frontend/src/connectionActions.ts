@@ -1,6 +1,6 @@
 // Connection actions: connect, disconnect, and the connection form tab.
 import { invoke, type Reply } from "./bridge";
-import type { ConnectionView } from "./types";
+import type { ConnectionView, Profile } from "./types";
 import { connNode } from "./ids";
 import { changed, conn, type ConnectionTab, isOpen, state } from "./store";
 import { say, sayError } from "./messages";
@@ -98,32 +98,45 @@ export async function refreshServer(profileId: string) {
   await refetchConnections();
 }
 
+/** The id of the tab for a connection that is not saved yet. There is only one. */
+const NEW = "conn:new";
+
 export function newConnection() {
-  const id = "conn:new";
-  if (state.tabs.some((tab) => tab.id === id)) activate(id);
-  else {
-    const draft = draftOf({
-      id: "",
-      label: "",
-      ...freeSwatch("", state.conns),
-      engine: "sqlserver",
-      host: "127.0.0.1",
-      port: 1433,
-      tlsPolicy: "pin-first-use",
-      user: "",
-    });
-    openTab({
-      id,
-      kind: "connection",
-      draft,
-      password: "",
-      savePassword: false,
-      busy: false,
-      confirmDelete: false,
-      focus: "host",
-      swatchChosen: false,
-    });
+  openNew({
+    id: "",
+    label: "",
+    ...freeSwatch("", state.conns),
+    engine: "sqlserver",
+    host: "127.0.0.1",
+    port: 1433,
+    tlsPolicy: "pin-first-use",
+    user: "",
+  });
+}
+
+function openNew(profile: Profile) {
+  if (state.tabs.some((tab) => tab.id === NEW)) return activate(NEW);
+  openTab({
+    id: NEW,
+    kind: "connection",
+    draft: draftOf(profile),
+    password: "",
+    savePassword: false,
+    busy: false,
+    confirmDelete: false,
+    focus: "host",
+    swatchChosen: false,
+  });
+}
+
+/** Starts a new connection from an existing one. Its password and its certificate stay with that one. */
+export function duplicateConnection(profile: Profile) {
+  if (state.tabs.some((tab) => tab.id === NEW)) {
+    activate(NEW);
+    return say("A new connection is open already. Save it or close it first.", { tone: "warn" });
   }
+  const label = `${profile.label} copy`;
+  openNew({ ...profile, id: "", label, pinnedCert: undefined, ...freeSwatch(label, state.conns) });
 }
 
 /** Opens the form of a saved connection, optionally at its password. */

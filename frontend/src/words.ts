@@ -1,5 +1,6 @@
 // The display vocabulary: one word and one glyph for every state the core
 // reports. Colour (the tone) is extra; the word is always shown.
+import { state } from "./store";
 import type {
   Availability,
   ConnectionView,
@@ -158,6 +159,10 @@ export function classGroups(present: Iterable<string>): Array<[objectClass: stri
   const known = classTitles.filter(([objectClass]) => left.delete(objectClass));
   return [...known, ...[...left].map((name): [string, string] => [name, classWord[name] ?? name])];
 }
+
+/** A shortcut as it is called on this platform. Ctrl+Tab is the same on all of them. */
+export const shownKeys = (keys: string) =>
+  state.info?.platform.modifier === "Cmd" && !keys.endsWith("Tab") ? keys.replace("Ctrl", "Cmd") : keys;
 
 /** An environment in full. An unset one is treated as live everywhere. */
 export const environmentWord = (environment: Environment) => environment || "not set, treated as live";

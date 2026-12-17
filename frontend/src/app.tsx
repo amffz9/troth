@@ -4,10 +4,11 @@
 import { useEffect, useLayoutEffect } from "preact/hooks";
 import { AttentionPage } from "./attentionpage";
 import { CertificatePage } from "./certificatepage";
+import { CommandPalette } from "./commandpalette";
 import { ConnectionForm } from "./connectionform";
 import { DetailsPanel } from "./details";
 import { showDetailsOf } from "./heldViews";
-import { handleKey, handleKeyUp } from "./keys";
+import { handleKey, handleKeyUp, handleMouseUp } from "./keys";
 import { detailsAreOverlay, layoutProperties } from "./layout";
 import { MenuLayer } from "./menuview";
 import { MessageList } from "./messagelist";
@@ -15,15 +16,17 @@ import { NothingOpen } from "./nothingopen";
 import { ObjectPage } from "./objectview";
 import { OverviewPage } from "./overview";
 import { handlePageKey } from "./page";
-import { CommandPalette, SearchPalette } from "./palettes";
 import { PlaceRow } from "./placerow";
 import { QuestionBar } from "./questionbar";
+import { SearchPalette } from "./searchpalette";
 import { Splitter } from "./splitter";
 import { StatusLine } from "./statusline";
 import { activeTab, changed, currentTarget, placeId, state, type State, type Tab, useStore } from "./store";
 import { tabDomId, TabRow } from "./tabrow";
 import { hhmmss } from "./text";
-import { noteArrival } from "./trail";
+import { pageMenu } from "./tabmenu";
+import { endWalk, noteArrival } from "./trail";
+import { openMenuFor } from "./menu";
 import { Explorer } from "./tree";
 import { VerifyPage } from "./verify";
 
@@ -55,21 +58,29 @@ export function App() {
       <StatusLine appState={appState} />
       <MessageList appState={appState} />
       <MenuLayer appState={appState} />
-      {appState.palette === "search" && <SearchPalette appState={appState} />}
-      {appState.palette === "command" && <CommandPalette appState={appState} />}
+      {appState.palette?.kind === "search" && (
+        <SearchPalette palette={appState.palette} appState={appState} />
+      )}
+      {appState.palette?.kind === "command" && <CommandPalette palette={appState.palette} />}
     </div>
   );
 }
 
 function listenToWindow() {
-  window.addEventListener("keydown", handleKey, true);
-  window.addEventListener("keyup", handleKeyUp, true);
-  window.addEventListener("resize", changed); // the explorer's width has a limit
-  return () => {
-    window.removeEventListener("keydown", handleKey, true);
-    window.removeEventListener("keyup", handleKeyUp, true);
-    window.removeEventListener("resize", changed);
-  };
+  const listening = new AbortController();
+  const { signal } = listening;
+  window.addEventListener("keydown", handleKey, { capture: true, signal });
+  window.addEventListener("keyup", handleKeyUp, { capture: true, signal });
+  window.addEventListener("mouseup", handleMouseUp, { signal });
+  window.addEventListener("blur", endWalk, { signal }); // a key let go elsewhere is not heard of
+  window.addEventListener("contextmenu", keepBrowserMenuAway, { signal });
+  window.addEventListener("resize", changed, { signal }); // the explorer's width has a limit
+  return () => listening.abort();
+}
+
+/** The browser's own menu offers nothing that fits here, except in a field: cut, copy and paste. */
+function keepBrowserMenuAway(event: MouseEvent) {
+  if (!(event.target as Element).matches("input, textarea")) event.preventDefault();
 }
 
 const detailsClass = (appState: State) =>
@@ -98,6 +109,9 @@ function Page(props: { appState: State }) {
       role="tabpanel"
       {...name}
       onKeyDown={(event) => handlePageKey(event, event.currentTarget)}
+      onContextMenu={(event) => {
+        if (tab && !(event.target as Element).matches("input")) openMenuFor(event, pageMenu(tab));
+      }}
       onFocusIn={() => {
         if (state.area !== "content") {
           state.area = "content";

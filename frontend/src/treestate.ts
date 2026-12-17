@@ -30,7 +30,11 @@ export function select(node: string) {
 /** Opens the way to what a tab shows and selects its row, so that no row of another place stays selected. */
 export function followInTree(tab: Tab) {
   const place = tabPlace(tab);
-  if (!place) return;
+  if (place) selectPlace(place);
+}
+
+/** Selects the row of a connection, database or object, and opens every row above it. */
+export function selectPlace(place: Place) {
   const path = pathTo(place);
   for (const node of path.slice(0, -1)) state.expanded.add(node);
   state.selected = path.at(-1)!;

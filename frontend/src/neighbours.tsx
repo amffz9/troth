@@ -1,7 +1,8 @@
 // The neighbours of a table: the tables one foreign key away in each direction,
 // drawn as boxes with lines between them.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { EdgeRules, endText } from "./edgeview";
+import { endText } from "./edgetext";
+import { EdgeRules } from "./edgeview";
 import { openObject } from "./objectActions";
 import { joinNames, qualifiedName, vis } from "./text";
 import type { Edge, ObjectView } from "./types";

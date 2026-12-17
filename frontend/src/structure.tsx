@@ -3,6 +3,7 @@
 import { EndView, KeyFacts } from "./edgeview";
 import { Icon } from "./icons";
 import { Note, Row, Rows, Section } from "./page";
+import { checkMenu, columnMenu, edgeMenu, indexMenu, triggerMenu } from "./partmenus";
 import { hhmm, joinNames, quoteName, vis } from "./text";
 import type { Column, Edge, Index, IndexPart, ObjectDetail, ObjectView } from "./types";
 import { Def, T } from "./ui";
@@ -25,9 +26,9 @@ export function Structure(props: { view: ObjectView }) {
       <Columns columns={columns} view={view} />
       <OtherKeys edges={atNoColumn} view={view} />
       {canBePointedTo && <ReferencedBy view={view} />}
-      <Indexes indexes={detail.indexes ?? []} />
-      <Checks detail={detail} />
-      <Triggers detail={detail} />
+      <Indexes view={view} />
+      <Checks view={view} />
+      <Triggers view={view} />
       <WhatItHasNot view={view} detail={detail} />
     </div>
   );
@@ -145,7 +146,7 @@ function ColumnRow(props: { column: Column; view: ObjectView; showCollation: boo
   const foreignKeys = (view.foreignKeys ?? []).filter((edge) => edge.from.columns?.includes(column.name));
   const sign = isInPrimaryKey(column, view.detail!) ? "PK" : foreignKeys.length > 0 ? "FK" : "";
   return (
-    <Row sign={sign}>
+    <Row sign={sign} menu={() => columnMenu(view, column)}>
       <td class="code">
         <T text={column.name} />
       </td>
@@ -215,7 +216,7 @@ function OtherKeys(props: { edges: Edge[]; view: ObjectView }) {
     <Section title="Other keys" count={props.edges.length}>
       <Rows>
         {props.edges.map((edge) => (
-          <Row key={edge.key.id} sign="FK">
+          <Row key={edge.key.id} sign="FK" menu={() => edgeMenu(props.view, edge, "to")}>
             <td class="code" colSpan={3}>
               (<T text={joinNames(edge.from.columns)} />) <Outgoing edge={edge} view={props.view} />
             </td>
@@ -236,7 +237,7 @@ function ReferencedBy(props: { view: ObjectView }) {
       {references.length > 0 && (
         <Rows>
           {references.map((edge) => (
-            <Row key={edge.key.id} sign={<Icon name="from" />}>
+            <Row key={edge.key.id} sign={<Icon name="from" />} menu={() => edgeMenu(view, edge, "from")}>
               <td class="code" colSpan={3}>
                 <EndView end={edge.from} profile={view.profile} /> <span class="quiet">to</span>{" "}
                 <T text={joinNames(edge.to.columns)} /> <KeyFacts edge={edge} end={edge.from} />
@@ -253,21 +254,23 @@ function ReferencedBy(props: { view: ObjectView }) {
   );
 }
 
-function Indexes(props: { indexes: Index[] }) {
-  if (!props.indexes.length) return null;
+function Indexes(props: { view: ObjectView }) {
+  const { view } = props;
+  const indexes = view.detail?.indexes ?? [];
+  if (!indexes.length) return null;
   return (
-    <Section title="Indexes" count={props.indexes.length}>
+    <Section title="Indexes" count={indexes.length}>
       <Rows>
-        {props.indexes.map((index) => (
-          <IndexRow key={index.key.id} index={index} />
+        {indexes.map((index) => (
+          <IndexRow key={index.key.id} index={index} view={view} />
         ))}
       </Rows>
     </Section>
   );
 }
 
-function IndexRow(props: { index: Index }) {
-  const { index } = props;
+function IndexRow(props: { index: Index; view: ObjectView }) {
+  const { index, view } = props;
   const parts = partsText(index);
   const type = index.type.toLowerCase();
   const words = [
@@ -276,7 +279,7 @@ function IndexRow(props: { index: Index }) {
   ].filter(Boolean);
   const hidesPart = index.parts?.some((part) => part.kind === "not-accessible");
   return (
-    <Row sign={index.primaryKey ? "PK" : index.unique ? "UQ" : ""}>
+    <Row sign={index.primaryKey ? "PK" : index.unique ? "UQ" : ""} menu={() => indexMenu(view, index)}>
       <td class="code">
         <T text={index.name} />
       </td>
@@ -313,14 +316,15 @@ function partsText(index: Index): { key: string; included: string } {
   return { key: key.join(", "), included: included.join(", ") };
 }
 
-function Checks(props: { detail: ObjectDetail }) {
-  const checks = props.detail.checks ?? [];
+function Checks(props: { view: ObjectView }) {
+  const { view } = props;
+  const checks = view.detail?.checks ?? [];
   if (!checks.length) return null;
   return (
     <Section title="Checks" count={checks.length}>
       <Rows>
         {checks.map((check) => (
-          <Row key={check.key.id}>
+          <Row key={check.key.id} menu={() => checkMenu(view, check)}>
             <td class="code">
               <T text={check.name} />
             </td>
@@ -335,14 +339,15 @@ function Checks(props: { detail: ObjectDetail }) {
   );
 }
 
-function Triggers(props: { detail: ObjectDetail }) {
-  const triggers = props.detail.triggers ?? [];
+function Triggers(props: { view: ObjectView }) {
+  const { view } = props;
+  const triggers = view.detail?.triggers ?? [];
   if (!triggers.length) return null;
   return (
     <Section title="Triggers" count={triggers.length}>
       <Rows>
         {triggers.map((trigger) => (
-          <Row key={trigger.key.id}>
+          <Row key={trigger.key.id} menu={() => triggerMenu(view, trigger)}>
             <td class="code">
               <T text={trigger.name} />
             </td>

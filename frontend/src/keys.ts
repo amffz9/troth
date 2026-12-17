@@ -1,116 +1,100 @@
 // Window-wide keyboard shortcuts. Everything works by keyboard (design §7);
-// the command palette lists every action by name.
-import { closePalette, openPalette } from "./palettes";
-import { closeTab, goToNextTab } from "./opentabs";
-import { goStep, reopenClosed, walkTabs } from "./reopen";
-import { activeTab, changed, state } from "./store";
-import { endWalk } from "./trail";
-import { closeNewestMessage } from "./messages";
+// the command palette lists every action by name. Shortcuts of one thing, such
+// as copying its name, are in its menu and run on the row that has the focus.
 import { newConnection } from "./connectionActions";
-import { find, focusPanel, focusTree, refreshCurrent, toggleDetails } from "./commands";
+import { closeNewestMessage } from "./messages";
+import { showInExplorer } from "./navigation";
+import { closeTab, goToNextTab } from "./opentabs";
+import { closePalette, openPalette } from "./palette";
+import { goStep, reopenClosed, walkTabs } from "./reopen";
+import { activeTab, changed, currentTarget, state } from "./store";
+import { endWalk } from "./trail";
+import { find, focusPage, focusTree, goToNextRegion, refreshCurrent, toggleDetails } from "./windowactions";
+
+/**
+ * A pressed key as it is written in menus, such as "Ctrl+Shift+T". Ctrl stands
+ * for the platform's own key, which is Cmd on a Mac.
+ */
+export function nameOfKey(event: KeyboardEvent): string {
+  const isMac = state.info?.platform.modifier === "Cmd";
+  const held = [
+    (isMac ? event.metaKey : event.ctrlKey) && "Ctrl",
+    event.altKey && "Alt",
+    event.shiftKey && "Shift",
+  ].filter(Boolean);
+  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key.replace("Arrow", "");
+  return [...held, key].join("+");
+}
+
+const shortcuts: Record<string, () => void> = {
+  F1: () => openPalette("command"),
+  "Ctrl+Shift+P": () => openPalette("command"),
+  "Ctrl+K": () => openPalette("search"),
+  "Ctrl+N": newConnection,
+  "Ctrl+W": () => closeTab(activeTab()),
+  "Ctrl+Shift+T": reopenClosed,
+  "Ctrl+PageDown": () => goToNextTab(1),
+  "Ctrl+PageUp": () => goToNextTab(-1),
+  "Alt+Left": () => goStep(-1),
+  "Alt+Right": () => goStep(1),
+  "Ctrl+1": () => goOutOfPalette(focusTree),
+  "Ctrl+2": () => goOutOfPalette(focusPage),
+  F6: () => goToNextRegion(1),
+  "Shift+F6": () => goToNextRegion(-1),
+  "Ctrl+F": find,
+  "Ctrl+I": toggleDetails,
+  F5: refreshCurrent,
+  "Ctrl+R": refreshCurrent,
+  "Alt+F1": () => {
+    const target = currentTarget();
+    if (target) showInExplorer(target);
+  },
+};
+
+/** What these do in a browser is of no use here: print, save, zoom, history and so on. */
+const unused = new Set(["P", "S", "O", "G", "U", "J", "H", "L", "=", "-", "0"].map((key) => `Ctrl+${key}`));
 
 export function handleKey(event: KeyboardEvent) {
-  const cmd = state.info?.platform.modifier === "Cmd";
-  const mod = cmd ? event.metaKey : event.ctrlKey;
-  const pressedKey = event.key.toLowerCase();
-  const done = () => {
+  const isHandled = () => {
     event.preventDefault();
     event.stopPropagation();
   };
-  if (event.key === "Escape") {
-    if (state.palette) {
-      closePalette();
-      done();
-      return;
-    }
-    if (closeNewestMessage()) done();
-    return;
-  }
-  if (event.key === "F1" || (mod && event.shiftKey && pressedKey === "p")) {
-    openPalette("command");
-    done();
-    return;
-  }
+  // Ctrl+Tab is the same on every platform, and goes on for as long as Ctrl is held.
   if (event.ctrlKey && event.key === "Tab") {
     walkTabs(event.shiftKey ? -1 : 1);
-    done();
-    return;
+    return isHandled();
   }
-  if (event.key === "F5") {
-    refreshCurrent();
-    done();
-    return;
+  if (event.key === "Escape") {
+    if (state.menu || state.question) return; // they close themselves
+    if (state.palette) closePalette();
+    else if (!closeNewestMessage()) return;
+    return isHandled();
   }
-  if (event.altKey && !mod && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-    goStep(event.key === "ArrowLeft" ? -1 : 1);
-    done();
-    return;
-  }
-  if (mod && event.shiftKey && pressedKey === "t") {
-    reopenClosed();
-    done();
-    return;
-  }
-  if (!mod || event.altKey) return;
-  switch (pressedKey) {
-    case "k":
-      openPalette("search");
-      break;
-    case "i":
-      toggleDetails();
-      break;
-    case "w":
-      closeTab(activeTab());
-      break;
-    case "n":
-      newConnection();
-      break;
-    case "r":
-      refreshCurrent();
-      break;
-    case "f":
-      find();
-      break;
-    case "1":
-      closePaletteIfOpen();
-      focusTree();
-      break;
-    case "2":
-      closePaletteIfOpen();
-      focusPanel();
-      break;
-    case "pagedown":
-      goToNextTab(1);
-      break;
-    case "pageup":
-      goToNextTab(-1);
-      break;
-    case "p":
-    case "s":
-    case "o":
-    case "g":
-    case "u":
-    case "j":
-    case "h":
-    case "l":
-    case "=":
-    case "-":
-    case "0":
-      break; // browser shortcuts that do nothing useful here
-    default:
-      return;
-  }
-  done();
+  const key = nameOfKey(event);
+  if (key in shortcuts) shortcuts[key]();
+  else if (!unused.has(key)) return;
+  isHandled();
 }
 
-/** Ctrl+Tab goes on for as long as Ctrl is held. */
+/** Ctrl+Tab goes on for as long as Ctrl is held. Nobody hears of the key while another window has the focus. */
 export function handleKeyUp(event: KeyboardEvent) {
   if (event.key === "Control") endWalk();
 }
 
-function closePaletteIfOpen() {
+const BACK_BUTTON = 3;
+const FORWARD_BUTTON = 4;
+
+/** The two buttons at the side of a mouse. */
+export function handleMouseUp(event: MouseEvent) {
+  if (event.button !== BACK_BUTTON && event.button !== FORWARD_BUTTON) return;
+  goStep(event.button === BACK_BUTTON ? -1 : 1);
+  event.preventDefault();
+}
+
+function goOutOfPalette(go: () => void) {
   if (state.palette) {
     state.palette = null;
     changed();
   }
+  go();
 }

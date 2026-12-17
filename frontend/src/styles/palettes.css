@@ -1,71 +1,121 @@
-/* Palettes */
+/* Search and the list of actions (palettebox.tsx) */
 
-/* They float over the top and never block the window: no modal dialogs. */
-.palette {
+.palette-shade {
   position: fixed;
-  top: 44px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(820px, 92vw);
-  background: var(--page);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: 0 8px 28px var(--shade);
-  z-index: 10;
+  z-index: 40;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 64px 12px 12px;
+  background: light-dark(rgb(10 25 20 / 0.28), rgb(0 0 0 / 0.5));
+}
+.palette {
   display: flex;
   flex-direction: column;
-  max-height: 70vh;
+  width: min(780px, 100%);
+  max-height: min(620px, 86vh);
+  background: var(--float);
+  box-shadow: 0 16px 48px var(--shade);
 }
-.palette input {
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  padding: var(--space-4) var(--space-5);
-  font-size: var(--size-input);
-  background: transparent;
-}
-.palette ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  flex: 1;
-}
-.palette li {
+.palette-head {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
-  padding: 3px var(--space-5);
-  white-space: nowrap;
-  overflow: hidden;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--nav);
 }
-.palette .hits li {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) 70px minmax(0, 1.6fr) 64px 120px;
+#palette-input {
+  flex: 1;
+  min-width: 80px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 16px;
 }
-.palette .hits li > * {
+#palette-input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+#palette-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+#palette-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 16px;
+}
+#palette-list .icon {
+  color: var(--muted);
+}
+#palette-list [role="option"]:hover {
+  background: var(--hover);
+}
+#palette-list [aria-disabled="true"] {
+  color: var(--muted);
+}
+#palette-list [aria-selected="true"] {
+  background: var(--sel);
+}
+#palette-list [aria-selected="true"] :is(.quiet, .where, kbd, .icon) {
+  color: var(--ink);
+}
+#palette-list .palette-group {
+  min-height: 0;
+  padding-top: 12px;
+  color: var(--muted);
+  font: var(--t-small);
+  overflow-wrap: anywhere;
+}
+#palette-list .palette-group:first-child {
+  padding-top: 4px;
+}
+/* Two columns: the name, and where it is. Both may be long, and neither pushes the other out. */
+.palette-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.palette .hits li .env {
-  justify-self: start;
+/* The places stand under each other, whatever follows them. */
+.palette-name:has(+ .where) {
+  flex: 0 0 48%;
 }
-.palette li.sel {
-  background: var(--sel);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.palette li kbd {
-  margin-left: auto;
-}
-.palette .hits .kind {
-  width: 66px;
-}
-.palette .hits .where {
+.palette .where {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--muted);
+  white-space: nowrap;
 }
-.palette .coverage {
-  border-top: 1px solid var(--line);
-  padding: 5px var(--space-5);
-  font-size: var(--size-small);
-  color: var(--muted);
+
+.palette-foot {
+  flex: none;
+  max-height: 130px;
+  padding: 8px 16px;
+  overflow: auto;
   background: var(--nav);
+  color: var(--muted);
+  font: var(--t-small);
+}
+.palette-foot b {
+  color: var(--ink);
+}
+.hit-reasons:empty {
+  display: none;
 }

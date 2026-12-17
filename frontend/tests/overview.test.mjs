@@ -41,13 +41,13 @@ describe("The page of a database", { skip }, () => {
   });
 
   it("says that a count is only what the login can see, where that is so", async () => {
-    await command(page, "Overview of Reporting on live-main");
+    await command(page, "Open overview", "Reporting, live-main");
     await page.waitFor(`document.querySelector('.contents')?.textContent.includes('what the login can see')`);
     assert.match(await page.text(".contents"), /user-defined types \(could not be counted with this login\)/);
   });
 
   it("gives every reason the program has for a database that cannot be read, and the next step", async () => {
-    await command(page, "Overview of Archive on billing-dev");
+    await command(page, "Open overview", "Archive, billing-dev");
     await page.waitFor(`document.querySelector('.place.here')?.textContent.includes('Archive')`);
     const archive = (await page.core("connections")).value[0].databases.find((d) => d.name === "Archive");
     const band = await page.text(".panel .band");
@@ -57,7 +57,7 @@ describe("The page of a database", { skip }, () => {
   });
 
   it("leads to what in it deserves a look, by keyboard", async () => {
-    await command(page, "Overview of Billing on billing-dev");
+    await command(page, "Open overview", "Billing, billing-dev");
     await page.waitFor(`document.querySelector('.overview .link')`);
     await page.eval(`document.getElementById('panel').focus()`);
     await page.press("ArrowDown");

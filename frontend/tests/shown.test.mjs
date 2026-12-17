@@ -135,7 +135,7 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
   it("joined names are unambiguous, and the engine's own words are escaped", async () => {
     await openSearch(page, "gpj");
     const place = await page.eval(
-      `[...document.querySelectorAll('.palette .hits li')].findIndex(x => x.textContent.includes('javascript'))`,
+      `[...document.querySelectorAll('#palette-list li')].findIndex(x => x.textContent.includes('javascript'))`,
     );
     for (let i = 0; i < place; i++) await page.press("ArrowDown");
     await page.press("Enter");
@@ -178,7 +178,7 @@ describe("Palettes with nothing to pick", { skip }, () => {
       environment: "staging",
     });
     await page.waitFor(
-      `document.querySelector('.palette .hits li.sel')?.textContent.includes('Customers')`,
+      `document.querySelector('#palette-list li[aria-selected=true]')?.textContent.includes('Customers')`,
       3000,
       "a selected hit",
     );
@@ -203,7 +203,7 @@ describe("The TLS badge and the connection form", { skip }, () => {
 
   it("an unverified certificate is named on the row, in the place row and on the form", async () => {
     assert.match(await rowWords(page, "edge-mac"), /^not verified/);
-    await command(page, "Edit connection edge-mac");
+    await command(page, "Connection settings…", "edge-mac,");
     await page.waitFor(
       `document.querySelector('.place.here')?.textContent.includes('certificate not verified')`,
       2000,
@@ -410,7 +410,7 @@ describe("The TLS badge and the connection form", { skip }, () => {
   });
 
   it("the form says that another host or login needs its own password", async () => {
-    await command(page, "Edit connection staging-copy");
+    await command(page, "Connection settings…", "staging-copy, 127");
     await page.waitFor(`document.getElementById('conn-label')?.value === 'staging-copy'`);
     const hint = () => page.text("#hint-conn-password");
     assert.doesNotMatch(await hint(), /not sent to another host/);
@@ -421,7 +421,7 @@ describe("The TLS badge and the connection form", { skip }, () => {
   });
 
   it("a password stays after a refused connect, and is gone after closing the form or disconnecting", async () => {
-    await command(page, "Edit connection staging-copy");
+    await command(page, "Connection settings…", "staging-copy, 127");
     await page.waitFor(`document.getElementById('conn-label')?.value === 'staging-copy'`);
     await page.eval(`${passwordField}.focus()`);
     await page.type("wrong");
@@ -430,18 +430,18 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await page.waitFor(`document.querySelector('.panel [role=alert]')`, 3000, "refusal");
     assert.equal(await page.eval(`${passwordField}.value`), "wrong");
     await page.press("w", ["Ctrl"]);
-    await command(page, "Edit connection staging-copy");
+    await command(page, "Connection settings…", "staging-copy, 127");
     await page.waitFor(`document.getElementById('conn-label')?.value === 'staging-copy'`);
     assert.equal(await page.eval(`${passwordField}.value`), "");
     await page.eval(`${passwordField}.focus()`);
     await page.type("secret");
-    await command(page, "Disconnect fleet-dev"); // another connection: nothing to forget here
+    await command(page, "Disconnect", "fleet-dev,"); // another connection: nothing to forget here
     assert.equal(await page.eval(`${passwordField}.value`), "secret");
     await page.core("connect", { profile: "p-staging", password: "x" });
     await page.waitFor(
       `!document.getElementById('tree').textContent.match(/staging-copy[^]{0,20}not connected/)`,
     );
-    await command(page, "Disconnect staging-copy");
+    await command(page, "Disconnect", "staging-copy, 127");
     await page.waitFor(`${passwordField}.value === ''`, 3000, "password cleared by disconnecting");
   });
 });
@@ -542,7 +542,7 @@ describe("The environment of a connection", { skip }, () => {
     (await page.core("connections")).value.find((c) => c.profile.id === "p-live").profile.environment;
 
   it("is loosened only after a question, whose first answer changes nothing", async () => {
-    await command(page, "Edit connection live-main");
+    await command(page, "Connection settings…", "live-main,");
     await page.waitFor(`document.getElementById('conn-label')?.value === 'live-main'`);
     await choose("dev");
     await pressButton(page, ".connform .dock button", "Save");
@@ -572,7 +572,7 @@ describe("The environment of a connection", { skip }, () => {
   });
 
   it("can be taken back after a database got one of its own", async () => {
-    await command(page, "Set environment of Reporting on live-main to dev");
+    await command(page, "Environment: dev, for Reporting only", "Reporting, live-main");
     await page.waitFor(`document.querySelector('.question')`);
     await pressButton(page, ".question button", "Make it dev");
     const own = async () =>

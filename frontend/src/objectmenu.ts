@@ -1,0 +1,120 @@
+// What can be done with a table, a view or another object, wherever it is
+// shown. What needs its columns or keys can run once they are held, which they
+// are while the object is open.
+import { openFound } from "./lookupActions";
+import type { Menu, MenuItem } from "./menu";
+import { copyItem, copyMenu, detailsItem, noRead } from "./menuitems";
+import { showInExplorer } from "./navigation";
+import { openObject, readObject } from "./objectActions";
+import { openPalette } from "./palette";
+import { placeName } from "./places";
+import { selectList, selectStatement } from "./sqlnames";
+import { dbView, type ObjectTab, openObjectTab, viewOf } from "./store";
+import { joinNames, qualifiedName } from "./text";
+import type { DbObject, Edge, EdgeEnd } from "./types";
+import { endText } from "./edgetext";
+
+const NOT_HELD = "Open it first: they are not read yet";
+
+export function objectMenu(profileId: string, object: DbObject): Menu {
+  const { key, schema, name } = object;
+  const place = { profile: profileId, db: key.db, key };
+  const tab = openObjectTab(profileId, key);
+  return {
+    head: {
+      title: qualifiedName(schema, name),
+      place: placeName(place),
+      environment: dbView(profileId, key.db)?.environment,
+    },
+    groups: [
+      opening(profileId, object),
+      key.class === "table" ? neighbours(profileId, tab) : [],
+      [copying(object, tab)],
+      [
+        readAgain(profileId, object, tab),
+        { label: "Show in explorer", keys: "Alt+F1", run: () => showInExplorer(place) },
+        detailsItem(place),
+      ],
+    ],
+  };
+}
+
+function opening(profileId: string, object: DbObject): MenuItem[] {
+  const { key, schema, name } = object;
+  const isTable = key.class === "table";
+  const open = (view: "source" | "neighbours") => () =>
+    void openObject(profileId, key, schema, name, { view });
+  const shown = qualifiedName(schema, name);
+  return [
+    { label: "Open", keys: "Enter", run: () => void openFound(profileId, object) },
+    {
+      label: "Open in a new tab",
+      keys: "Ctrl+Enter",
+      run: () => void openFound(profileId, object, { keep: true }),
+    },
+    { label: isTable ? "Open generated DDL" : "Open definition", keys: "Shift+Enter", run: open("source") },
+    ...(isTable ? [{ label: "Show neighbours", run: open("neighbours") }] : []),
+    { label: `Find ${shown} in other databases…`, run: () => openPalette("search", name) },
+  ];
+}
+
+function neighbours(profileId: string, tab: ObjectTab | undefined): MenuItem[] {
+  const view = tab && viewOf(tab);
+  const list = (label: string, edges: Edge[] | null | undefined, end: (edge: Edge) => EdgeEnd): MenuItem => {
+    if (!edges?.length) return { label, off: view ? "None that is known here" : NOT_HELD };
+    return {
+      label,
+      note: String(edges.length),
+      items: edges.map((edge) => edgeItem(profileId, end(edge))),
+    };
+  };
+  return [
+    list("Referenced by", view?.referencedBy, (edge) => edge.from),
+    list("References", view?.foreignKeys, (edge) => edge.to),
+  ];
+}
+
+/** Opens the table at one end of a foreign key. */
+export function edgeItem(profileId: string, end: EdgeEnd, label?: string): MenuItem {
+  const name = end.state === "resolved" ? qualifiedName(end.schema, end.name) : endText(end);
+  return {
+    label: label ?? `${name} (${joinNames(end.columns)})`,
+    off: end.state === "resolved" ? undefined : end.reason || endText(end),
+    run: () => void openObject(profileId, end.key, end.schema, end.name),
+  };
+}
+
+function copying(object: DbObject, tab: ObjectTab | undefined): MenuItem {
+  const { key, schema, name } = object;
+  const view = tab && viewOf(tab);
+  const columns = view?.detail?.columns;
+  const definition = view?.source?.definition;
+  const isHidden = definition?.state === "hidden";
+  return copyMenu(
+    copyItem("Name", name, { keys: "Ctrl+C" }),
+    copyItem("Qualified name", qualifiedName(schema, name), { keys: "Ctrl+Shift+C" }),
+    ...(["table", "view"].includes(key.class)
+      ? [
+          copyItem("Columns for a SELECT", columns?.length ? selectList(columns) : undefined, {
+            off: NOT_HELD,
+          }),
+          copyItem("SELECT statement", columns?.length ? selectStatement(schema, name, columns) : undefined, {
+            off: NOT_HELD,
+          }),
+        ]
+      : []),
+    copyItem(key.class === "table" ? "Generated DDL" : "Definition", definition?.text, {
+      off: isHidden ? "The server hides it from this login" : "Its text is not read yet",
+    }),
+  );
+}
+
+function readAgain(profileId: string, object: DbObject, tab: ObjectTab | undefined): MenuItem {
+  const database = dbView(profileId, object.key.db);
+  return {
+    label: "Read again",
+    keys: "F5",
+    off: !tab ? "It is read when you open it" : database && noRead(database),
+    run: () => tab && void readObject(tab),
+  };
+}

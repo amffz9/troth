@@ -59,7 +59,7 @@ describe("A changed server certificate", { skip }, () => {
   it("the command palette reviews it too, and Not now leaves everything as it was", async () => {
     await pressButton(page, ".certificate button", "Not now");
     await page.waitFor(`!document.querySelector('.certificate')`);
-    await command(page, "Review the changed certificate of restarted-dev");
+    await command(page, "Review…", "restarted-dev,");
     await page.waitFor(`document.querySelector('.certificate')`, 3000, "certificate page");
     assert.equal((await wire.calls("acceptCertificate")).length, 0);
   });
