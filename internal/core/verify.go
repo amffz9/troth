@@ -181,8 +181,9 @@ func (c *Core) runVerifyChecks(ctx context.Context, conn m.Conn, capture verifyC
 			}
 		}
 	}
-	c.verifyDetails(ctx, conn, capture, &results[checkV5], &findings)
-	c.verifySources(ctx, conn, capture, &results[checkV5], &findings)
+	timeoutsLeft := timeoutsPerRun
+	c.verifyDetails(ctx, conn, capture, &timeoutsLeft, &results[checkV5], &findings)
+	c.verifySources(ctx, conn, capture, &timeoutsLeft, &results[checkV5], &findings)
 	// The checks that are about the name list or the session mark the names.
 	for _, check := range []int{checkV1, checkV2, checkV3, checkV6} {
 		for _, difference := range results[check].differs {

@@ -111,6 +111,31 @@ func TestVerifyChecksTheColumnsOfUnopenedTables(t *testing.T) {
 	}
 }
 
+// A procedure that lost its last parameter, or a table its last index, is still
+// listed, but no longer has that part of its outline, or none at all.
+func TestDiffNamesNoticesAnOutlineThatIsGone(t *testing.T) {
+	procedure := m.Object{Key: m.ObjectKey{Class: m.ClassProcedure, ID: "1"}, Schema: "dbo", Name: "Recalculate"}
+	table := m.Object{Key: m.ObjectKey{Class: m.ClassTable, ID: "2"}, Schema: "dbo", Name: "Orders"}
+	columns := []m.OutlineColumn{{Name: "Id", Type: "int"}}
+	held := m.NamesAndEdges{Objects: []m.Object{procedure, table}, Outlines: map[m.ObjectKey]m.Outline{
+		procedure.Key: {Parameters: []m.Parameter{{Name: "@From", Type: "date"}}},
+		table.Key:     {Columns: columns, Keys: []m.OutlineKey{{Name: "IX_Id", Columns: []string{"Id"}}}},
+	}}
+	fresh := m.NamesAndEdges{Objects: held.Objects, Outlines: map[m.ObjectKey]m.Outline{table.Key: {Columns: columns}}}
+
+	differences := diffNames(held, fresh)
+
+	if len(differences) != 2 || !strings.Contains(differences[0], "dbo.Orders") || !strings.Contains(differences[1], "dbo.Recalculate") {
+		t.Errorf("want the procedure and the table: %q", differences)
+	}
+
+	// An object that is gone is reported as gone, and not a second time.
+	fresh.Objects = []m.Object{table}
+	if differences := diffNames(held, fresh); len(differences) != 2 {
+		t.Errorf("want one difference for each: %q", differences)
+	}
+}
+
 func TestVerifyReadsHeldObjectsTogether(t *testing.T) {
 	f := newFixture(t, m.EnvDev)
 	f.loadNames(f.profileID, f.billingID)

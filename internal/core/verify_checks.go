@@ -346,8 +346,8 @@ func checkResolution(resolved []resolution, result *checkResult) {
 }
 
 // verifyDetails is V5 for held details.
-func (c *Core) verifyDetails(ctx context.Context, conn m.Conn, capture verifyCapture, result *checkResult, findings *verifyFindings) {
-	c.readAgainForVerify(ctx, conn, capture, kindDetail, sortedKeys(capture.details), func(key m.ObjectKey, answer adapterAnswer) {
+func (c *Core) verifyDetails(ctx context.Context, conn m.Conn, capture verifyCapture, timeoutsLeft *int, result *checkResult, findings *verifyFindings) {
+	c.readAgainForVerify(ctx, conn, capture, timeoutsLeft, kindDetail, sortedKeys(capture.details), func(key m.ObjectKey, answer adapterAnswer) {
 		held := capture.details[key]
 		name := held.Object.Schema + "." + held.Object.Name
 		evidence := answer.read.evidence
@@ -373,8 +373,8 @@ func (c *Core) verifyDetails(ctx context.Context, conn m.Conn, capture verifyCap
 }
 
 // verifySources is V5 for held source text (review 20).
-func (c *Core) verifySources(ctx context.Context, conn m.Conn, capture verifyCapture, result *checkResult, findings *verifyFindings) {
-	c.readAgainForVerify(ctx, conn, capture, kindSource, sortedKeys(capture.sources), func(key m.ObjectKey, answer adapterAnswer) {
+func (c *Core) verifySources(ctx context.Context, conn m.Conn, capture verifyCapture, timeoutsLeft *int, result *checkResult, findings *verifyFindings) {
+	c.readAgainForVerify(ctx, conn, capture, timeoutsLeft, kindSource, sortedKeys(capture.sources), func(key m.ObjectKey, answer adapterAnswer) {
 		held := capture.sources[key]
 		name := held.Object.Schema + "." + held.Object.Name
 		evidence := answer.read.evidence
@@ -401,11 +401,11 @@ func (c *Core) verifySources(ctx context.Context, conn m.Conn, capture verifyCap
 }
 
 // readAgainForVerify reads objects in Verify's own session, many at a time, and
-// hands each answer to compare. A batch that times out is read in halves.
-func (c *Core) readAgainForVerify(ctx context.Context, conn m.Conn, capture verifyCapture, kind unitKind, keys []m.ObjectKey, compare func(m.ObjectKey, adapterAnswer)) {
-	timeoutsLeft := timeoutsPerRun
+// hands each answer to compare. A batch that times out is read in halves while
+// timeoutsLeft, which all reads of one Verify share, lasts.
+func (c *Core) readAgainForVerify(ctx context.Context, conn m.Conn, capture verifyCapture, timeoutsLeft *int, kind unitKind, keys []m.ObjectKey, compare func(m.ObjectKey, adapterAnswer)) {
 	for batch := range slices.Chunk(keys, m.MaxObjectsPerRead) {
-		inHalvesOnTimeout(batch, &timeoutsLeft, func(part []m.ObjectKey, last bool) (timedOut bool) {
+		inHalvesOnTimeout(batch, timeoutsLeft, func(part []m.ObjectKey, last bool) (timedOut bool) {
 			answers, err := c.callAdapterForMany(ctx, conn, capture.ref, kind, part)
 			if isTimeout(err) && !last {
 				return true
@@ -432,10 +432,13 @@ func diffNames(held, fresh m.NamesAndEdges) []string {
 		out = append(out, fmt.Sprintf("the default schema is %s here and %s in a fresh read", held.DefaultSchema, fresh.DefaultSchema))
 	}
 	out = append(out, diffByKey("schema", schemaNames(held.Schemas), schemaNames(fresh.Schemas))...)
-	out = append(out, diffByKey("object", objectNames(held.Objects), objectNames(fresh.Objects))...)
+	freshObjects := objectNames(fresh.Objects)
+	out = append(out, diffByKey("object", objectNames(held.Objects), freshObjects)...)
 	for _, object := range held.Objects {
-		other, ok := fresh.Outlines[object.Key]
-		if ok && !reflect.DeepEqual(held.Outlines[object.Key], other) {
+		// An object that lost its last column or parameter has no outline any
+		// more, so a missing one is compared as an empty one.
+		_, stillListed := freshObjects[object.Key]
+		if stillListed && !reflect.DeepEqual(held.Outlines[object.Key], fresh.Outlines[object.Key]) {
 			out = append(out, fmt.Sprintf("the columns, keys or parameters of %s.%s differ from a fresh read", object.Schema, object.Name))
 		}
 	}

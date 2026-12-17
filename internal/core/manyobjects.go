@@ -10,7 +10,7 @@ import (
 
 // Reading many objects in one adapter call, as Verify does.
 
-// timeoutsPerRun bounds how often one run splits a batch that timed out, so
+// timeoutsPerRun bounds how often one Verify splits a batch that timed out, so
 // that a database full of locks cannot keep it waiting for hours.
 const timeoutsPerRun = 20
 
@@ -51,12 +51,14 @@ func (c *Core) callAdapterForMany(ctx context.Context, conn m.Conn, ref m.Databa
 		for _, result := range results {
 			answers = append(answers, detailAnswer(result.Detail, result.Evidence, result.Err))
 		}
-	default:
+	case kind == kindSource:
 		var results []m.SourceResult
 		results, evidence, err = conn.Sources(callCtx, ref, keys)
 		for _, result := range results {
 			answers = append(answers, sourceAnswer(result.Source, result.Evidence, result.Err))
 		}
+	default:
+		err = fmt.Errorf("objects of kind %s are not read together", kind)
 	}
 	if err == nil && len(answers) != len(keys) {
 		err = &m.Error{Kind: m.ErrInvalidRead, Message: fmt.Sprintf("%d results for %d objects", len(answers), len(keys))}
