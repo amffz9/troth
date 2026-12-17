@@ -2,8 +2,9 @@
 // the window has drawn, so the focus moves a little later, and on a busy
 // machine that can be much later. By then the user may be typing somewhere
 // else, for example a password, and the rest of it must not land in another
-// field in plain sight. So the focus is never taken from a field the user has
-// begun to use meanwhile. Every delayed focus move goes through focusSoon.
+// field in plain sight. Or they may have reached a button, and the Enter meant
+// for it must not go nowhere. So the focus is never taken from a field the user
+// has begun to use meanwhile, nor from a button they moved to. Every delayed focus move goes through focusSoon.
 
 /** Counts clicks, keys and typing, to tell whether the user did anything since. */
 let userActions = 0;
@@ -17,13 +18,16 @@ for (const action of ["pointerdown", "keydown", "input"]) {
  */
 export function focusSoon(choose: () => HTMLElement | null | undefined, frames = 1) {
   const actionsBefore = userActions;
+  const focusedBefore = document.activeElement;
   const afterFrames = (left: number) => {
     if (left > 0) {
       requestAnimationFrame(() => afterFrames(left - 1));
       return;
     }
-    const fieldInUse = userActions !== actionsBefore && isField(document.activeElement);
-    if (!fieldInUse) choose()?.focus();
+    const focused = document.activeElement;
+    const movedToButton = focused !== focusedBefore && !!focused?.matches("button");
+    const inUse = userActions !== actionsBefore && (isField(focused) || movedToButton);
+    if (!inUse) choose()?.focus();
   };
   afterFrames(frames);
 }

@@ -258,6 +258,30 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await page.type("payments-dev");
   });
 
+  it("a button the user has moved to keeps the focus, so Enter on Save is not lost", async () => {
+    // Set up: one form closed and another opened in a window too busy to draw.
+    // The delayed focus moves of both are then still to come.
+    await page.eval(`(() => {
+      window.heldFrames = [];
+      window.realFrame = window.requestAnimationFrame;
+      window.requestAnimationFrame = (draw) => window.heldFrames.push(draw);
+    })()`);
+    await page.press("w", ["Ctrl"]);
+    await page.press("n", ["Ctrl"]);
+    await page.waitFor(`document.querySelector('.connform')?.textContent.includes('New connection')`);
+    const saveButton = `[...document.querySelectorAll('.connform .afoot button')].find((b) => b.textContent === 'Save')`;
+    // Act: a key and a move to the Save button, while the window catches up.
+    await page.press("Tab");
+    await page.eval(`${saveButton}.focus()`);
+    await page.eval(`(() => {
+      window.requestAnimationFrame = window.realFrame;
+      window.heldFrames.forEach((draw) => draw(0));
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Expect: the button still has it.
+    assert.ok(await page.eval(`document.activeElement === ${saveButton}`), await page.focused());
+  });
+
   const passwordField = `document.getElementById('conn-password')`;
 
   it("the form does not move the focus once the user is in it, so a password lands in no other field", async () => {

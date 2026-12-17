@@ -1,7 +1,7 @@
 // The connection form (design §3.1), a tab rather than a dialog. The core
 // validates; the form shows its refusals as given. When the server's
 // certificate changed, the tab shows certificatepanel.tsx instead.
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { changed, conn, type ConnectionTab, state } from "./store";
 import type { TLSPolicy } from "./types";
 import { Banner, Btn, Chip, StateWord, T } from "./ui";
@@ -27,7 +27,9 @@ function ConnectionForm(props: { tab: ConnectionTab }) {
   const savedConnection = tab.profile ? conn(tab.profile) : undefined;
   const pwRef = useRef<HTMLInputElement>(null);
   const labelRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  // As soon as the form is there: a later effect could come after the user has
+  // moved on, and focusSoon would not know.
+  useLayoutEffect(() => {
     const want = tab.focus;
     if (!want) return;
     tab.focus = undefined;
