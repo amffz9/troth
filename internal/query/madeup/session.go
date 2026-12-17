@@ -1,0 +1,191 @@
+// Package madeup is a query session without a server. It follows USE, BEGIN,
+// COMMIT, ROLLBACK and WAITFOR itself and leaves every other statement to a
+// function. The demo and the tests of the query engine use it.
+package madeup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	m "troth/internal/model"
+	"troth/internal/sqltext"
+)
+
+// Answer plays the server for one statement. It returns the server's error, or
+// nil. text is the statement as written.
+type Answer func(database string, statement sqltext.Statement, text string, receive m.QueryReceiver) *m.QueryMessage
+
+// Session implements model.QuerySession.
+type Session struct {
+	// Stamp identifies a database by name; false means that there is none.
+	Stamp func(database string) (m.Stamp, bool)
+	Reply Answer
+	// May is what the login may do besides reading.
+	May []string
+	// Before is called before anything is sent, with the text: the user's
+	// batch, or one of the words place, rights, begin, commit, rollback and
+	// use. An error is returned in place of the answer. May be nil.
+	Before func(ctx context.Context, text string) error
+
+	mu       sync.Mutex
+	database string
+	open     int // BEGIN TRANSACTION without an end
+	closed   bool
+	done     chan struct{}
+}
+
+// Open begins a session in a database.
+func (s *Session) Open(database string) *Session {
+	s.database, s.done = database, make(chan struct{})
+	return s
+}
+
+func lost() error { return &m.Error{Kind: m.ErrInterrupted, Message: "the session has ended"} }
+
+// send stands for the way to the server.
+func (s *Session) send(ctx context.Context, text string) error {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return lost()
+	}
+	if s.Before != nil {
+		if err := s.Before(ctx, text); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *Session) Place(ctx context.Context) (m.QueryPlace, error) {
+	if err := s.send(ctx, "place"); err != nil {
+		return m.QueryPlace{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp, _ := s.Stamp(s.database)
+	return m.QueryPlace{Stamp: stamp, Transactions: s.open}, nil
+}
+
+func (s *Session) Rights(ctx context.Context) ([]string, error) {
+	return s.May, s.send(ctx, "rights")
+}
+
+func (s *Session) SetDatabase(ctx context.Context, name string) error {
+	if err := s.send(ctx, "use"); err != nil {
+		return err
+	}
+	if _, ok := s.Stamp(name); !ok {
+		return &m.Error{Kind: m.ErrOther, Message: fmt.Sprintf("Database '%s' does not exist.", name)}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.database = name
+	return nil
+}
+
+func (s *Session) Begin(ctx context.Context) error {
+	return s.transact(ctx, "begin", func() { s.open++ })
+}
+func (s *Session) Commit(ctx context.Context) error {
+	return s.transact(ctx, "commit", func() { s.open = 0 })
+}
+func (s *Session) Rollback(ctx context.Context) error {
+	return s.transact(ctx, "rollback", func() { s.open = 0 })
+}
+
+func (s *Session) transact(ctx context.Context, text string, change func()) error {
+	if err := s.send(ctx, text); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change()
+	return nil
+}
+
+func (s *Session) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.closed = true
+		close(s.done)
+	}
+	return nil
+}
+
+// Run answers statement by statement. Like SQL Server, it goes on after an
+// error only if the statement could be read at all; here it always stops.
+func (s *Session) Run(ctx context.Context, batch string, receive m.QueryReceiver) error {
+	if err := s.send(ctx, batch); err != nil {
+		return err
+	}
+	for _, statement := range sqltext.Statements(batch) {
+		problem, err := s.one(ctx, statement, batch[statement.Start:statement.End], receive)
+		if err != nil {
+			return err
+		}
+		if problem != nil {
+			problem.Error = true
+			if problem.Line == 0 {
+				problem.Line = 1 + strings.Count(batch[:statement.Start], "\n")
+			}
+			receive.Message(*problem)
+			return nil
+		}
+	}
+	return nil
+}
+
+func (s *Session) one(ctx context.Context, statement sqltext.Statement, text string, receive m.QueryReceiver) (*m.QueryMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch statement.First {
+	case "USE":
+		name := statement.Tokens[len(statement.Tokens)-1].Name
+		if _, ok := s.Stamp(name); !ok {
+			return &m.QueryMessage{Number: 911, Text: fmt.Sprintf("Database '%s' does not exist.", name)}, nil
+		}
+		s.database = name
+		receive.Database(name)
+	case "BEGIN":
+		s.open++
+	case "COMMIT", "ROLLBACK":
+		if s.open == 0 {
+			return &m.QueryMessage{Number: 3902, Text: "The " + statement.First + " TRANSACTION request has no corresponding BEGIN TRANSACTION."}, nil
+		}
+		s.open--
+		if statement.First == "ROLLBACK" {
+			s.open = 0
+		}
+	case "WAITFOR":
+		return nil, s.wait(ctx, statement)
+	default:
+		return s.Reply(s.database, statement, text, receive), nil
+	}
+	return nil, nil
+}
+
+// wait does WAITFOR DELAY 'hh:mm:ss'. The caller holds s.mu, which is let go
+// while waiting.
+func (s *Session) wait(ctx context.Context, statement sqltext.Statement) error {
+	length := time.Second
+	if clock, err := time.Parse("15:04:05", statement.Tokens[len(statement.Tokens)-1].Name); err == nil {
+		length = clock.Sub(clock.Truncate(24 * time.Hour))
+	}
+	s.mu.Unlock()
+	defer s.mu.Lock()
+	select {
+	case <-time.After(length):
+		return nil
+	case <-s.done:
+		return lost()
+	case <-ctx.Done():
+		return &m.Error{Kind: m.ErrDeadline, Message: errors.Join(ctx.Err()).Error()}
+	}
+}

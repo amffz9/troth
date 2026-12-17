@@ -1,0 +1,357 @@
+package query
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"troth/internal/api"
+	m "troth/internal/model"
+	"troth/internal/sqltext"
+)
+
+// DefaultLimit is how many rows of each result are kept when the window does
+// not say; MaxLimit is the most it can ask for.
+const (
+	DefaultLimit = 500
+	MaxLimit     = 100_000
+)
+
+// run is one run of a tab. Engine.mu guards it.
+type run struct {
+	number   int
+	state    api.RunState
+	waiting  string
+	stopping bool
+	began    time.Time
+	ended    *time.Time
+	limit    int
+	results  []*result
+	messages []api.RunMessage
+	failed   bool   // the server reported an error
+	ends     string // COMMIT or ROLLBACK, when that was the last of the text that was sent
+	held     int    // bytes of values that are kept
+}
+
+// chosenText is what the user runs: a text, or the selected part of it.
+type chosenText struct {
+	whole string
+	start int // byte position of the chosen part in whole
+	text  string
+}
+
+func chosenFrom(input api.QueryInput) chosenText {
+	if input.From >= input.To {
+		return chosenText{whole: input.Text, text: input.Text}
+	}
+	start, end := sqltext.ByteAt(input.Text, input.From), sqltext.ByteAt(input.Text, input.To)
+	return chosenText{whole: input.Text, start: start, text: input.Text[start:end]}
+}
+
+// locate turns a place in the chosen part into one of the whole text, as the
+// window counts.
+func (c chosenText) locate(message api.RunMessage, start, end int) api.RunMessage {
+	start, end = start+c.start, end+c.start
+	message.From, message.To = sqltext.UnitsAt(c.whole, start), sqltext.UnitsAt(c.whole, end)
+	message.Line = 1 + strings.Count(c.whole[:start], "\n")
+	return message
+}
+
+// RunQuery starts a run and returns. It fails when the tab may not run; what
+// the text does wrong is told in the run itself.
+func (e *Engine) RunQuery(ctx context.Context, id api.QueryID, input api.QueryInput) (api.QueryView, error) {
+	target, tab, err := e.find(id)
+	if err != nil {
+		return api.QueryView{}, err
+	}
+	defer e.mu.Unlock()
+	if err := tab.mustBeFree(); err != nil {
+		return tab.view(target), err
+	}
+	if right := tab.right(target); !right.Allow {
+		e.checkRightsLocked(tab, target)
+		return tab.view(target), errors.New(strings.TrimSuffix(right.Reason, "."))
+	}
+	if tab.busy != idle {
+		return tab.view(target), errors.New("Troth is still asking the server about this login; try again in a moment")
+	}
+	chosen := chosenFrom(input)
+	if len(sqltext.Statements(chosen.text)) == 0 {
+		return tab.view(target), errors.New("there is nothing to run")
+	}
+	limit := input.Limit
+	if limit <= 0 {
+		limit = DefaultLimit
+	}
+	tab.runs++
+	started := &run{number: tab.runs, state: api.RunRunning, began: e.host.Now(), limit: min(limit, MaxLimit), waiting: "Checking the text"}
+	runCtx, cancel := context.WithCancel(e.root)
+	tab.run, tab.busy, tab.cancel = started, running, cancel
+	e.work.Go(func() {
+		defer cancel()
+		state := e.execute(runCtx, tab, started, chosen)
+		e.finish(tab, started, state)
+	})
+	return tab.view(target), nil
+}
+
+func (e *Engine) finish(tab *tab, ended *run, state api.RunState) {
+	now := e.host.Now()
+	e.mu.Lock()
+	ended.state, ended.ended, ended.waiting, ended.stopping = state, &now, "", false
+	if tab.run == ended {
+		tab.busy, tab.cancel = idle, nil
+	}
+	e.mu.Unlock()
+	e.changed(tab)
+}
+
+// StopQuery asks the server to stop the run. The answer tells how it ended.
+func (e *Engine) StopQuery(ctx context.Context, id api.QueryID) (api.QueryView, error) {
+	target, tab, err := e.find(id)
+	if err != nil {
+		return api.QueryView{}, err
+	}
+	defer e.mu.Unlock()
+	if (tab.busy == running || tab.busy == endingTransaction) && tab.cancel != nil {
+		if tab.busy == running {
+			tab.run.stopping = true
+		}
+		tab.cancel()
+	}
+	return tab.view(target), nil
+}
+
+// say adds a message to a run.
+func (e *Engine) say(on *run, format string, args ...any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	on.add(api.RunMessage{Text: fmt.Sprintf(format, args...)})
+}
+
+func (e *Engine) sayError(on *run, text string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	on.failed = true
+	on.add(api.RunMessage{Text: text, Error: true})
+}
+
+func (e *Engine) waitFor(tab *tab, on *run, format string, args ...any) {
+	e.mu.Lock()
+	on.waiting = fmt.Sprintf(format, args...)
+	e.mu.Unlock()
+	e.changed(tab)
+}
+
+const maxMessages = 1000
+
+func (r *run) add(message api.RunMessage) {
+	if len(r.messages) == maxMessages {
+		r.messages = append(r.messages, api.RunMessage{Text: "There were more messages. Only these are kept."})
+	}
+	if len(r.messages) < maxMessages {
+		r.messages = append(r.messages, message)
+	}
+}
+
+// outdate marks what the messages say about a transaction as no longer true.
+func (r *run) outdate() {
+	if r == nil {
+		return
+	}
+	for i := range r.messages {
+		if !r.messages[i].Error {
+			r.messages[i].Outdated = true
+		}
+	}
+}
+
+// execute checks the text once more and sends it, batch by batch. It stops at
+// the first batch with an error.
+func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenText) api.RunState {
+	target, err := e.host.Target(tab.profile, tab.database)
+	if err != nil {
+		e.sayError(on, wordsOf(err))
+		return api.RunFailed
+	}
+	// The environment may have changed since the window last looked, so this is
+	// decided now, right before anything is sent.
+	if e.refused(tab, on, target, chosen) {
+		return api.RunFailed
+	}
+	e.waitFor(tab, on, "Opening a session in %s", target.Ref.Name)
+	session, err := e.acquire(ctx, tab, target)
+	if err == nil && session.place.Stamp.Evidence.Name != target.Ref.Name {
+		err = session.SetDatabase(ctx, target.Ref.Name)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			e.say(on, "Stopped before anything was sent.")
+			return api.RunCancelled
+		}
+		e.sayError(on, wordsOf(err)+" Nothing was sent.")
+		e.afterFailure(tab, session, err)
+		return api.RunFailed
+	}
+
+	e.waitFor(tab, on, "Waiting for %s to finish the statement", target.Connection)
+	batches := sqltext.Batches(chosen.text)
+	database := target.Ref.Name
+	for i, batch := range batches {
+		for range batch.Times {
+			receiver := &receiver{engine: e, tab: tab, run: on, batch: batch, chosen: chosen, database: database}
+			err = e.send(ctx, session, receiver)
+			database = receiver.database
+			if err != nil || e.hasFailed(on) {
+				break
+			}
+		}
+		if err != nil || e.hasFailed(on) {
+			if left := len(batches) - i - 1; left > 0 {
+				e.say(on, "%s after this one not sent.", counted(left, "batch was", "batches were"))
+			}
+			break
+		}
+	}
+	return e.settle(ctx, tab, on, session, err)
+}
+
+func counted(count int, one, many string) string {
+	if count == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", count, many)
+}
+
+func (e *Engine) hasFailed(on *run) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return on.failed
+}
+
+// refused adds what stops the text to the run, and reports whether anything
+// does.
+func (e *Engine) refused(tab *tab, on *run, target Target, chosen chosenText) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if right := tab.right(target); !right.Allow {
+		on.failed = true
+		on.add(api.RunMessage{Text: right.Reason, Error: true, Refused: true})
+		return true
+	}
+	findings := refusals(target, tab.mode, chosen.text)
+	for _, finding := range findings {
+		on.failed = true
+		on.add(chosen.locate(api.RunMessage{Text: finding.Message, Error: true, Refused: true}, finding.Start, finding.End))
+	}
+	return len(findings) > 0
+}
+
+// errEnoughRows is why a batch is cancelled when nothing of it is needed any
+// more.
+var errEnoughRows = errors.New("enough rows")
+
+// send opens a transaction if the tab's mode wants one, and runs one batch.
+func (e *Engine) send(ctx context.Context, session *openSession, receiver *receiver) error {
+	if err := e.beginIfWanted(ctx, session, receiver); err != nil {
+		return err
+	}
+	e.noteStatements(receiver)
+	batchCtx, stopBatch := context.WithCancelCause(ctx)
+	defer stopBatch(nil)
+	if e.canBeCutShort(receiver.tab, session, receiver.batch) {
+		receiver.enough = func() { stopBatch(errEnoughRows) }
+	}
+	err := session.Run(batchCtx, receiver.batch.Text, receiver)
+	receiver.end()
+	if context.Cause(batchCtx) == errEnoughRows && !isLost(err) {
+		return nil
+	}
+	return err
+}
+
+// noteStatements remembers what a batch is about to do to the transaction.
+func (e *Engine) noteStatements(receiver *receiver) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, statement := range receiver.batch.Statements {
+		switch {
+		case statement.First == "COMMIT" || statement.First == "ROLLBACK":
+			receiver.run.ends = statement.First
+		case receiver.tab.transaction != nil && statement.MayChange():
+			receiver.tab.transaction.look = changedRows(receiver.chosen.text, statement)
+		}
+	}
+}
+
+// canBeCutShort reports a batch that can be cancelled as soon as enough rows
+// are there: nothing follows in it, it changes nothing, and the cancel would
+// not undo an open transaction. Other batches are read to their end.
+func (e *Engine) canBeCutShort(tab *tab, session *openSession, batch sqltext.Batch) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	onlyStatement := len(batch.Statements) == 1 && !batch.Statements[0].MayChange()
+	return onlyStatement && (tab.transaction == nil || !session.place.CancelRollsBack)
+}
+
+// settleWithin is how long the server gets to say where a session stands after
+// a run. Nothing it is asked needs a lock.
+const settleWithin = 15 * time.Second
+
+// settle finds out how the run ended and what the session holds now. The
+// server is asked: a session that answers has finished everything before, also
+// something that was cancelled.
+func (e *Engine) settle(ctx context.Context, tab *tab, on *run, session *openSession, runErr error) api.RunState {
+	stopped := ctx.Err() != nil
+	var place m.QueryPlace
+	err := runErr
+	if !isLost(runErr) {
+		askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleWithin)
+		place, err = session.Place(askCtx)
+		cancel()
+	}
+	if err != nil {
+		return e.settleWithoutAnswer(tab, on, session, stopped, err)
+	}
+	e.adopt(tab, on, session, place)
+	if runErr != nil && !stopped {
+		e.sayError(on, wordsOf(runErr))
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if moved := place.Stamp.Evidence.Name; moved != session.target.Ref.Name {
+		on.add(api.RunMessage{Text: fmt.Sprintf("The text ended in %s. The next run starts in %s again.", moved, session.target.Ref.Name)})
+	}
+	switch {
+	case stopped && runErr != nil:
+		on.add(api.RunMessage{Text: "The server confirmed that nothing of this runs any more. What had finished before that stays as it is."})
+		return api.RunCancelled
+	case on.failed:
+		return api.RunFailed
+	case stopped:
+		return api.RunFinishedFirst
+	}
+	return api.RunDone
+}
+
+// settleWithoutAnswer ends a run whose session does not answer any more.
+func (e *Engine) settleWithoutAnswer(tab *tab, on *run, session *openSession, stopped bool, err error) api.RunState {
+	e.sayError(on, wordsOf(err)+" The session was closed.")
+	e.afterFailure(tab, session, &m.Error{Kind: m.ErrInterrupted, Message: err.Error()})
+	if stopped || isLost(err) {
+		return api.RunUnknown
+	}
+	return api.RunFailed
+}
+
+// afterFailure closes the session if the error means that it is of no use, and
+// lets the host look after the connection.
+func (e *Engine) afterFailure(tab *tab, session *openSession, err error) {
+	if session == nil || !isLost(err) {
+		return
+	}
+	e.dropSession(tab, session)
+	e.host.SessionLost(session.target)
+}
