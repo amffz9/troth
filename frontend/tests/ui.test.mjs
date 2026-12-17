@@ -793,13 +793,10 @@ describe("Object extras, warnings, a narrow page and the connection form", { ski
     await page.waitFor(`document.querySelector('.details')`);
     await page.eval(`document.getElementById('splitter').focus()`);
     for (let i = 0; i < 4; i++) await page.press("ArrowRight", ["Shift"]);
-    const width = await page.eval(`document.getElementById('panel').clientWidth`);
-    assert.ok(width < 620, "the page is " + width + " px wide");
-    // Expect: each ends inside the page's width.
-    const outside =
-      await page.eval(`(() => { const right = document.getElementById('panel').getBoundingClientRect().right + 1;
-      return ['.place.here', '.tab.on', '.views', '.place-side'].filter(one => document.querySelector(one).getBoundingClientRect().right > right); })()`);
-    assert.deepEqual(outside, []);
+    await page.waitFor(`document.getElementById('panel').clientWidth < 620`, 3000, "a narrow page");
+    // Expect: each ends inside the page's width, once the rows have been drawn for it.
+    await page.waitFor(`(() => { const right = document.getElementById('panel').getBoundingClientRect().right + 1;
+      return ['.place.here', '.tab.on', '.views', '.place-side'].filter(one => document.querySelector(one).getBoundingClientRect().right > right).length === 0; })()`);
     for (let i = 0; i < 4; i++) await page.press("ArrowLeft", ["Shift"]);
     await page.press("i", ["Ctrl"]);
   });
