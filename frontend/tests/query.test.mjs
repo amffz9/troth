@@ -42,6 +42,8 @@ async function newQuery(page, database = "Billing") {
 
 /** Replaces the whole text, without taking a suggestion. */
 async function write(page, text) {
+  await page.press("2", ["Ctrl"]); // the focus may be in the results
+  await editorHasFocus(page);
   await page.press("a", ["Ctrl"]);
   await page.type(text);
 }
@@ -220,6 +222,7 @@ describe("A query and its results", { skip }, () => {
     await page.waitFor(`document.getElementById('query-run').textContent.includes('selection')`);
     await page.press("Enter", ["Ctrl"]);
     await page.waitFor(`document.querySelector('.result-grid thead')?.textContent.includes('two')`);
+    await page.waitFor(`document.querySelector('.run-end')?.textContent`);
     assert.equal((await resultTabs(page)).filter((name) => name.startsWith("Result")).length, 1);
   });
 
@@ -305,6 +308,7 @@ describe("Changes", { skip }, () => {
     await page.waitFor(`document.querySelector('.result-foot .btn')`);
     await pressButton(page, ".result-foot .btn", "Run again");
     await page.waitFor(`document.querySelector('.question')?.textContent.includes('second time')`);
+    await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
     await page.press("Escape");
     await page.waitFor(`!document.querySelector('.question')`);
   });
@@ -402,6 +406,8 @@ describe("The text of a query", { skip }, () => {
   it("can be left by keyboard: Tab indents, and after Escape it leaves", async () => {
     await page.rowKey("fleet-dev", "Enter");
     await command(page, "New query…", "fleet-dev,");
+    await page.waitFor(`document.querySelector('.palette-head')?.textContent.includes('New query in')`);
+    await page.waitFor(`document.querySelector('#palette-list [aria-selected=true]')`);
     await page.press("Enter"); // the first of its databases
     await editorHasFocus(page);
     await page.press("Tab");

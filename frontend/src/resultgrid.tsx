@@ -16,6 +16,9 @@ const ROW_HEIGHT = 22;
 const HEAD_HEIGHT = 27;
 const OVERSCAN = 10;
 
+/** What stands over a column such as that of SELECT 1. */
+const NO_NAME = "no name";
+
 /** In characters. */
 const NARROWEST = 5;
 const WIDEST = 44;
@@ -112,9 +115,10 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
                   key={i}
                   scope="col"
                   class={isNumeric(column.type) ? "right" : ""}
-                  title={vis(`${column.name || "(no name)"} ${column.type}`)}
+                  title={vis(`${column.name || NO_NAME} ${column.type}`)}
                 >
-                  {column.name ? <T text={column.name} /> : <i>no name</i>} <small>{vis(column.type)}</small>
+                  {column.name ? <T text={column.name} /> : <i>{NO_NAME}</i>}{" "}
+                  <small>{vis(column.type)}</small>
                 </th>
               ))}
             </tr>
@@ -188,7 +192,8 @@ function useWidths(tab: QueryTab, run: QueryRun, index: number, columns: QueryCo
   const held = Array.from({ length: rows }, (_, row) => rowAt(tab, run, index, row)).filter((row) => !!row);
   if (held.length > measured.current.rows) {
     const widths = columns.map(({ name, type }, i) => {
-      const longest = Math.max(name.length + type.length + 1, ...held.map((row) => row[i]?.length || 6));
+      const title = (name || NO_NAME).length + type.length + 2;
+      const longest = Math.max(title, ...held.map((row) => row[i]?.length || 6));
       return Math.round(Math.min(WIDEST, Math.max(NARROWEST, longest)) * CHARACTER + PADDING);
     });
     measured.current = { rows: held.length, widths };
@@ -232,7 +237,7 @@ const FITS = 24;
 function aboutMarked(tab: QueryTab, run: QueryRun, index: number): string | undefined {
   const { row, column } = tab.cell;
   const result = run.results![index];
-  const name = result.columns?.[column]?.name || "no name";
+  const name = result.columns?.[column]?.name || NO_NAME;
   const values = row < result.rows ? rowAt(tab, run, index, row) : undefined;
   const value = values?.[column];
   if (value === undefined) return undefined;

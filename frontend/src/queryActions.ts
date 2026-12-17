@@ -156,6 +156,8 @@ async function tell(tab: QueryTab, method: string, args: Record<string, unknown>
 
 /** Runs what is selected, or else everything. */
 export async function runQuery(tab: QueryTab) {
+  if (tab.held?.run?.state === "running")
+    return say("A statement is running. Stop it first.", { tone: "warn", about: "run" });
   const text = textOf(tab);
   const selected = selectionOf(tab);
   const toRun = selected.from < selected.to ? text.slice(selected.from, selected.to) : text;
