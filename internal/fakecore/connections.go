@@ -162,6 +162,9 @@ func (f *Fake) Disconnect(ctx context.Context, id m.ProfileID) error {
 func (f *Fake) disconnect(conn *fakeConnection, message string) {
 	conn.session++
 	conn.transport, conn.since, conn.message = api.Disconnected, f.now(), message
+	for _, ended := range f.Engine.ConnectionEnded(conn.profile.ID) {
+		f.emit(api.Event{Profile: conn.profile.ID, Query: ended})
+	}
 	for _, db := range conn.dbs {
 		db.endSession()
 	}

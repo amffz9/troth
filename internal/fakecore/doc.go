@@ -14,6 +14,8 @@
 //   - rules.go: decisions, marks and counts.
 //   - connections.go, accept.go, names.go, objects.go, search.go,
 //     details.go: the api.Core methods, one subject per file.
+//   - queries.go, answers.go: query tabs, on sessions without a server, and
+//     the rows they get.
 //   - dataset.go: the made-up connections and what each one shows.
 //   - builders.go, ddl.go, hostile.go: helpers for the data set.
 //   - listed.go: constraints, triggers and schemas, listed as a server does.

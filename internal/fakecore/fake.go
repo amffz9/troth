@@ -11,17 +11,20 @@ import (
 
 	"troth/internal/api"
 	m "troth/internal/model"
+	"troth/internal/query"
 )
 
 // New returns the demo data set.
 func New() *Fake {
 	f := &Fake{subs: map[int]func(api.Event){}, Delay: 250 * time.Millisecond, now: time.Now}
+	f.Engine = query.NewEngine(queryHost{f})
 	build(f)
 	return f
 }
 
 // Fake implements api.Core in memory.
 type Fake struct {
+	*query.Engine  // the query tabs
 	mu             sync.Mutex
 	conns          []*fakeConnection
 	subs           map[int]func(api.Event)
@@ -130,7 +133,10 @@ func (f *Fake) Subscribe(listener func(api.Event)) func() {
 	}
 }
 
-func (f *Fake) Close() error { return nil }
+func (f *Fake) Close() error {
+	f.Engine.Close()
+	return nil
+}
 
 func (f *Fake) conn(id m.ProfileID) (*fakeConnection, error) {
 	for _, c := range f.conns {

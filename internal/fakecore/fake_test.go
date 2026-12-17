@@ -409,3 +409,71 @@ func TestDisconnectWhileConnectingStays(t *testing.T) {
 		t.Fatalf("the earlier connect undid the disconnect: %s", transport)
 	}
 }
+
+// The demo's query tabs follow the rules of the real ones; only the rows are
+// invented.
+func TestQueriesInTheDemo(t *testing.T) {
+	f := New()
+	f.Delay = 0
+	defer f.Close()
+	run := func(id m.ProfileID, db m.DatabaseID, text string) (api.QueryID, api.QueryView) {
+		t.Helper()
+		tab, err := f.OpenQuery(t.Context(), id, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 500 { // on live, the login's rights are looked up first
+			if tab, _ = f.Query(t.Context(), tab.ID); tab.Right.Allow {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if _, err := f.RunQuery(t.Context(), tab.ID, api.QueryInput{Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		for range 500 {
+			view, err := f.Query(t.Context(), tab.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.Run.State != api.RunRunning {
+				return tab.ID, view
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("the run does not end")
+		return "", api.QueryView{}
+	}
+	var dev, live *fakeConnection
+	for _, conn := range f.conns {
+		switch conn.profile.ID {
+		case "p-billing":
+			dev = conn
+		case "p-live":
+			live = conn
+		}
+	}
+	table := ""
+	for _, object := range dev.dbs[0].objects {
+		if object.obj.Key.Class == m.ClassTable && table == "" {
+			table = "[" + object.obj.Schema + "].[" + object.obj.Name + "]"
+		}
+	}
+	id, view := run(dev.profile.ID, dev.dbs[0].id, "SELECT * FROM "+table+"; SELECT 1 AS One, 'a' AS Letter")
+	if view.Run.State != api.RunDone || len(view.Run.Results) != 2 {
+		t.Fatalf("on dev: %+v", view.Run)
+	}
+	rows, err := f.QueryRows(t.Context(), id, api.RowsWanted{Run: view.Run.Number, Result: 1, Count: 10})
+	if err != nil || len(rows.Rows) != 1 || *rows.Rows[0][0] != "1" || *rows.Rows[0][1] != "a" {
+		t.Errorf("rows %+v, %v", rows, err)
+	}
+	if _, view = run(dev.profile.ID, dev.dbs[0].id, "SELECT * FROM dbo.NoSuchTable"); view.Run.State != api.RunFailed {
+		t.Errorf("a table that does not exist: %+v", view.Run)
+	}
+	if _, view = run(dev.profile.ID, dev.dbs[0].id, "DELETE "+table); !view.Transaction.Open {
+		t.Errorf("after a change no transaction is open: %+v", view)
+	}
+	if _, view = run(live.profile.ID, live.dbs[0].id, "DELETE dbo.Orders"); view.Run.State != api.RunFailed {
+		t.Errorf("a change on live: %+v", view.Run)
+	}
+}
