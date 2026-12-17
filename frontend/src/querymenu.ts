@@ -64,13 +64,16 @@ export function queryMenu(tab: QueryTab): Menu {
         { label: "Select all", keys: "Ctrl+A", run: () => selectAllText(tab) },
         { label: "Find in this text…", keys: "Ctrl+F", run: findInEditor },
       ],
-      [
-        { label: "Move to another database…", off: cannotMove(tab), run: () => chooseOtherPlace(tab) },
-        fullNamesItem(),
-      ],
+      [moveItem(tab), fullNamesItem()],
     ],
   };
 }
+
+export const moveItem = (tab: QueryTab): MenuItem => ({
+  label: "Move to another database…",
+  off: cannotMove(tab),
+  run: () => chooseOtherPlace(tab),
+});
 
 export const fullNamesItem = (): MenuItem => ({
   label: "Write names as Database.schema.Table",

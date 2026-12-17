@@ -6,7 +6,7 @@ import type { Menu, MenuItem } from "./menu";
 import { objectMenu } from "./objectmenu";
 import { closeTabs, isPreview, keepTab, placeOfTab, tabsIn } from "./opentabs";
 import { placeName } from "./places";
-import { queryMenu } from "./querymenu";
+import { moveItem, queryMenu } from "./querymenu";
 import { reopenClosed } from "./reopen";
 import { conn, dbView, objectTitle, type Place, state, type Tab, tabPlace } from "./store";
 import { tabInFull, tabName } from "./tabtext";
@@ -50,7 +50,7 @@ export function tabMenu(tab: Tab): Menu {
       ],
       isPreview(tab) ? [{ label: "Keep this tab", run: () => keepTab(tab) }] : [],
       ...(tab.kind === "object" ? pageMenu(tab).groups.slice(1) : []),
-      ...(tab.kind === "query" ? pageMenu(tab).groups : []),
+      tab.kind === "query" ? [moveItem(tab)] : [],
     ],
   };
 }

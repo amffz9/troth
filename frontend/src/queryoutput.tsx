@@ -177,7 +177,7 @@ function Elsewhere(props: { tab: QueryTab; database: string; isUnsure: boolean }
 
 /** How a run ended. A cancel has three ends, and "not known" is never rounded to one of the others. */
 function HowItEnded(props: { run: QueryRun }) {
-  const { state, began, ended, results } = props.run;
+  const { number, state, began, ended, results } = props.run;
   const took = ended ? duration(Date.parse(ended) - Date.parse(began)) : "";
   const words: Record<Exclude<QueryRun["state"], "running">, ComponentChildren> = {
     done: `${hhmmss(ended)}, ${took}`,
@@ -196,7 +196,7 @@ function HowItEnded(props: { run: QueryRun }) {
     unknown: <b class="t-bad">Not known whether it stopped</b>,
   };
   return (
-    <span class="run-end" role="status">
+    <span class="run-end" role="status" data-run={number}>
       {state !== "running" && words[state]}
     </span>
   );
