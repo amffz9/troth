@@ -12,6 +12,7 @@ import (
 	"troth/internal/api"
 	"troth/internal/config"
 	m "troth/internal/model"
+	"troth/internal/query"
 )
 
 // ErrClosed is returned after Close.
@@ -19,6 +20,8 @@ var ErrClosed = errors.New("troth core is closed")
 
 // Core implements api.Core.
 type Core struct {
+	*query.Engine // the user's own SQL: the methods of api.Queries (queries.go)
+
 	adapter m.Adapter
 	creds   Credentials
 	store   *config.Store
@@ -84,6 +87,7 @@ func New(adapter m.Adapter, creds Credentials, store *config.Store, clock Clock,
 		dispatchDone: make(chan struct{}),
 		closeDone:    make(chan struct{}),
 	}
+	c.Engine = query.NewEngine(queryHost{c})
 	for _, settings := range store.Profiles() {
 		c.profiles[settings.ID] = newProfState(settings, c.clock.Now())
 	}
@@ -105,6 +109,7 @@ func (c *Core) Close() error {
 	c.closed = true
 	c.mu.Unlock()
 	c.stop()
+	c.Engine.Close()
 	c.wg.Wait()
 	c.mu.Lock()
 	var conns []m.Conn

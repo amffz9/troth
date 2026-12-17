@@ -176,6 +176,7 @@ func (c *Core) disconnectLocked(profile *profileState, why string) m.Conn {
 	if conn != nil {
 		c.staleProfileLocked(profile, fmt.Sprintf("Disconnected at %s: %s.", timeText(profile.since), why))
 	}
+	c.queriesEndedLocked(profile)
 	c.emitLocked(profile.settings.ID, "", nil)
 	return conn
 }

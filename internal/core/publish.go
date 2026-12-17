@@ -227,6 +227,7 @@ func (c *Core) loseConnectionLocked(profile *profileState, err error) m.Conn {
 		database.availability = api.AvailUnknown
 	}
 	c.staleProfileLocked(profile, fmt.Sprintf("Connection lost at %s: %s.", timeText(profile.since), errorMessage(err)))
+	c.queriesEndedLocked(profile)
 	c.emitLocked(profile.settings.ID, "", nil)
 	return conn
 }

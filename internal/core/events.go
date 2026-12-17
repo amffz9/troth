@@ -32,7 +32,11 @@ func (c *Core) emitLocked(profileID m.ProfileID, databaseID m.DatabaseID, key *m
 		heldKey := *key
 		copied = &heldKey
 	}
-	c.pending = append(c.pending, api.Event{Profile: profileID, Database: databaseID, Key: copied})
+	c.queueLocked(api.Event{Profile: profileID, Database: databaseID, Key: copied})
+}
+
+func (c *Core) queueLocked(event api.Event) {
+	c.pending = append(c.pending, event)
 	select {
 	case c.wake <- struct{}{}:
 	default: // a signal is already pending

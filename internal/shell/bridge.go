@@ -102,6 +102,38 @@ type (
 		Database m.DatabaseID `json:"database"`
 		Key      *m.ObjectKey `json:"key"`
 	}
+	queryArgs struct {
+		Query api.QueryID `json:"query"`
+	}
+	closeQueryArgs struct {
+		Query   api.QueryID `json:"query"`
+		Discard bool        `json:"discard"`
+	}
+	moveQueryArgs struct {
+		Query    api.QueryID  `json:"query"`
+		Profile  m.ProfileID  `json:"profile"`
+		Database m.DatabaseID `json:"database"`
+	}
+	runQueryArgs struct {
+		Query api.QueryID     `json:"query"`
+		Input *api.QueryInput `json:"input"`
+	}
+	queryRowsArgs struct {
+		Query api.QueryID    `json:"query"`
+		Rows  api.RowsWanted `json:"rows"`
+	}
+	completeQueryArgs struct {
+		Query  api.QueryID          `json:"query"`
+		Wanted api.CompletionWanted `json:"wanted"`
+	}
+	transactionModeArgs struct {
+		Query api.QueryID         `json:"query"`
+		Mode  api.TransactionMode `json:"mode"`
+	}
+	endTransactionArgs struct {
+		Query  api.QueryID `json:"query"`
+		Commit *bool       `json:"commit"`
+	}
 )
 
 // methods is everything the window can ask for, by name.
@@ -182,6 +214,54 @@ var methods = map[string]method{
 	"verify": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
 		return b.core.Verify(ctx, args.Profile, args.Database)
 	}),
+
+	// Queries: the user's own SQL.
+	"openQuery": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
+		return b.core.OpenQuery(ctx, args.Profile, args.Database)
+	}),
+	"queries": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
+		return b.core.Queries(ctx), nil
+	}),
+	"query": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
+		return b.core.Query(ctx, args.Query)
+	}),
+	"closeQuery": takes(func(ctx context.Context, b *Bridge, args closeQueryArgs) (any, error) {
+		return nil, b.core.CloseQuery(ctx, args.Query, args.Discard)
+	}),
+	"moveQuery": takes(func(ctx context.Context, b *Bridge, args moveQueryArgs) (any, error) {
+		return b.core.MoveQuery(ctx, args.Query, args.Profile, args.Database)
+	}),
+	"runQuery": takes(func(ctx context.Context, b *Bridge, args runQueryArgs) (any, error) {
+		if args.Input == nil {
+			return nil, errors.New("missing query text")
+		}
+		return b.core.RunQuery(ctx, args.Query, *args.Input)
+	}),
+	"stopQuery": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
+		return b.core.StopQuery(ctx, args.Query)
+	}),
+	"queryRows": takes(func(ctx context.Context, b *Bridge, args queryRowsArgs) (any, error) {
+		return b.core.QueryRows(ctx, args.Query, args.Rows)
+	}),
+	"setTransactionMode": takes(func(ctx context.Context, b *Bridge, args transactionModeArgs) (any, error) {
+		return b.core.SetTransactionMode(ctx, args.Query, args.Mode)
+	}),
+	"endTransaction": takes(func(ctx context.Context, b *Bridge, args endTransactionArgs) (any, error) {
+		if args.Commit == nil {
+			return nil, errors.New("missing whether to commit")
+		}
+		return b.core.EndTransaction(ctx, args.Query, *args.Commit)
+	}),
+	"allowOnLive": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
+		return b.core.AllowOnLive(ctx, args.Query)
+	}),
+	"dismissNotice": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
+		return b.core.DismissNotice(ctx, args.Query)
+	}),
+	"completeQuery": takes(func(ctx context.Context, b *Bridge, args completeQueryArgs) (any, error) {
+		return b.core.CompleteQuery(ctx, args.Query, args.Wanted)
+	}),
+
 	"warnings": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
 		return b.core.Warnings(ctx), nil
 	}),
