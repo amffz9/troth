@@ -72,6 +72,8 @@ export interface DatabaseView {
   environment: Environment;
   /** Its exception to the connection's environment, or empty. */
   ownEnvironment: Environment;
+  /** Advances when everything held for this database is thrown away. Views of different generations never go together. */
+  generation?: number;
   identity: IdentityState;
   /** From connecting until it was checked and its names were read. */
   opening: boolean;

@@ -9,6 +9,8 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     target: "es2022",
+    // light-dark() in styles/theme.css is left as written. WebView2 and Safari 17.5 know it.
+    cssTarget: ["chrome123", "safari17.5"],
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
     cssCodeSplit: false,

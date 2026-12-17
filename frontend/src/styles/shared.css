@@ -1,53 +1,3 @@
-/* ---- Shared: buttons ---- */
-
-.btn {
-  background: var(--colour-pane);
-  border: 1px solid var(--colour-line);
-  border-radius: var(--radius);
-  padding: var(--space-1) var(--space-4);
-  cursor: default;
-  white-space: nowrap;
-}
-.btn:hover {
-  background: var(--colour-pane-alt);
-}
-.btn.small {
-  padding: 0 var(--space-3);
-  font-size: var(--size-small);
-  line-height: 18px;
-}
-.btn.primary {
-  border-color: var(--colour-focus);
-  color: var(--colour-focus);
-  font-weight: 600;
-}
-.btn.warn {
-  border-color: var(--colour-warn-line);
-  color: var(--colour-warn);
-}
-.btn.danger {
-  border-color: var(--colour-bad-line);
-  color: var(--colour-bad);
-  font-weight: 600;
-}
-.btn[disabled] {
-  opacity: 0.55;
-}
-/* Buttons that do not look like one. */
-button.link,
-.tab button,
-.subtabs button {
-  background: none;
-  border: 0;
-}
-button.link {
-  padding: 0;
-  color: var(--colour-link);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
 /* ---- Shared: state words, environments, connection swatches ---- */
 
 /* A tone is the colour of a state word, a tag or a banner. The word is always shown; colour is extra. */
@@ -62,53 +12,33 @@ button.link {
   font-weight: 400;
 }
 .t-quiet {
-  color: var(--colour-muted);
+  color: var(--muted);
   font-weight: 400;
   letter-spacing: 0;
 }
 .t-ok {
-  color: var(--colour-ok);
+  color: var(--connected);
 }
 .t-info {
-  color: var(--colour-info);
-  --tone-line: var(--colour-info);
+  color: var(--info);
+  --tone-line: var(--info);
   --tone-background: transparent;
 }
 .t-warn {
-  color: var(--colour-warn);
-  --tone-line: var(--colour-warn-line);
-  --tone-background: var(--colour-warn-background);
+  color: var(--warn);
+  --tone-line: var(--warn);
+  --tone-background: var(--warn-field);
 }
 .t-bad {
-  color: var(--colour-bad);
-  --tone-line: var(--colour-bad-line);
-  --tone-background: var(--colour-bad-background);
+  color: var(--bad);
+  --tone-line: var(--bad);
+  --tone-background: var(--bad-field);
 }
 .st.t-warn,
 .st.t-bad {
   background: var(--tone-background);
   padding: 0 var(--space-2);
   border-radius: var(--radius-small);
-}
-/* Tags: an environment, and the glyph of a connection on its colour. */
-.env,
-.chip {
-  font: 600 var(--size-tag) var(--font-mono);
-  padding: 0 3px;
-  border-radius: var(--radius-small);
-}
-.env {
-  letter-spacing: 0.04em;
-  border: 1px solid var(--colour-line);
-}
-.env.t-warn,
-.env.t-bad {
-  border-color: var(--tone-line);
-}
-.chip {
-  color: var(--colour-on-swatch);
-  min-width: 20px;
-  text-align: center;
 }
 .chip-wrap {
   display: inline-flex;
@@ -122,47 +52,6 @@ button.link {
   unicode-bidi: isolate;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* The colours a connection can have, the same in both themes (connectionSwatch.ts). */
-.c-teal {
-  background: #1d7f7a;
-}
-.c-red {
-  background: #b3261e;
-}
-.c-green {
-  background: #3b7d3f;
-}
-.c-amber {
-  background: #a86b00;
-}
-.c-blue {
-  background: #2a62b0;
-}
-.c-grey {
-  background: #6a6e75;
-}
-.c-purple {
-  background: #6a4a9c;
-}
-.c-olive {
-  background: #6b6b1f;
-}
-.c-orange {
-  background: #b85a12;
-}
-.c-pink {
-  background: #a43c72;
-}
-.c-brown {
-  background: #7a5233;
-}
-.c-cyan {
-  background: #1b7894;
-}
-.c-unknown {
-  background: #555;
 }
 
 /* ---- Shared: banners ---- */
@@ -185,7 +74,7 @@ button.link {
   content: "· ";
 }
 .tls-badge {
-  border: 1px solid var(--colour-bad-line);
+  border: 1px solid var(--bad);
   border-radius: var(--radius-small);
 }
 
@@ -202,7 +91,7 @@ table.grid th {
   text-align: left;
   font-weight: 500;
   font-size: var(--size-label);
-  color: var(--colour-faint);
+  color: var(--muted);
   padding: 1px var(--space-4) 1px 0;
 }
 table.grid td {
@@ -229,16 +118,16 @@ table.grid td.nowrap {
 table.grid td.num,
 table.grid th.num {
   text-align: right;
-  color: var(--colour-faint);
-  font-family: var(--font-mono);
+  color: var(--muted);
+  font-family: var(--mono);
   font-size: var(--size-small);
   padding-right: var(--space-5);
 }
 table.grid tbody tr:hover td {
-  background: var(--colour-pane-alt);
+  background: var(--nav);
 }
 table.grid .type {
-  color: var(--colour-info);
+  color: var(--info);
 }
 table.grid .def {
   white-space: pre-wrap;
@@ -254,14 +143,13 @@ table.grid .def {
 /* ---- Shared: fields ---- */
 
 select,
-.filter input,
-.connform input:not([type="checkbox"]) {
-  border: 1px solid var(--colour-line);
+.filter input {
+  border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
 select {
-  background: var(--colour-pane);
+  background: var(--page);
   padding: 1px var(--space-2);
 }
 
@@ -273,14 +161,14 @@ select {
 .afoot {
   display: flex;
   align-items: center;
-  background: var(--colour-pane);
+  background: var(--page);
   position: sticky;
 }
 .ohead,
 .dhead {
   top: 0;
   padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--colour-line-light);
+  border-bottom: 1px solid var(--hair);
 }
 .ohead {
   flex-wrap: wrap;
@@ -295,13 +183,13 @@ select {
   flex-wrap: wrap;
   gap: var(--space-5);
   padding: var(--space-4) var(--space-5);
-  border-top: 1px solid var(--colour-line-light);
+  border-top: 1px solid var(--hair);
 }
 .small-heading {
   font-size: var(--size-label);
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: var(--colour-muted);
+  color: var(--muted);
 }
 .hint {
   margin: var(--space-3) var(--space-5);

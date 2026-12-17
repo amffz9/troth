@@ -15,16 +15,21 @@ import {
   closePalette,
   command,
   header,
+  isOpen,
+  isRead,
+  isSettled,
   openSearch,
   panel,
   pressButton,
-  rowText,
+  footOf,
+  rowTitle,
+  rowWords,
   session,
   skip,
 } from "./scene.mjs";
 
 describe(
-  "U1: every row of 6.2 and mark of 6.3 is shown with its word, glyph and the core's reason",
+  "U1: every row of 6.2 and mark of 6.3 is shown with its word and the core's reason",
   { skip },
   () => {
     let started, page;
@@ -33,45 +38,51 @@ describe(
       page = started.page;
       await page.rowKey("billing-dev", "Enter");
       await page.rowKey("live-main", "Enter");
-      await page.rowKey("old-dev", "Enter");
+      await page.rowKey("old-dev", "ArrowRight");
     });
     after(async () => {
       await started?.stop();
     });
 
     it("the transport states have their word", async () => {
-      const treeText = await page.text("#tree");
-      for (const word of [
-        "● CONNECTED",
-        "◌ CONNECTING",
-        "○ DISCONNECTED",
-        "⚠ NO ENGINE",
-        "✕ LOGIN REFUSED",
-        "✕ UNREACHABLE",
-      ]) {
-        assert.ok(treeText.replaceAll(" ", "").includes(word.replaceAll(" ", "")), `tree lacks ${word}`);
-      }
+      for (const [name, words] of [
+        ["edge-mac", /connecting…/],
+        ["staging-copy", /^not connected$/],
+        ["qa-box", /^no engine answers$/],
+        ["ci-sql", /^login refused$/],
+        ["old-dev", /^unreachable$/],
+      ])
+        assert.match(await rowWords(page, name), words);
+      // A connected one needs no word. It has the dot.
+      assert.ok(
+        await page.eval(
+          `!![...document.querySelectorAll('.trow')].find(r => r.textContent.includes('live-main')).querySelector('.dot')`,
+        ),
+      );
     });
 
     it("row 1, identity changed: tree word, refusal reason as given, history label", async () => {
       const ledgerNames = (await page.core("names", { profile: "p-billing", database: "p-billing/ledger" }))
         .value;
-      assert.ok((await rowText(page, "Ledger")).includes("⚠DIFFERENT DATABASE"));
+      assert.equal(await rowWords(page, "Ledger"), "different database");
       await page.rowKey("Ledger", "Enter", { exact: true });
       await page.waitFor(
-        `document.getElementById('tree').textContent.includes('HISTORY: read from the database')`,
+        `document.getElementById('tree').textContent.includes('Read from the database seen before')`,
       );
       assert.ok(
-        (await page.text("#tree")).includes(ledgerNames.database.show.reason),
+        (await footOf(page, "Ledger")).includes(ledgerNames.database.show.reason),
         "show reason not shown as given",
       );
     });
 
     it("row 1, identity changed: an opened object is labelled history and stale", async () => {
       await page.rowKey("Entries", "Enter", { exact: true });
-      await page.waitFor(`document.querySelector('.objpanel .ohead')?.textContent.includes('Entries')`);
-      await page.waitFor(`document.getElementById('panel').textContent.includes('HISTORY')`);
-      assert.match(await header(page), /⚠STALE/);
+      await page.waitFor(isOpen("Entries"));
+      await page.waitFor(
+        `document.getElementById('panel').textContent.includes('Read from the database seen before')`,
+      );
+      assert.match(await header(page), /earlier/);
+      assert.ok(!(await page.eval(isRead)));
     });
 
     it("row 1 and row 2 in search: excluded, and the coverage line says so even with no results", async () => {
@@ -87,7 +98,7 @@ describe(
     it("row 2, unknown: the core's reason and no structure", async () => {
       const shopNames = (await page.core("names", { profile: "p-billing", database: "p-billing/shop" }))
         .value;
-      assert.ok((await rowText(page, "Shop")).includes("?NOT KNOWN YET"));
+      assert.equal(await rowWords(page, "Shop"), "not known yet");
       await page.rowKey("Shop", "Enter", { exact: true });
       await page.waitFor(
         `document.getElementById('tree').textContent.includes(${JSON.stringify(shopNames.database.show.reason)})`,
@@ -97,7 +108,7 @@ describe(
         `(() => { const rows = [...document.querySelectorAll('.trow')]; const i = rows.findIndex(r => r.querySelector('.name')?.textContent === 'Shop'); return rows[i + 1]?.className + '|' + rows[i + 2]?.className; })()`,
       );
       assert.ok(
-        !rowsAfterShop.includes("k-schema") && !rowsAfterShop.includes("k-obj"),
+        !/k-(schema|kind|obj)/.test(rowsAfterShop),
         "structure shown for an unknown database: " + rowsAfterShop,
       );
     });
@@ -105,9 +116,9 @@ describe(
     it("row 3, not connected: held names marked stale, read refused with the core's reason", async () => {
       const oldConnection = (await page.core("connections")).value.find((x) => x.profile.id === "p-old");
       const inventory = oldConnection.databases[0];
-      const row = await rowText(page, "Inventory");
-      assert.ok(row.includes("⚠STALE"), row);
-      assert.ok(row.includes(inventory.read.reason), "read reason not shown as given: " + row);
+      assert.equal(await rowWords(page, "Inventory"), "stale");
+      const foot = await footOf(page, "Inventory");
+      assert.ok(foot.includes(inventory.read.reason), "read reason not shown as given: " + foot);
       await openSearch(page, "Bins");
       const hit = await page.text(".palette .hits li");
       assert.ok(hit.includes("old-dev") && hit.includes("⚠STALE"), hit);
@@ -115,76 +126,59 @@ describe(
     });
 
     it("row 4, not ready: engine word and retry-only reason; a retry shows the engine's message", async () => {
-      const row = await rowText(page, "Archive");
-      assert.ok(row.includes("⚠NOT READY") && row.includes("RECOVERING") && row.includes("Retry only"), row);
+      assert.equal(await rowWords(page, "Archive"), "recovering");
+      assert.match(await footOf(page, "Archive"), /Retry only/);
       await command(page, "Load names: Archive on billing-dev");
       await page.waitFor(
-        `document.getElementById('tree').textContent.includes('Not ready: the engine reports Archive as RECOVERING')`,
+        `document.getElementById('tree-foot')?.textContent.includes('Not ready: the engine reports Archive as RECOVERING')`,
         5000,
         "engine message",
       );
     });
 
     it("row 5, blocked: word and retry-allowed reason; a retry shows the lock timeout", async () => {
-      const row = await rowText(page, "Stock");
-      assert.ok(row.includes("⚠BLOCKED") && row.includes("Retry allowed"), row);
+      assert.equal(await rowWords(page, "Stock"), "blocked");
+      assert.match(await footOf(page, "Stock"), /Retry allowed/);
       await command(page, "Load names: Stock on billing-dev");
       await page.waitFor(
-        `document.getElementById('tree').textContent.includes('Timed out waiting for a lock')`,
+        `document.getElementById('tree-foot')?.textContent.includes('Timed out waiting for a lock')`,
         5000,
         "lock timeout",
       );
     });
 
-    it("row 6, connected and online: read time and the core's counts; context bar shows label, database, environment", async () => {
+    it("row 6, connected and online: no word, and the core's counts", async () => {
       const billingNames = (await page.core("names", { profile: "p-billing", database: "p-billing/billing" }))
         .value;
-      const row = await rowText(page, "Billing");
-      assert.match(row, /◷read \d\d:\d\d/);
-      assert.ok(row.includes(billingNames.database.counts), row);
-      await page.rowKey("Billing", null, { exact: true });
-      await page.waitFor(`document.querySelector('.ctx').textContent.includes('Billing')`);
-      const contextBar = await page.text(".ctx");
-      assert.ok(
-        contextBar.includes("billing-dev") && contextBar.includes("Billing") && contextBar.includes("DEV"),
-        contextBar,
-      );
+      assert.equal(await rowWords(page, "Billing"), "");
+      const title = await rowTitle(page, "Billing");
+      assert.ok(title.includes(billingNames.database.counts), title);
     });
 
     it("restricted coverage: counts say 'visible to this login', with no alarm", async () => {
       // Only the text on screen counts here; the core saying it proves nothing about the window.
-      const row = await rowText(page, "Reporting");
-      assert.ok(row.includes("visible to this login"), row);
-      // No alarm: the context bar says it in the quiet tone, not as a state word.
-      await page.rowKey("Reporting", null, { exact: true });
-      await page.waitFor(`document.querySelector('.ctx .where')?.textContent.includes('Reporting')`);
-      const tones = await page.eval(
-        `[...document.querySelectorAll('.ctx .where > *')].filter(e => e.textContent.includes('visible to this login')).map(e => e.className)`,
-      );
-      assert.deepEqual(tones, ["quiet"]);
+      assert.equal(await rowWords(page, "Reporting"), "partial");
+      assert.match(await rowTitle(page, "Reporting"), /visible to this login/);
     });
 
-    it("mark read: tree and object header", async () => {
+    it("mark read: no word in the tree, and the time above the page", async () => {
       await page.rowKey("Billing", "Enter", { exact: true });
       await page.waitFor(`document.getElementById('tree').textContent.includes('Customers')`);
-      assert.match(await rowText(page, "Customers"), /◷read \d\d:\d\d/);
+      assert.equal(await rowWords(page, "Customers"), "");
       await page.rowKey("Customers", "Enter", { exact: true });
-      await page.waitFor(
-        `document.querySelector('.objpanel .ohead')?.textContent.includes('dbo.Customers') && !document.querySelector('.objpanel .ohead').textContent.includes('◌')`,
-        6000,
-      );
-      assert.match(await header(page), /◷read \d\d:\d\d:\d\d/);
+      await page.waitFor(`${isOpen("dbo.Customers")} && ${isRead}`, 6000);
+      assert.match(await header(page), /billing-dev›Billing.*read \d\d:\d\d.*dbo\.Customers/);
     });
 
     it("mark stale: tree word, and the object keeps its earlier read with the core's reason", async () => {
       // Act: open the stale table.
-      assert.ok((await rowText(page, "Invoices")).includes("⚠STALE"));
+      assert.equal(await rowWords(page, "Invoices"), "stale");
       await page.rowKey("Invoices", "Enter", { exact: true });
       await page.waitFor(
-        `document.querySelector('.objpanel .ohead')?.textContent.includes('Invoices') && !document.querySelector('.objpanel .ohead').textContent.includes('reading')`,
+        `${isOpen("Invoices")} && document.querySelector('.structure') && ${isSettled}`,
         6000,
       );
-      // Expect: the banner, every reason the core gave, and the earlier read still shown.
+      // Expect: the word on its tab, every reason the core gave, and the earlier read still shown.
       const invoices = (
         await page.core("object", {
           profile: "p-billing",
@@ -194,10 +188,10 @@ describe(
         })
       ).value;
       const panelText = await panel(page);
-      assert.ok(panelText.includes("⚠ STALE"), "banner");
+      assert.match(await header(page), /stale/);
       for (const reason of invoices.unit.mark.reasons)
         assert.ok(panelText.includes(reason), "reason " + reason);
-      assert.ok(panelText.includes("COLUMNS"), "earlier read kept");
+      assert.ok(panelText.includes("Columns"), "earlier read kept");
     });
 
     it("mark partial: hidden definition, inaccessible foreign key end, reasons as given", async () => {
@@ -211,24 +205,24 @@ describe(
         `[...document.querySelectorAll('.trow')].filter(r => r.querySelector('.name')?.textContent === 'Orders').map(r => r.textContent)`,
       );
       assert.ok(
-        rows.some((rowLine) => rowLine.includes("⚠PARTIAL")),
+        rows.some((rowLine) => rowLine.includes("partial")),
         rows.join("\n"),
       );
       // Act: select it and open it by keyboard.
       await page.eval(
-        `[...document.querySelectorAll('.trow')].filter(r => r.querySelector('.name')?.textContent === 'Orders').find(r => r.textContent.includes('PARTIAL')).click()`,
+        `[...document.querySelectorAll('.trow')].filter(r => r.querySelector('.name')?.textContent === 'Orders').find(r => r.textContent.includes('partial')).click()`,
       );
       await page.eval(`document.getElementById('tree').focus()`);
       await page.press("Enter");
       await page.waitFor(
-        `document.getElementById('panel').textContent.includes('HIDDEN (no permission)')`,
+        `document.getElementById('panel').textContent.includes('hidden from this login') && ${isSettled}`,
         6000,
       );
       // Expect: the mark, every reason as given, the inaccessible end and the
       // restricted referenced-by count.
       const orders = (await page.core("object", { profile: "p-live", key })).value;
       const panelText = await panel(page);
-      assert.ok(panelText.includes("⚠ PARTIAL"));
+      assert.match(await header(page), /partial/);
       assert.ok(orders.unit.mark.reasons.length > 0);
       for (const reason of orders.unit.mark.reasons)
         assert.ok(panelText.includes(reason), "reason " + reason);
@@ -236,14 +230,14 @@ describe(
       assert.ok(panelText.includes("2 visible to this login"), "referenced-by wording");
     });
 
-    it("mark inconsistent: tree word and object banner", async () => {
-      assert.ok((await rowText(page, "Discounts")).includes("✕INCONSISTENT"));
+    it("mark inconsistent: on the row and on the tab", async () => {
+      assert.equal(await rowWords(page, "Discounts"), "inconsistent");
       await page.rowKey("Discounts", "Enter", { exact: true });
       await page.waitFor(
-        `document.querySelector('.objpanel .ohead')?.textContent.includes('Discounts') && document.getElementById('panel').textContent.includes('INCONSISTENT')`,
+        `${isOpen("Discounts")} && document.querySelector('.structure') && ${isSettled}`,
         6000,
       );
-      assert.ok((await panel(page)).includes("✕ INCONSISTENT"));
+      assert.match(await header(page), /inconsistent/);
     });
 
     it("the explorer leaves constraints and table triggers to their table, and keeps database triggers", async () => {
@@ -253,16 +247,22 @@ describe(
       const parts = inDbo.filter((object) => ["constraint", "trigger"].includes(object.key.class));
       assert.ok(parts.length > 10, "the core must list constraints, or this test proves nothing");
       // Expect: none of them is a row, and the schema counts only what it shows.
+      // The filter opens everything it finds, so a row that were there would be found.
+      await page.eval(`document.getElementById('filter').focus()`);
+      for (const part of parts) {
+        await page.eval(`document.getElementById('filter').select()`);
+        await page.type(part.name);
+        assert.match(await page.text(".explorer .no-rows"), /No name that is read/, part.name + " is a row");
+      }
+      await page.press("Escape");
       await page.findRow("Customers", { exact: true });
-      const explorer = await page.text("#tree");
-      for (const part of parts) assert.ok(!explorer.includes(part.name), part.name + " is a row");
       const counts = await page.eval(
-        `[...document.querySelectorAll('.trow.k-schema')].filter(r => r.querySelector('.name').textContent === 'dbo').map(r => r.querySelector('.note').textContent)`,
+        `[...document.querySelectorAll('.trow.k-schema')].filter(r => r.querySelector('.name').textContent === 'dbo').map(r => r.querySelector('.more').textContent)`,
       );
-      assert.ok(counts.includes(`${inDbo.length - parts.length} objects`), counts.join());
+      assert.ok(counts.includes(`${inDbo.length - parts.length}`), counts.join());
       // Expect: the database-level trigger is listed, outside every schema.
-      await page.rowKey("database triggers", "ArrowRight", { exact: true });
-      assert.match(await rowText(page, "trg_NoDropTable"), /database trigger/);
+      await page.rowKey("Database triggers", "ArrowRight", { exact: true });
+      assert.match(await rowTitle(page, "trg_NoDropTable"), /database trigger/);
     });
 
     it("search finds a constraint or trigger by name and opens its table", async () => {
@@ -278,7 +278,7 @@ describe(
         );
         await page.press("Enter");
         await page.waitFor(
-          `document.querySelector('.objpanel .ohead .qual')?.textContent === ${JSON.stringify(table)}`,
+          `document.querySelector('.tab.on .tab-name')?.textContent === ${JSON.stringify(table)}`,
           6000,
           `${name} opens ${table}`,
         );
@@ -293,81 +293,97 @@ describe(
       const before = await page.eval(`document.querySelectorAll('.tabs .tab').length`);
       await started.wire.change(
         "search",
-        `(reply) => { for (const hit of reply.value.hits) { hit.object.key.parent = ""; hit.object.key.id = "1"; } return reply; }`,
+        `(reply) => { for (const hit of reply.value.hits) hit.object.key.parent = ""; return reply; }`,
+      );
+      await started.wire.change(
+        "names",
+        `(reply) => { for (const row of reply.value.objects) row.object.key.parent &&= ""; return reply; }`,
       );
       await openSearch(page, "PK_Discounts");
       await page.press("Enter");
       await page.waitFor(
-        `document.querySelector('.status').textContent.includes('which table that is could not be determined')`,
+        `document.querySelector('.messages').textContent.includes('which table that is could not be determined')`,
         3000,
-        "notice",
+        "the message",
       );
       assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), before);
+      await started.wire.unchange("search");
+      await started.wire.unchange("names");
+      await page.press("Escape");
+    });
+
+    it("a constraint that is gone from the list opens nothing, also when its table's number is in use again", async () => {
+      const before = await page.text(".tab.on .tab-name");
+      const { objects } = (await page.core("names", { profile: "p-billing", database: "p-billing/billing" }))
+        .value;
+      const other = objects.find((row) => row.object.name === "Orders" && row.object.schema === "dbo").object;
+      await started.wire.change(
+        "search",
+        `(reply) => { for (const hit of reply.value.hits) Object.assign(hit.object.key, { id: "1", parent: "${other.key.id}" }); return reply; }`,
+      );
+      await openSearch(page, "PK_Discounts");
+      await page.press("Enter");
+      await page.waitFor(
+        `document.querySelector('.messages').textContent.includes('PK_Discounts is no longer there')`,
+        3000,
+        "the message",
+      );
+      assert.equal(await page.text(".tab.on .tab-name"), before);
       await started.wire.unchange("search");
       await page.press("Escape");
     });
 
-    it("empty schemas are one line that does not claim they have 0 objects, in full by keyboard", async () => {
-      const names = (await page.core("names", { profile: "p-billing", database: "p-billing/billing" })).value;
-      const used = new Set(names.objects.map((row) => row.object.schema));
-      const empty = names.schemas.map((schema) => schema.name).filter((name) => !used.has(name));
-      assert.ok(empty.includes("sys") && empty.length >= 12);
-      // Act: move onto the line by keyboard.
-      await page.findRow("no user objects listed in: guest");
-      assert.ok(
-        !(await page.text("#tree")).includes(" 0 objects") &&
-          !(await page.text("#tree")).includes("sys0 objects"),
-      );
-      await page.rowKey("no user objects listed in: guest", "ArrowDown");
-      await page.press("ArrowUp");
-      // Expect: the status line names every one of them.
-      const status = await page.text("#row-status");
-      assert.ok(status.includes(`(${empty.length} schemas)`), status);
-      for (const name of empty) assert.ok(status.includes(name), "missing " + name);
-    });
-
-    it("a row that holds nothing shows 'not loaded' alone, while its database says why the names are old", async () => {
+    it("an object of which nothing is read says nothing, while its database says why the names are old", async () => {
       await page.core("disconnect", { profile: "p-billing" });
-      await page.waitFor(`document.getElementById('tree').textContent.includes('DISCONNECTED')`);
+      await page.waitFor(`document.getElementById('tree').textContent.includes('not connected')`);
       const names = (await page.core("names", { profile: "p-billing", database: "p-billing/billing" })).value;
-      const orderLines = names.objects.find((row) => row.object.name === "fn_OrderTotal");
+      const orderTotal = names.objects.find((row) => row.object.name === "fn_OrderTotal");
       assert.ok(
-        orderLines.state === "not-loaded" && orderLines.mark.reasons.length > 0,
+        orderTotal.state === "not-loaded" && orderTotal.mark.reasons.length > 0,
         "the core must give a reason, or this test proves nothing",
       );
-      await page.waitFor(
-        `[...document.querySelectorAll('.trow')].some(r => r.textContent.includes('⚠STALE'))`,
+      await page.waitFor(`document.getElementById('tree').textContent.includes('stale')`);
+      await page.rowKey("Functions", "ArrowRight", { exact: true });
+      assert.equal(await rowWords(page, "fn_OrderTotal"), "");
+      assert.ok(
+        await page.eval(
+          `[...document.querySelectorAll('.trow')].find(r => r.textContent === 'fn_OrderTotal').classList.contains('old')`,
+        ),
+        "the name of an earlier time is not drawn as one",
       );
-      assert.equal(await rowText(page, "fn_OrderTotal"), "fn_OrderTotalfunction·not loaded");
-      await page.rowKey("fn_OrderTotal", null, { exact: true });
-      assert.equal(await page.text("#row-status"), "dbo.fn_OrderTotal · function · ·not loaded");
+      assert.equal(await footOf(page, "fn_OrderTotal"), "");
       const billing = (await page.core("connections")).value
         .find((c) => c.profile.id === "p-billing")
         .databases.find((d) => d.name === "Billing");
-      assert.ok(
-        (await rowText(page, "Billing")).includes(billing.read.reason),
-        "the database row must say why",
-      );
+      assert.equal(await rowWords(page, "Billing"), "stale");
+      assert.ok((await footOf(page, "Billing")).includes(billing.read.reason), "the database must say why");
       await page.core("connect", { profile: "p-billing", password: "x" });
       await page.core("loadNames", { profile: "p-billing", database: "p-billing/billing" });
-      await page.waitFor(`document.getElementById('tree').textContent.includes('◷read')`);
+      await page.waitFor(`!document.querySelector('.trow.sel .word')`);
     });
 
-    it("unit states failed, loading, dropped and no longer listed have their words", async () => {
-      assert.ok((await rowText(page, "Payments")).includes("✕FAILED"));
-      assert.ok((await rowText(page, "Products")).includes("◌loading"));
-      assert.ok((await rowText(page, "Shipments")).includes("✕DROPPED"));
-      assert.ok((await rowText(page, "OldSales")).includes("?NO LONGER LISTED"));
+    it("unit states failed and loading have their words, on the row", async () => {
+      assert.equal(await rowWords(page, "Payments"), "read failed");
+      assert.match(await rowWords(page, "Products"), /^reading…/);
     });
 
-    it("one connection is counted as one", async () => {
-      await started.wire.change("connections", `(reply) => ({ ...reply, value: reply.value.slice(0, 1) })`);
-      await pressButton(page, ".explorer-head button", "Refresh");
+    it("a table found dropped when it is opened leaves the explorer, and its page says so", async () => {
+      await page.rowKey("Shipments", "Enter", { exact: true });
+      await page.waitFor(`document.querySelector('.tab.on .word')?.textContent === 'dropped'`, 6000);
+      assert.match(await panel(page), /Dropped: absent from a read with full coverage/);
+      assert.ok(await page.eval(`!!document.querySelector('.structure')`), "the earlier read is kept");
+      assert.ok(!(await page.eval(isRead)));
       await page.waitFor(
-        `document.querySelector('.explorer-foot').textContent.startsWith('1 connection ·')`,
+        `![...document.querySelectorAll('.trow .name')].some(name => name.textContent === 'Shipments')`,
         3000,
-        "1 connection",
+        "the row gone",
       );
+    });
+
+    it("a table this login cannot see any more keeps its row, with the word", async () => {
+      await page.rowKey("OldSales", "Enter", { exact: true });
+      await page.waitFor(`document.querySelector('.tab.on .word')?.textContent === 'no longer listed'`, 6000);
+      assert.equal(await rowWords(page, "OldSales"), "no longer listed");
     });
 
     it("no console errors and no content security policy violations", async () => {
@@ -421,7 +437,7 @@ describe("U2: keyboard only: connect, find a table, open it, follow a foreign ke
     await page.press("Enter");
     // Expect: nothing to settle; the new databases and their names are there.
     await page.waitFor(
-      `/●\\s*CONNECTED/.test([...document.querySelectorAll('.trow')].find(r => r.textContent.includes('staging-copy')).textContent)`,
+      `!![...document.querySelectorAll('.trow')].find(r => r.textContent.includes('staging-copy')).querySelector('.dot')`,
       6000,
       "connected",
     );
@@ -433,7 +449,7 @@ describe("U2: keyboard only: connect, find a table, open it, follow a foreign ke
         ["Ops", "matching", "read"],
       ],
     );
-    assert.equal(await page.eval(`document.querySelectorAll('.changed-databases').length`), 0);
+    assert.equal(await page.eval(`document.querySelectorAll('.different').length`), 0);
 
     // Find and open: search, open the hit.
     await openSearch(page, "Contacts");
@@ -442,7 +458,7 @@ describe("U2: keyboard only: connect, find a table, open it, follow a foreign ke
     await focusIsVisible("in the search palette");
     await page.press("Enter");
     await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('dbo.Contacts') && document.querySelector('.objpanel .cols')`,
+      `${isOpen("dbo.Contacts")} && document.querySelector('.structure')`,
       6000,
       "Contacts open",
     );
@@ -452,7 +468,7 @@ describe("U2: keyboard only: connect, find a table, open it, follow a foreign ke
     for (let i = 0; i < 60; i++) {
       if (
         await page.eval(
-          `document.activeElement?.classList.contains('link') && document.activeElement.textContent.includes('dbo.Accounts(Id)')`,
+          `document.activeElement?.classList.contains('link') && document.activeElement.textContent.includes('dbo.Accounts')`,
         )
       )
         break;
@@ -460,16 +476,16 @@ describe("U2: keyboard only: connect, find a table, open it, follow a foreign ke
       await focusIsVisible("on the way to the foreign key");
     }
     assert.ok(
-      await page.eval(`document.activeElement?.textContent.includes('dbo.Accounts(Id)')`),
+      await page.eval(`document.activeElement?.textContent.includes('dbo.Accounts')`),
       "foreign key link not reachable by Tab",
     );
     await page.press("Enter");
     await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('dbo.Accounts') && document.querySelector('.objpanel .cols')`,
+      `${isOpen("dbo.Accounts")} && document.querySelector('.structure')`,
       6000,
       "followed to Accounts",
     );
-    assert.ok((await panel(page)).includes("dbo.Contacts(AccountId)"), "referenced by shows the way back");
+    assert.ok((await panel(page)).includes("dbo.Contacts (AccountId)"), "referenced by shows the way back");
   });
 });
 
@@ -494,12 +510,8 @@ describe("X2 in the window: hostile names and definitions are text, with control
     );
     for (let i = 0; i < hitIndex; i++) await page.press("ArrowDown");
     await page.press("Enter");
-    await page.waitFor(
-      `document.querySelector('.objpanel .cols') && document.querySelector('.objpanel .ohead').textContent.includes('javascript')`,
-      6000,
-    );
-    await page.rowKey("billing-dev", "Enter");
-    await page.rowKey("Ops<img src=x onerror=alert(1)>", "Enter", { exact: true });
+    await page.waitFor(`document.querySelector('.structure') && ${isOpen("javascript")}`, 6000);
+    await page.rowKey("Ops<img src=x onerror=alert(1)>", "ArrowRight", { exact: true });
     await page.waitFor(`document.getElementById('tree').textContent.includes('# Heading')`);
 
     // Expect: no script ran and no element came from data.
@@ -510,7 +522,7 @@ describe("X2 in the window: hostile names and definitions are text, with control
     );
     assert.equal(await page.eval(`document.querySelectorAll('script').length`), 1);
     assert.equal(
-      await page.eval(`document.querySelectorAll('b, strong:not(.banner strong)').length`),
+      await page.eval(`document.querySelectorAll('b:not(.t-warn), strong').length`),
       0,
       "markup from data was rendered",
     );
@@ -542,7 +554,7 @@ describe("X2 in the window: hostile names and definitions are text, with control
   });
 
   it("hostile definition: shown as text in the source view with escapes", async () => {
-    // Set up: find the hostile view by search and open its Source tab by keyboard.
+    // Set up: find the hostile view by search and open its definition by keyboard.
     const names = (await page.core("names", { profile: "p-billing", database: "p-billing/hostile" })).value;
     const view = names.objects.find((o) => o.object.key.class === "view");
     assert.ok(view);
@@ -553,13 +565,9 @@ describe("X2 in the window: hostile names and definitions are text, with control
     assert.ok(hitIndex >= 0, "view not found by search");
     for (let i = 0; i < hitIndex; i++) await page.press("ArrowDown");
     await page.press("Enter");
-    await page.waitFor(`document.querySelector('.objpanel .ohead')?.textContent.includes('**bold**')`, 6000);
+    await page.waitFor(isOpen("**bold**"), 6000);
     await page.press("2", ["Ctrl"]);
-    await page.waitFor(`document.querySelector('.objpanel [role=tab][aria-selected=false]')`);
-    await page.eval(
-      `[...document.querySelectorAll('.objpanel [role=tab]')].find(t => t.textContent.includes('Source')).focus()`,
-    );
-    await page.press("Enter");
+    await pressButton(page, ".views button", "Definition");
     await page.waitFor(`document.querySelector('pre.code')`, 6000);
     // Expect: the definition as text, with escapes, and nothing injected.
     const code = await page.text("pre.code");
@@ -574,7 +582,7 @@ describe("X2 in the window: hostile names and definitions are text, with control
       `Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.copied = text) } })`,
     );
     await page.eval(
-      `[...document.querySelectorAll('.source-head button')].find(b => b.textContent === 'Copy').click()`,
+      `[...document.querySelectorAll('.source-head button')].find(b => b.textContent === 'Copy all').click()`,
     );
     await page.waitFor(`typeof window.copied === 'string'`);
     const copied = await page.eval(`window.copied`);
@@ -595,64 +603,66 @@ describe("Layout: places are named in full and nothing that tells two things apa
     await started?.stop();
   });
 
-  it("two tabs for dbo.Orders in different databases differ and name their databases", async () => {
+  it("two tables of one name in two databases are never side by side, and each place is named in full", async () => {
     // Set up: open Orders from Billing, then Orders from Reporting.
     await page.rowKey("Billing", "Enter", { exact: true });
     await page.waitFor(`document.getElementById('tree').textContent.includes('OrderLines')`);
-    await page.eval(
-      `[...document.querySelectorAll('.trow')].find(r => r.querySelector('.name')?.textContent === 'Orders').click()`,
-    );
-    await page.eval(`document.getElementById('tree').focus()`);
-    await page.press("Enter");
-    await page.waitFor(`document.querySelectorAll('.tabs .tab').length === 1`);
+    await page.rowKey("Orders", "Enter", { exact: true });
+    await page.waitFor(isOpen("Orders"));
     await openSearch(page, "Orders");
     const n = await page.eval(
       `[...document.querySelectorAll('.palette .hits li')].findIndex(x => x.textContent.includes('Reporting') && x.textContent.includes('dbo.Orders'))`,
     );
     for (let i = 0; i < n; i++) await page.press("ArrowDown");
     await page.press("Enter");
-    await page.waitFor(`document.querySelectorAll('.tabs .tab').length === 2`);
+    await page.waitFor(`document.querySelectorAll('.place').length === 2`);
 
-    // Expect: the visible tab texts differ, and each names its connection and database.
-    const tabs = await page.eval(
-      `[...document.querySelectorAll('.tabs [role=tab]')].map(t => t.innerText.replace(/\\s+/g, ' '))`,
+    // Expect: one tab here, and both places with connection, database and environment.
+    assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 1);
+    const places = await page.eval(
+      `[...document.querySelectorAll('.place')].map(p => [p.textContent, p.getAttribute('aria-selected')])`,
     );
-    assert.notEqual(tabs[0], tabs[1]);
-    assert.ok(
-      tabs[0].includes("billing-dev") && tabs[0].includes("Billing") && tabs[0].includes("dbo.Orders"),
-      tabs[0],
-    );
-    assert.ok(
-      tabs[1].includes("live-main") && tabs[1].includes("Reporting") && tabs[1].includes("LIVE"),
-      tabs[1],
+    assert.match(places[0][0], /billing-dev›Billingdev$/);
+    assert.match(places[1][0], /live-main›Reportinglive$/);
+    assert.deepEqual(
+      places.map((place) => place[1]),
+      ["false", "true"],
     );
     const cut = await page.eval(
-      `[...document.querySelectorAll('.tabs [role=tab] *')].some(e => e.scrollWidth > e.clientWidth + 1)`,
+      `[...document.querySelectorAll('.place-name, .tab-name')].some(e => e.scrollWidth > e.clientWidth + 1)`,
     );
-    assert.equal(cut, false, "part of a tab title is cut");
+    assert.equal(cut, false, "part of a name is cut");
+    // Expect: the row of a live database is red, and that of the other is not once it is open.
+    assert.ok(await page.eval(`!!document.querySelector('.place-row.on-live')`));
+    await page.eval(`document.querySelector('.place').click()`);
+    await page.waitFor(`!document.querySelector('.place-row.on-live')`);
+    await page.eval(`document.querySelectorAll('.place')[1].click()`);
+    await page.waitFor(`document.querySelector('.place-row.on-live')`);
   });
 
-  it("host and port of every connection are readable in full at the default width", async () => {
-    await page.eval(`document.getElementById('tree').scrollTop = 0`);
-    const cut = await page.eval(`[...document.querySelectorAll('.trow.k-conn')].filter(r => {
-      const addr = r.querySelector('.addr').getBoundingClientRect(), note = r.querySelector('.note').getBoundingClientRect();
-      return addr.right > note.right + 0.5; }).map(r => r.querySelector('.addr').textContent)`);
-    assert.deepEqual(cut, []);
+  it("the tooltip of a connection names its host and port", async () => {
+    for (const { profile } of (await page.core("connections")).value) {
+      const title = await rowTitle(page, profile.label);
+      assert.ok(title.includes(`${profile.host}:${profile.port}`), title);
+    }
   });
 
-  it("the full state text of the focused row is in the status line", async () => {
-    // Act: move to OldSales by keyboard.
-    await page.rowKey("Reporting", "Enter", { exact: true });
-    await page.waitFor(`document.getElementById('tree').textContent.includes('OldSales')`);
-    await page.rowKey("OldSales", null, { exact: true });
-    await page.press("ArrowDown");
+  it("the foot of the explorer gives the state of the selected row in full", async () => {
+    // Act: find the view of Reporting with the filter, and move to it by keyboard.
+    await page.eval(`document.getElementById('filter').focus()`);
+    await page.type("vRevenue");
+    await page.rowKey("vRevenue", null, { exact: true });
     await page.press("ArrowUp");
+    await page.press("ArrowDown");
     // Expect: every reason the core gave, uncut.
     const names = (await page.core("names", { profile: "p-live", database: "p-live/reporting" })).value;
-    const oldSales = names.objects.find((o) => o.object.name === "OldSales");
-    const status = await page.text("#row-status");
-    assert.ok(status.includes("?NO LONGER LISTED"), status);
-    for (const reason of oldSales.mark.reasons) assert.ok(status.includes(reason), "missing: " + reason);
+    const revenue = names.objects.find((o) => o.object.name === "vRevenue");
+    assert.equal(await rowWords(page, "vRevenue"), "partial");
+    assert.ok(revenue.mark.reasons.length > 0);
+    const foot = await page.text("#tree-foot");
+    for (const reason of revenue.mark.reasons) assert.ok(foot.includes(reason), "missing: " + reason);
+    await page.eval(`document.getElementById('filter').focus()`);
+    await page.press("Escape");
   });
 
   it("the explorer width changes by keyboard", async () => {
@@ -696,7 +706,9 @@ describe("Layout: places are named in full and nothing that tells two things apa
     await page.press("2", ["Ctrl"]);
     await page.press("i", ["Ctrl"]);
     await page.waitFor(`document.querySelector('.details')`);
-    await page.waitFor(`document.querySelector('.objpanel .cols')`);
+    await page.waitFor(`document.querySelector('.structure')`);
+    await page.eval(`document.getElementById('splitter').focus()`);
+    for (let i = 0; i < 3; i++) await page.press("ArrowRight", ["Shift"]);
     const width = await page.eval(`document.getElementById('panel').clientWidth`);
     assert.ok(width < 700, "object view is " + width + " px wide");
     // Expect: nothing sticks out to the right, and keys, targets and filters are inside.
@@ -705,19 +717,20 @@ describe("Layout: places are named in full and nothing that tells two things apa
       return [...p.querySelectorAll('td')].filter(td => td.getBoundingClientRect().right > right + 0.5).map(td => td.textContent); })()`);
     assert.deepEqual(overflow, []);
     const text = await panel(page);
-    for (const want of ["UQ_Orders_Number", "a table this login cannot see", "WHERE ([ClosedAt] IS NULL)"])
+    for (const want of ["UQ_Orders_Number", "a table this login cannot see", "where ([ClosedAt] IS NULL)"])
       assert.ok(text.includes(want), want);
   });
 });
 
-describe("Object extras, warnings, a narrow object header and the connection form", { skip }, () => {
+describe("Object extras, warnings, a narrow page and the connection form", { skip }, () => {
   let started, page;
   before(async () => {
     started = await session();
     page = started.page;
     await page.rowKey("billing-dev", "Enter");
     await page.rowKey("Billing", "Enter", { exact: true });
-    await page.waitFor(`document.getElementById('tree').textContent.includes('Seq_OrderNumber')`);
+    await page.waitFor(`document.getElementById('tree').textContent.includes('Customers')`);
+    await page.rowKey("Sequences", "ArrowRight", { exact: true });
   });
   after(async () => {
     await started?.stop();
@@ -725,17 +738,13 @@ describe("Object extras, warnings, a narrow object header and the connection for
 
   async function openRow(name) {
     await page.rowKey(name, "Enter", { exact: true });
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes(${JSON.stringify(name)}) && document.querySelector('.objpanel .structure')`,
-      6000,
-      "open " + name,
-    );
+    await page.waitFor(`${isOpen(name)} && document.querySelector('.structure')`, 6000, "open " + name);
   }
 
   it("a sequence shows its properties in the engine's words", async () => {
     await openRow("Seq_OrderNumber");
     const text = await panel(page);
-    assert.ok(text.includes("PROPERTIES (8)"), text);
+    assert.ok(text.includes("Properties8"), text);
     assert.ok(text.includes("current value") && text.includes("18342") && text.includes("cycle"), text);
   });
 
@@ -746,49 +755,52 @@ describe("Object extras, warnings, a narrow object header and the connection for
     const key = names.objects.find((o) => o.object.name === "Prices").object.key;
     const view = (await page.core("object", { profile: "p-billing", key })).value;
 
-    // Expect: the heading, every line as given, placed before COLUMNS.
+    // Expect: the heading, every line as given, placed before the columns.
     const block = await page.text(".not-shown");
-    assert.ok(block.includes("Not shown in this version"), block);
+    assert.ok(block.includes("Not shown"), block);
     for (const line of view.detail.notShown) assert.ok(block.includes(line), "missing: " + line);
     const order = await page.eval(`(() => { const all = [...document.querySelectorAll('.structure > *')];
-      return [all.indexOf(document.querySelector('.not-shown')), all.findIndex(e => e.textContent.startsWith('COLUMNS'))]; })()`);
+      return [all.indexOf(document.querySelector('.not-shown')), all.findIndex(e => e.textContent.startsWith('Columns'))]; })()`);
     assert.ok(order[0] >= 0 && order[0] < order[1], "block is not above the columns: " + order);
 
     // Expect: the header shows the core's mark, nothing added for the block.
     assert.equal(view.unit.mark.kind, "read");
-    assert.match(await header(page), /◷read \d\d:\d\d:\d\d/);
-    assert.ok(!(await header(page)).includes("PARTIAL"));
+    assert.ok(await page.eval(isRead));
+    assert.ok(!(await header(page)).includes("partial"));
   });
 
-  it("warnings show under the top bar with escapes, and can be dismissed", async () => {
+  it("warnings stand with what there is to look at, with escapes, and can be dismissed", async () => {
     const warnings = (await page.core("warnings")).value;
-    const strip = await page.text(".warnings");
-    assert.ok(strip.includes(warnings[0]), strip);
-    assert.ok(strip.includes("\\u202E") && strip.includes("\\u0007"), "escapes not visible: " + strip);
+    await pressButton(page, "#look-at");
+    await page.waitFor(`document.querySelector('.from-troth')`);
+    const shown = await page.text(".from-troth");
+    assert.ok(shown.includes(warnings[0]), shown);
+    assert.ok(shown.includes("\\u202E") && shown.includes("\\u0007"), "escapes not visible: " + shown);
     assert.equal(
-      await page.eval(`/[\u202E\u0007]/.test(document.querySelector('.warnings').innerText)`),
+      await page.eval(`/[\u202E\u0007]/.test(document.querySelector('.from-troth').innerText)`),
       false,
-      "raw control in the strip",
+      "raw control in the warnings",
     );
     await page.eval(`document.getElementById('dismiss-warnings').focus()`);
     await page.press("Enter");
-    await page.waitFor(`!document.querySelector('.warnings li')`, 3000, "strip dismissed");
+    await page.waitFor(`!document.querySelector('.from-troth')`, 3000, "warnings dismissed");
+    await page.press("w", ["Ctrl"]);
   });
 
-  it("at about 560 pixels the object header keeps Details and Refresh on its first row", async () => {
-    // Set up: details open and the explorer widened, so the object view is narrow.
+  it("in a narrow window the place, the open tab and the views of the object stay in sight", async () => {
+    // Set up: details open and the explorer widened, so the page is narrow.
     await page.press("i", ["Ctrl"]);
     await page.waitFor(`document.querySelector('.details')`);
     await page.eval(`document.getElementById('splitter').focus()`);
-    for (let i = 0; i < 3; i++) await page.press("ArrowRight", ["Shift"]);
+    for (let i = 0; i < 4; i++) await page.press("ArrowRight", ["Shift"]);
     const width = await page.eval(`document.getElementById('panel').clientWidth`);
-    assert.ok(width < 620, "object view is " + width + " px wide");
-
-    // Expect: the buttons sit level with the first item of the header.
-    const tops = await page.eval(`(() => { const h = document.querySelector('.objpanel .ohead');
-      return [h.querySelector('.ohead-main > *').getBoundingClientRect().top, h.querySelector('.ohead-actions').getBoundingClientRect().top]; })()`);
-    assert.ok(Math.abs(tops[0] - tops[1]) < 8, "buttons moved to another row: " + tops);
-    for (let i = 0; i < 3; i++) await page.press("ArrowLeft", ["Shift"]);
+    assert.ok(width < 620, "the page is " + width + " px wide");
+    // Expect: each ends inside the page's width.
+    const outside =
+      await page.eval(`(() => { const right = document.getElementById('panel').getBoundingClientRect().right + 1;
+      return ['.place.here', '.tab.on', '.views', '.place-side'].filter(one => document.querySelector(one).getBoundingClientRect().right > right); })()`);
+    assert.deepEqual(outside, []);
+    for (let i = 0; i < 4; i++) await page.press("ArrowLeft", ["Shift"]);
     await page.press("i", ["Ctrl"]);
   });
 
@@ -858,9 +870,13 @@ describe("Large lists stay virtual", { skip }, () => {
     await page.rowKey("billing-dev", "Enter");
     await page.rowKey("Warehouse", "Enter", { exact: true });
     await page.waitFor(`document.getElementById('tree').textContent.includes('T0000')`, 10000);
-    for (const sch of ["etl", "stage", "mart"]) await page.rowKey(sch, "ArrowRight", { exact: true });
+    for (const schema of ["etl", "stage", "mart"]) {
+      await page.rowKey(schema, "ArrowRight", { exact: true });
+      await page.press("ArrowRight"); // to its tables
+      await page.press("ArrowRight"); // and opens them
+    }
     const total = await page.eval(
-      `parseInt(document.querySelector('.explorer-foot').textContent.split('·')[1])`,
+      `document.querySelector('#tree .vspace').clientHeight / document.querySelector('#tree .vrow .trow').clientHeight`,
     );
     const rendered = await page.eval(`document.querySelectorAll('.trow').length`);
     assert.ok(total > 5000, "tree rows " + total);

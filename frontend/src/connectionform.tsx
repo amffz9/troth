@@ -1,337 +1,388 @@
 // The connection form (design §3.1), a tab rather than a dialog. The core
-// validates; the form shows its refusals as given. When the server's
-// certificate changed, the tab shows certificatepanel.tsx instead.
-import { useLayoutEffect, useRef } from "preact/hooks";
-import { changed, conn, type ConnectionTab, state } from "./store";
-import type { ConnectionView, Profile, TLSPolicy } from "./types";
-import { Banner, Btn, Chip, StateWord, T } from "./ui";
-import { connectionWord } from "./words";
-import { connectionsUnconfirmed } from "./heldViews";
-import { CertificatePanel } from "./certificatepanel";
+// validates; the form shows its refusals as given, at the field if it can.
+import { useLayoutEffect } from "preact/hooks";
+import { Band } from "./bands";
 import { reviewCertificate } from "./certificateActions";
-import { focusSoon } from "./focus";
-import { colourNames, freeSwatch } from "./connectionSwatch";
+import { connectFromTab, deleteConnection, keepConnection, saveConnection } from "./connectionActions";
 import {
-  connectFromTab,
-  deleteConnection,
-  disconnect,
-  saveConnection,
-  typedDatabaseNames,
-} from "./connectionActions";
+  changesRoute,
+  type ConnectionDraft,
+  type FormField,
+  isEdited,
+  refusedField,
+} from "./connectionDraft";
+import { freeSwatch, offeredColours } from "./connectionSwatch";
+import { environments } from "./environments";
+import { focusSoon } from "./focus";
+import { Choice, Choices, Group, type Option, SelectField, TextField } from "./formfields";
+import { NamedDatabases } from "./nameddatabases";
+import { connectionState, isTrouble } from "./states";
+import { changed, conn, type ConnectionTab, state } from "./store";
+import type { ConnectionView, TLSPolicy } from "./types";
+import { Btn, Glyph, T } from "./ui";
+import { shownWait } from "./waits";
+import { WaitView } from "./waitview";
 
-export function ConnectionPanel(props: { tab: ConnectionTab }) {
-  return props.tab.certificate ? (
-    <CertificatePanel tab={props.tab} shown={props.tab.certificate} />
-  ) : (
-    <ConnectionForm tab={props.tab} />
+const fieldIds: Record<FormField, string> = {
+  host: "conn-address",
+  port: "conn-port",
+  user: "conn-login",
+  password: "conn-password",
+  label: "conn-label",
+  glyph: "conn-glyph",
+};
+
+export function ConnectionForm(props: { tab: ConnectionTab }) {
+  const { tab } = props;
+  const { draft } = tab;
+  const saved = tab.profile ? conn(tab.profile) : undefined;
+  useWantedFocus(tab);
+
+  const set = (values: Partial<ConnectionDraft>) => {
+    Object.assign(draft, values);
+    if (!tab.swatchChosen) Object.assign(draft, freeSwatch(draft.label, state.conns));
+    changed();
+  };
+  const refused = tab.error === undefined ? undefined : refusedField(tab.error);
+  const field = (name: FormField) => ({
+    id: fieldIds[name],
+    refusal: refused === name ? tab.error : undefined,
+  });
+
+  return (
+    <>
+      {!refused && <Trouble tab={tab} saved={saved} />}
+      <form
+        class="page connform"
+        autocomplete="off"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!tab.busy) submit(tab, saved);
+        }}
+      >
+        {!state.conns.length && (
+          <p class="welcome">
+            Troth shows the structure of a database, and says when it is old, partial or not certain. It
+            changes nothing on a server. Start with a connection.
+          </p>
+        )}
+        <Group title="Server">
+          <div class="field-row">
+            <TextField
+              {...field("host")}
+              label="Address"
+              value={draft.host}
+              onInput={(host) => set({ host })}
+              hint="An IP address, or a name such as db.example.com."
+              remedy={
+                draft.host.trim().toLowerCase() === "localhost" && (
+                  <Btn onClick={() => set({ host: "127.0.0.1" })}>Use 127.0.0.1</Btn>
+                )
+              }
+            />
+            <TextField
+              {...field("port")}
+              label="Port"
+              value={draft.port}
+              onInput={(port) => set({ port })}
+              numeric
+              short
+            />
+          </div>
+        </Group>
+        <Group title="Environment">
+          <div class="field-row">
+            <SelectField
+              id="conn-environment"
+              label="All its databases"
+              value={draft.environment}
+              options={environments}
+              onChange={(environment) => set({ environment })}
+            />
+          </div>
+          <p class="field-hint">
+            On dev and staging, what is open is read again when you come back to this window. On live, and
+            while this is not set, nothing is read again unless you ask. <OwnEnvironments saved={saved} />
+          </p>
+        </Group>
+        <Group title="Login">
+          <div class="field-row">
+            <TextField
+              {...field("user")}
+              label="SQL Server login"
+              value={draft.user}
+              onInput={(user) => set({ user })}
+            />
+            <TextField
+              {...field("password")}
+              label="Password"
+              isSecret
+              value={tab.password}
+              onInput={(password) => {
+                tab.password = password;
+                changed();
+              }}
+              hint={passwordHint(saved, draft)}
+            />
+          </div>
+          <Choice
+            type="checkbox"
+            id="conn-save-password"
+            label={`Keep the password in ${credentialStore()}`}
+            explanation="Without this, a password typed here is forgotten when Troth closes, and one kept earlier is removed."
+            checked={tab.savePassword}
+            onChange={(isKept) => {
+              tab.savePassword = isKept;
+              changed();
+            }}
+          />
+        </Group>
+        <Group title="Certificate">
+          <CertificateCheck draft={draft} set={set} />
+        </Group>
+        <Group title="Looks">
+          <Looks tab={tab} set={set} field={field} />
+        </Group>
+        <Group title="Databases">
+          <details open={draft.namedDatabases.length > 0}>
+            <summary>Name the databases yourself</summary>
+            <NamedDatabases names={draft.namedDatabases} />
+          </details>
+        </Group>
+        <Dock tab={tab} saved={saved} />
+      </form>
+    </>
   );
 }
 
-function ConnectionForm(props: { tab: ConnectionTab }) {
-  const tab = props.tab;
-  const draftProfile = tab.draft;
-  const savedConnection = tab.profile ? conn(tab.profile) : undefined;
-  const pwRef = useRef<HTMLInputElement>(null);
-  const labelRef = useRef<HTMLInputElement>(null);
+/** Moves the focus to the field that somebody asked for when opening the form. */
+function useWantedFocus(tab: ConnectionTab) {
   // As soon as the form is there: a later effect could come after the user has
   // moved on, and focusSoon would not know.
   useLayoutEffect(() => {
-    const want = tab.focus;
-    if (!want) return;
+    const field = tab.focus;
+    if (!field) return;
     tab.focus = undefined;
     // Two frames: after the focus moves already queued (palette closing, tab activation).
-    focusSoon(() => (want === "password" ? pwRef : labelRef).current, 2);
+    focusSoon(() => {
+      const input = document.getElementById(fieldIds[field]) as HTMLInputElement | null;
+      input?.select(); // typing replaces the suggested address
+      return input;
+    }, 2);
   }, [tab.focus, tab.id]);
-  const set = (k: keyof typeof draftProfile) => (e: Event) => {
-    (draftProfile as unknown as Record<string, unknown>)[k] = (e.currentTarget as HTMLInputElement).value;
-    changed();
-  };
-  const setLabel = (e: Event) => {
-    draftProfile.label = (e.currentTarget as HTMLInputElement).value;
-    if (!tab.swatchChosen) Object.assign(draftProfile, freeSwatch(draftProfile.label, state.conns));
-    changed();
-  };
-  const setSwatch = (k: "colour" | "glyph") => (e: Event) => {
-    tab.swatchChosen = true;
-    set(k)(e);
-  };
-  const submit = (e: Event) => {
-    e.preventDefault();
-    void (tab.profile && !dirty(tab) ? connectFromTab(tab) : saveConnection(tab, true));
-  };
+}
+
+/** Above the form: what was refused, or what is wrong with the connection. Each is said once. */
+function Trouble(props: { tab: ConnectionTab; saved: ConnectionView | undefined }) {
+  const { tab, saved } = props;
+  const now = saved && connectionState(saved);
+  const trouble = isTrouble(now) ? now : undefined;
   return (
-    <form class="connform" onSubmit={submit} autocomplete="off">
-      <div class="ohead">
-        <span class="title">{tab.profile ? "Connection" : "New connection"}</span>
-        {savedConnection && <Chip profile={savedConnection.profile} />}
-        {savedConnection && <StateWord word={connectionWord(savedConnection, connectionsUnconfirmed())} />}
-        {savedConnection?.message && <T text={savedConnection.message} />}
-        {savedConnection?.certificateChange && (
-          <Btn
-            cls="small warn"
-            about="changed certificate"
-            onClick={() => reviewCertificate(savedConnection.profile.id)}
-          >
-            Review
-          </Btn>
-        )}
-      </div>
-      <Banner error={tab.error} />
-      <div class="fields">
-        <label>
-          Label
-          <input ref={labelRef} value={draftProfile.label} onInput={setLabel} required />
-        </label>
-        <label>
-          Colour
-          <select value={draftProfile.colour} onChange={setSwatch("colour")} aria-describedby="hint-swatch">
-            {colourNames.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Glyph
-          <input
-            id="conn-glyph"
-            value={draftProfile.glyph}
-            onInput={setSwatch("glyph")}
-            maxLength={2}
-            class="short"
-            required
-            aria-describedby="hint-swatch"
-          />
-          <span class="field-hint" id="hint-swatch">
-            One or two characters. Colour and glyph together mark this connection everywhere; no two
-            connections share both.
-          </span>
-        </label>
-        <label>
-          Environment
-          <select
-            value={draftProfile.environment ?? ""}
-            onChange={set("environment")}
-            aria-describedby="hint-environment"
-          >
-            <option value="">not set</option>
-            <option value="dev">dev</option>
-            <option value="staging">staging</option>
-            <option value="live">live</option>
-          </select>
-          <span class="field-hint" id="hint-environment">
-            On dev and staging, what is open is read again when you come back to this window. On live, and
-            while this is not set, nothing is read again unless you ask.
-          </span>
-        </label>
-        <label>
-          Address
-          <input
-            value={draftProfile.host}
-            onInput={set("host")}
-            spellcheck={false}
-            aria-describedby="hint-host"
-          />
-          <span class="field-hint" id="hint-host">
-            An IP address such as 127.0.0.1, or a name such as db.example.com.
-          </span>
-        </label>
-        <label>
-          Port
-          <input value={String(draftProfile.port)} onInput={set("port")} inputMode="numeric" class="short" />
-        </label>
-        <label>
-          TLS name
-          <input
-            value={draftProfile.tlsName ?? ""}
-            onInput={set("tlsName")}
-            spellcheck={false}
-            aria-describedby="hint-tls-name"
-          />
-          <span class="field-hint" id="hint-tls-name">
-            The name the certificate is checked against with “Encrypt and verify”. Empty means the address.
-          </span>
-        </label>
-        <label>
-          TLS
-          <select value={draftProfile.tlsPolicy} onChange={set("tlsPolicy")} aria-describedby="hint-tls">
-            {tlsOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <span class="field-hint" id="hint-tls">
-            {tlsOptions.find((option) => option.value === draftProfile.tlsPolicy)?.explanation}
-          </span>
-        </label>
-        <label>
-          Login
-          <input value={draftProfile.user} onInput={set("user")} spellcheck={false} />
-        </label>
-        <label>
-          Password
-          <input
-            id="conn-password"
-            ref={pwRef}
-            type="password"
-            value={tab.password}
-            onInput={(e) => {
-              tab.password = (e.currentTarget as HTMLInputElement).value;
-              changed();
-            }}
-            aria-describedby="hint-password"
-          />
-          <span class="field-hint" id="hint-password">
-            {passwordHint(savedConnection, draftProfile)}
-          </span>
-        </label>
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={tab.savePassword}
-            onChange={(e) => {
-              tab.savePassword = (e.currentTarget as HTMLInputElement).checked;
-              changed();
-            }}
-          />
-          Save the password in the system's credential store
-        </label>
-        <NamedDatabases tab={tab} />
-      </div>
-      {draftProfile.tlsPolicy === "trust-unverified" && (
-        <div class="banner t-warn">
-          <strong>⚠</strong>
-          <span class="reason">
-            An unverified certificate is trusted by explicit choice. The connection carries a permanent badge.
-          </span>
-        </div>
+    <>
+      {tab.error !== undefined && !trouble?.why.includes(tab.error) && (
+        <Band tone="bad">
+          <T text={tab.error} />
+        </Band>
       )}
-      <div class="afoot">
-        <button type="submit" class="btn primary" disabled={tab.busy}>
-          {tab.profile ? (dirty(tab) ? "Save and connect" : "Connect") : "Save and connect"}
-        </button>
-        <Btn disabled={tab.busy} onClick={() => void saveConnection(tab, false)}>
-          Save
-        </Btn>
-        {savedConnection && savedConnection.transport === "connected" && (
-          <Btn onClick={() => void disconnect(savedConnection.profile.id)}>Disconnect</Btn>
-        )}
-        {tab.profile && (
-          <Btn cls={tab.confirmDelete ? "danger" : ""} onClick={() => void deleteConnection(tab)}>
-            {tab.confirmDelete ? "Confirm: delete this connection" : "Delete"}
-          </Btn>
-        )}
-        {tab.confirmDelete && (
-          <Btn
-            onClick={() => {
-              tab.confirmDelete = false;
-              changed();
-            }}
-          >
-            Keep it
-          </Btn>
-        )}
-        {tab.busy && (
-          <span class="st t-info">
-            <span class="g">◌</span>working
-          </span>
-        )}
-      </div>
-    </form>
+      {saved && trouble && (
+        <Band
+          tone={trouble.tone}
+          about="the changed certificate"
+          step={
+            saved.certificateChange
+              ? { label: "Review…", run: () => reviewCertificate(saved.profile.id) }
+              : undefined
+          }
+        >
+          <b>
+            <T text={trouble.word} />
+          </b>{" "}
+          <T text={trouble.why} />
+        </Band>
+      )}
+    </>
   );
 }
 
-/** One field for each name, because a name can contain any character that would separate them. */
-function NamedDatabases(props: { tab: ConnectionTab }) {
-  const names = props.tab.namedDatabases;
-  const fieldset = useRef<HTMLFieldSetElement>(null);
-  const add = () => {
-    names.push("");
-    changed();
-    focusSoon(() => [...(fieldset.current?.querySelectorAll("input") ?? [])].at(-1) ?? null);
-  };
-  const remove = (index: number) => {
-    names.splice(index, 1);
-    changed();
-    focusSoon(() => fieldset.current?.querySelector<HTMLElement>(".add") ?? null);
-  };
-  return (
-    <fieldset ref={fieldset} class="named-databases" aria-describedby="hint-named">
-      <legend>Databases named by hand</legend>
-      {names.map((name, index) => (
-        <div key={index} class="named-database">
-          <input
-            value={name}
-            aria-label={`Database name ${index + 1}`}
-            spellcheck={false}
-            onInput={(e) => {
-              names[index] = (e.currentTarget as HTMLInputElement).value;
-              changed();
-            }}
-          />
-          <Btn onClick={() => remove(index)} title={`Remove database name ${index + 1}`}>
-            Remove
-          </Btn>
-        </div>
-      ))}
-      <Btn cls="add" onClick={add}>
-        Add a database
-      </Btn>
-      <span class="field-hint" id="hint-named">
-        Only needed when the login cannot list databases.
-      </span>
-    </fieldset>
-  );
+function OwnEnvironments(props: { saved: ConnectionView | undefined }) {
+  const own = (props.saved?.databases ?? []).filter((database) => database.ownEnvironment);
+  if (!own.length) return <>One database can have its own, from its menu.</>;
+  const each = own.map(({ name, ownEnvironment }) => `${name} has its own: ${ownEnvironment}.`);
+  return <T text={each.join(" ")} />;
 }
 
-// Short labels fit the select at any width; the explanation of the chosen one
-// is shown in full under it, so nothing is cut.
-const tlsOptions: Array<{ value: TLSPolicy; label: string; explanation: string }> = [
+const certificateChecks: Array<Option<TLSPolicy>> = [
   {
     value: "pin-first-use",
     label: "Remember on first use",
     explanation:
-      "Accepts any certificate on the first connection, also a self-signed or expired one, and asks you if it ever changes.",
+      "Takes the certificate it meets first, also a self-signed or expired one, and asks you if it ever changes. The first connection itself is not checked.",
   },
   {
     value: "verify",
-    label: "Encrypt and verify",
+    label: "Verify",
     explanation:
-      "The certificate must be valid for the TLS name and come from an authority this computer trusts. A self-signed or expired one is refused.",
+      "The certificate must be valid for the address, or for the name you give, and come from an authority this computer trusts. A self-signed or expired one is refused.",
   },
   {
     value: "trust-unverified",
-    label: "Trust unverified",
+    label: "Trust without checking",
     explanation:
-      "Accepts any certificate every time and does not notice a change. The connection carries a permanent badge.",
+      "Takes any certificate every time and does not notice a change. The connection says “not verified” wherever it appears.",
   },
 ];
 
-function passwordHint(saved: ConnectionView | undefined, draft: Profile): string {
-  if (!saved) return "Kept for this session only, unless you save it below.";
-  if (saved.profile.host !== draft.host || saved.profile.user !== draft.user)
-    return "The password used so far is not sent to another host or login. Type the one for these.";
-  return saved.needsPassword ? "Needed for this session." : "Leave empty to keep the stored password.";
+/** The usual choice needs no thought, so the others wait behind one line. */
+function CertificateCheck(props: {
+  draft: ConnectionDraft;
+  set: (values: Partial<ConnectionDraft>) => void;
+}) {
+  const { draft, set } = props;
+  const isUsual = draft.tlsPolicy === "pin-first-use";
+  return (
+    <details open={!isUsual}>
+      <summary>
+        {isUsual ? "Remembered on first use, and checked against that from then on" : "How it is checked"}
+      </summary>
+      <Choices
+        name="certificate-check"
+        label="How the certificate is checked"
+        value={draft.tlsPolicy}
+        options={certificateChecks}
+        onChange={(tlsPolicy) => set({ tlsPolicy })}
+      />
+      {draft.tlsPolicy === "verify" && (
+        <TextField
+          id="conn-tls-name"
+          label="Name on the certificate"
+          value={draft.tlsName}
+          onInput={(tlsName) => set({ tlsName })}
+          hint="Leave empty to use the address."
+        />
+      )}
+      {draft.tlsPolicy === "trust-unverified" && (
+        <p class="refusal">Another server could answer in its place, and receive the password.</p>
+      )}
+    </details>
+  );
 }
 
-function dirty(tab: ConnectionTab): boolean {
-  const connection = tab.profile ? conn(tab.profile) : undefined;
-  if (!connection) return true;
-  const saved = connection.profile,
-    draftProfile = tab.draft;
+function Looks(props: {
+  tab: ConnectionTab;
+  set: (values: Partial<ConnectionDraft>) => void;
+  field: (name: FormField) => { id: string; refusal?: string };
+}) {
+  const { tab, set, field } = props;
+  const { label, colour, glyph } = tab.draft;
+  /** From now on colour and letters no longer follow the name. */
+  const choose = (swatch: { colour: string } | { glyph: string }) => {
+    tab.swatchChosen = true;
+    set(swatch);
+  };
   return (
-    saved.label !== draftProfile.label ||
-    saved.colour !== draftProfile.colour ||
-    saved.glyph !== draftProfile.glyph ||
-    (saved.environment ?? "") !== (draftProfile.environment ?? "") ||
-    saved.host !== draftProfile.host ||
-    String(saved.port) !== String(draftProfile.port) ||
-    (saved.tlsName ?? "") !== (draftProfile.tlsName ?? "") ||
-    saved.tlsPolicy !== draftProfile.tlsPolicy ||
-    saved.user !== draftProfile.user ||
-    JSON.stringify(saved.namedDatabases ?? []) !== JSON.stringify(typedDatabaseNames(tab)) ||
-    tab.savePassword
+    <div class="field-row looks">
+      <TextField
+        {...field("label")}
+        label="Name"
+        value={label}
+        onInput={(typed) => set({ label: typed })}
+        hint="Empty uses the address."
+      />
+      <SelectField
+        id="conn-colour"
+        label="Colour"
+        value={colour}
+        options={offeredColours(colour).map((name) => ({ value: name, label: name }))}
+        onChange={(chosen) => choose({ colour: chosen })}
+      />
+      <TextField
+        {...field("glyph")}
+        label="Letters"
+        value={glyph}
+        maxLength={2}
+        short
+        onInput={(typed) => choose({ glyph: typed })}
+      />
+      <div class="form-field">
+        <span class="label">Its mark</span>
+        <span class="mark-shown">
+          <Glyph profile={{ colour, glyph: glyph || "?" }} />
+        </span>
+      </div>
+    </div>
   );
+}
+
+/** Whether the main button has to connect after saving. A new name or environment ends no session. */
+const mustConnect = (tab: ConnectionTab, saved: ConnectionView | undefined) =>
+  saved?.transport !== "connected" || tab.password !== "" || changesRoute(tab.draft, saved.profile);
+
+function submit(tab: ConnectionTab, saved: ConnectionView | undefined) {
+  const isSaved = saved && !isEdited(tab.draft, saved.profile) && !tab.savePassword;
+  const connects = mustConnect(tab, saved);
+  if (isSaved && connects) void connectFromTab(tab);
+  else saveConnection(tab, connects);
+}
+
+/** The buttons, always in sight below the fields. */
+function Dock(props: { tab: ConnectionTab; saved: ConnectionView | undefined }) {
+  const { tab, saved } = props;
+  const connects = mustConnect(tab, saved);
+  const wait = tab.profile ? shownWait({ profile: tab.profile }) : undefined;
+  return (
+    <div class="dock">
+      <button type="submit" class="btn primary" disabled={tab.busy}>
+        {!connects ? "Save" : saved?.transport === "connected" ? "Save and reconnect" : "Connect"}
+      </button>
+      {connects && (
+        <Btn disabled={tab.busy} onClick={() => saveConnection(tab, false)}>
+          Save only
+        </Btn>
+      )}
+      {wait && <WaitView wait={wait} />}
+      {saved && <RemoveButtons tab={tab} />}
+    </div>
+  );
+}
+
+function RemoveButtons(props: { tab: ConnectionTab }) {
+  const { tab } = props;
+  if (!tab.confirmDelete)
+    return (
+      <span class="dock-end">
+        <Btn disabled={tab.busy} onClick={() => void deleteConnection(tab)}>
+          Remove from Troth…
+        </Btn>
+      </span>
+    );
+  return (
+    <span class="dock-end">
+      <span class="quiet">Troth forgets the connection, its password and what was read.</span>
+      <Btn id="keep-connection" onClick={() => keepConnection(tab)}>
+        Keep it
+      </Btn>
+      <Btn cls="danger" onClick={() => void deleteConnection(tab)}>
+        Remove it
+      </Btn>
+    </span>
+  );
+}
+
+function credentialStore(): string {
+  switch (state.info?.platform.os) {
+    case "windows":
+      return "Windows Credential Manager";
+    case "darwin":
+      return "the macOS Keychain";
+    default:
+      return "the system's credential store";
+  }
+}
+
+function passwordHint(saved: ConnectionView | undefined, draft: ConnectionDraft): string {
+  if (!saved) return "";
+  if (saved.profile.host !== draft.host || saved.profile.user !== draft.user)
+    return "The password used so far is not sent to another host or login. Type the one for these.";
+  return saved.needsPassword ? "Needed for this session." : "Leave empty to use the one Troth has.";
 }

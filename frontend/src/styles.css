@@ -1,16 +1,20 @@
-/* Troth window styles, grouped by screen. Dense and calm (design §7): system
-   font, monospace identifiers, restrained colour. Every state has a word and
-   a glyph; colour only adds to them. Light and dark follow the system. */
+/* The styles of the window: first what everything shares, then one file for each part of it. */
 
 @import "./styles/theme.css";
 @import "./styles/base.css";
+@import "./styles/controls.css";
+@import "./styles/menu.css";
+@import "./styles/messages.css";
 @import "./styles/shared.css";
 @import "./styles/layout.css";
 @import "./styles/explorer.css";
-@import "./styles/tabs.css";
-@import "./styles/object.css";
+@import "./styles/rows-above.css";
+@import "./styles/page.css";
 @import "./styles/source.css";
-@import "./styles/changed-databases.css";
+@import "./styles/neighbours.css";
+@import "./styles/overview.css";
+@import "./styles/attention.css";
+@import "./styles/forms.css";
 @import "./styles/connection-form.css";
 @import "./styles/certificate.css";
 @import "./styles/verify.css";

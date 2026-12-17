@@ -1,0 +1,179 @@
+/* Icons, buttons, links, fields, and the tags that mark a connection or an environment. */
+
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -3px;
+}
+
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 12px;
+  border: 1px solid color-mix(in srgb, var(--muted) 60%, transparent);
+  background: var(--page);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.btn:hover {
+  border-color: var(--ink);
+}
+.btn:focus-visible {
+  outline-offset: 2px;
+}
+/* The one main button of a page */
+.btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--t-strong);
+}
+.btn.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.btn:disabled {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+/* A row of buttons, and what is said beside them */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.icon-button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.icon-button[aria-pressed="true"] {
+  background: var(--sel-off);
+  color: var(--ink);
+}
+.icon-button:disabled {
+  background: none;
+  color: var(--muted);
+  opacity: 0.5;
+}
+
+.link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-underline-offset: 2px;
+}
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* The glyph of a connection on its colour (connectionSwatch.ts), the same in both themes */
+.chip {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 17px;
+  color: #fff;
+  font: 600 12px/17px var(--ui);
+  white-space: nowrap;
+}
+.c-teal {
+  background: #0f766e;
+}
+.c-red {
+  background: #b1161c;
+}
+.c-green {
+  background: #2f7a3b;
+}
+.c-amber {
+  background: #8a5a00;
+}
+.c-blue {
+  background: #2360b0;
+}
+.c-grey {
+  background: #5f6663;
+}
+.c-purple {
+  background: #6b3fa0;
+}
+.c-olive {
+  background: #62660f;
+}
+.c-orange {
+  background: #a84a0c;
+}
+.c-pink {
+  background: #a8326f;
+}
+.c-brown {
+  background: #7a5233;
+}
+.c-cyan {
+  background: #0b6d8a;
+}
+.c-unknown {
+  background: #555;
+}
+
+.env {
+  flex: none;
+  font: var(--t-small);
+}
+.env-dev {
+  color: var(--muted);
+}
+.env-staging {
+  color: var(--info);
+  font-weight: 600;
+}
+/* The one filled label in the window: live, or not set and so treated as live */
+.env-live,
+.env-unset {
+  padding: 0 5px;
+  background: var(--live);
+  color: var(--on-live);
+  font-weight: 600;
+}
+.env-unset {
+  background-image: repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.2) 0 4px, transparent 4px 9px);
+}
+
+/* A wait: what is waited for, and after some seconds how long already */
+.wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+.wait .icon {
+  color: var(--info);
+}
+.since {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}

@@ -1,0 +1,96 @@
+/* Menus (menuview.tsx) */
+
+.menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 244px;
+  max-width: min(380px, 94vw);
+  max-height: calc(100vh - 12px);
+  overflow: auto;
+  padding: 0 0 4px;
+  border: 1px solid var(--line);
+  background: var(--float);
+  color: var(--ink);
+  font: var(--t-body);
+  box-shadow: 0 8px 28px var(--shade);
+}
+.menu .menu {
+  padding-top: 4px;
+}
+.menu [role="group"] + [role="group"] {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+/* What the menu acts on, and where that is */
+.menu-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+  margin-bottom: 4px;
+  padding: 8px 12px;
+  background: var(--nav);
+  overflow-wrap: anywhere;
+}
+.menu-head > span:last-child:not(.env) {
+  grid-column: 1;
+  color: var(--muted);
+  font: var(--t-small);
+}
+.menu-head .env {
+  align-self: center;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 12px 3px 4px;
+}
+.menu-item .tick {
+  flex: none;
+  width: 16px;
+}
+.menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.menu-label small {
+  display: block;
+  padding-bottom: 2px;
+  font-size: 12px;
+  line-height: 15px;
+}
+.menu-note {
+  color: var(--muted);
+  font: var(--t-small);
+}
+.menu-item > kbd {
+  margin-left: 12px;
+}
+.menu-item > .icon {
+  width: 13px;
+  margin-right: -4px;
+  color: var(--muted);
+}
+.menu-item:focus,
+.menu-item.opened {
+  background: var(--sel);
+  outline: none;
+}
+.menu-item:focus :is(kbd, .menu-note) {
+  color: var(--ink);
+}
+/* An action that cannot run can be reached and read, but never looks ready */
+.menu-item[aria-disabled="true"] {
+  color: var(--muted);
+}
+.menu-item[aria-disabled="true"]:focus {
+  background: var(--hover);
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+}

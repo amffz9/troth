@@ -1,9 +1,13 @@
 // Window-wide keyboard shortcuts. Everything works by keyboard (design §7);
 // the command palette lists every action by name.
 import { closePalette, openPalette } from "./palettes";
-import { changed, closeTab, cycleTab, state } from "./store";
+import { closeTab, goToNextTab } from "./opentabs";
+import { goStep, reopenClosed, walkTabs } from "./reopen";
+import { activeTab, changed, state } from "./store";
+import { endWalk } from "./trail";
+import { closeNewestMessage } from "./messages";
 import { newConnection } from "./connectionActions";
-import { focusFilter, focusPanel, focusTree, refreshCurrent, toggleDetails } from "./commands";
+import { find, focusPanel, focusTree, refreshCurrent, toggleDetails } from "./commands";
 
 export function handleKey(event: KeyboardEvent) {
   const cmd = state.info?.platform.modifier === "Cmd";
@@ -19,10 +23,7 @@ export function handleKey(event: KeyboardEvent) {
       done();
       return;
     }
-    if (state.notice) {
-      state.notice = null;
-      changed();
-    }
+    if (closeNewestMessage()) done();
     return;
   }
   if (event.key === "F1" || (mod && event.shiftKey && pressedKey === "p")) {
@@ -31,12 +32,22 @@ export function handleKey(event: KeyboardEvent) {
     return;
   }
   if (event.ctrlKey && event.key === "Tab") {
-    cycleTab(event.shiftKey ? -1 : 1);
+    walkTabs(event.shiftKey ? -1 : 1);
     done();
     return;
   }
   if (event.key === "F5") {
     refreshCurrent();
+    done();
+    return;
+  }
+  if (event.altKey && !mod && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    goStep(event.key === "ArrowLeft" ? -1 : 1);
+    done();
+    return;
+  }
+  if (mod && event.shiftKey && pressedKey === "t") {
+    reopenClosed();
     done();
     return;
   }
@@ -49,7 +60,7 @@ export function handleKey(event: KeyboardEvent) {
       toggleDetails();
       break;
     case "w":
-      closeTab(state.active);
+      closeTab(activeTab());
       break;
     case "n":
       newConnection();
@@ -58,7 +69,7 @@ export function handleKey(event: KeyboardEvent) {
       refreshCurrent();
       break;
     case "f":
-      focusFilter();
+      find();
       break;
     case "1":
       closePaletteIfOpen();
@@ -69,10 +80,10 @@ export function handleKey(event: KeyboardEvent) {
       focusPanel();
       break;
     case "pagedown":
-      cycleTab(1);
+      goToNextTab(1);
       break;
     case "pageup":
-      cycleTab(-1);
+      goToNextTab(-1);
       break;
     case "p":
     case "s":
@@ -90,6 +101,11 @@ export function handleKey(event: KeyboardEvent) {
       return;
   }
   done();
+}
+
+/** Ctrl+Tab goes on for as long as Ctrl is held. */
+export function handleKeyUp(event: KeyboardEvent) {
+  if (event.key === "Control") endWalk();
 }
 
 function closePaletteIfOpen() {

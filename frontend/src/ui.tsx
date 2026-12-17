@@ -1,13 +1,12 @@
 // Small building blocks. Every database value goes through T, which renders
 // text nodes only and shows special characters as visible escapes.
 import type { ComponentChildren } from "preact";
+import { Icon, type IconName } from "./icons";
 import { colourNames } from "./connectionSwatch";
-import { state } from "./store";
 import { joinNames, qualifiedName, segments, vis } from "./text";
 import type { Definition, Environment, Mark, Profile, Unit } from "./types";
 import {
-  envTitle,
-  envWord,
+  environmentWord,
   retryText,
   unconfirmedReason,
   unitLabel,
@@ -89,12 +88,52 @@ export function UnitWord(props: {
   );
 }
 
-export function Env(props: { env: Environment }) {
-  const word = envWord(props.env);
+/** The environment. Live, and not set, which is treated as live, stand out everywhere. */
+export function Env(props: { env: Environment; inFull?: boolean }) {
   return (
-    <span class={`env t-${word.tone}`} title={envTitle(props.env)}>
-      {word.word}
+    <span class={`env env-${props.env || "unset"}`} title={`Environment: ${environmentWord(props.env)}`}>
+      {props.env || (props.inFull ? "not set: treated as live" : "not set")}
     </span>
+  );
+}
+
+/** The colour and letters of a connection. Its name is always beside it, so this is only decoration. */
+export function Glyph(props: { profile: Pick<Profile, "colour" | "glyph"> }) {
+  const { colour, glyph } = props.profile;
+  return (
+    <span class={`chip c-${colourNames.includes(colour) ? colour : "unknown"}`} aria-hidden="true">
+      <T text={glyph} />
+    </span>
+  );
+}
+
+/** A button that is only an icon; its label is its name and its tooltip. */
+export function IconButton(props: {
+  icon: IconName;
+  label: string;
+  onClick: (event: Event & { currentTarget: HTMLButtonElement }) => void;
+  keys?: string;
+  id?: string;
+  cls?: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  tab?: number;
+}) {
+  const { label, keys } = props;
+  return (
+    <button
+      type="button"
+      id={props.id}
+      class={"icon-button " + (props.cls ?? "")}
+      aria-label={label}
+      title={keys ? `${label} (${keys})` : label}
+      aria-pressed={props.pressed}
+      disabled={props.disabled}
+      tabIndex={props.tab}
+      onClick={props.onClick}
+    >
+      <Icon name={props.icon} />
+    </button>
   );
 }
 
@@ -125,34 +164,12 @@ export function Chip(props: { profile: Profile; badge?: boolean }) {
 export function Def(props: { definition: Definition; ml?: boolean }) {
   switch (props.definition.state) {
     case "hidden":
-      return (
-        <span class="st t-warn hidden-def">
-          <span class="g" aria-hidden="true">
-            ⚠
-          </span>
-          HIDDEN (no permission)
-        </span>
-      );
+      return <b class="t-warn">hidden from this login</b>;
     case "present":
       return <T text={props.definition.text} cls="id def" ml={props.ml} tip />;
     default:
       return null;
   }
-}
-
-/** Says that a view could not be fetched again. Nothing while contact is lost: that has its own banner. */
-export function OutdatedBanner(props: { view: string }) {
-  const reason = state.contactLost === undefined ? state.outdated.get(props.view) : undefined;
-  if (reason === undefined) return null;
-  return (
-    <div class="banner t-warn outdated" role="status">
-      <strong>⚠ MAY BE OUT OF DATE</strong>
-      <span class="reason">The window could not get the current state and keeps trying.</span>
-      <span class="reason">
-        <T text={reason} />
-      </span>
-    </div>
-  );
 }
 
 /** What the user must know about a read: its problems, and the reasons of its mark in words. */

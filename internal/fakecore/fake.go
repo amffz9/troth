@@ -66,17 +66,18 @@ type fakeDatabase struct {
 	knownSince     time.Time
 	revision       int
 
-	names     api.Unit
-	namesErr  string     // error a LoadNames attempt produces, if any
-	loaded    bool       // names held (possibly stale)
-	reading   *namesRead // the names read in progress, if any
-	history   bool
-	schemas   []m.Schema
-	objects   []*fakeObject
-	edges     []m.Edge
-	notRead   []m.UnreadKind
-	generate  func(f *Fake, d *fakeDatabase) // fills names on first LoadNames
-	nextObjID int
+	generation uint64 // advances when everything held is thrown away
+	names      api.Unit
+	namesErr   string     // error a LoadNames attempt produces, if any
+	loaded     bool       // names held (possibly stale)
+	reading    *namesRead // the names read in progress, if any
+	history    bool
+	schemas    []m.Schema
+	objects    []*fakeObject
+	edges      []m.Edge
+	notRead    []m.UnreadKind
+	generate   func(f *Fake, d *fakeDatabase) // fills names on first LoadNames
+	nextObjID  int
 }
 
 type fakeObject struct {
@@ -85,7 +86,7 @@ type fakeObject struct {
 	mark       api.Mark
 	attempt    int
 	err        string
-	outcome    string // what OpenObject does: "", "stale", "failed", "refused"
+	outcome    string // what OpenObject finds: "", "stale", "failed", "loading", "inconsistent", "dropped", "no-longer-listed"
 	detail     *m.ObjectDetail
 	shown      bool // detail may be displayed
 	def        m.Definition
@@ -93,6 +94,7 @@ type fakeObject struct {
 	incomplete []string
 	readAt     time.Time
 	open       bool
+	unlisted   bool        // gone from the names, and only an open page still shows it
 	reading    *objectRead // the read in progress, if any
 }
 

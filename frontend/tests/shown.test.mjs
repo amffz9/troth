@@ -3,17 +3,20 @@
 // form, labels for assistive technology, and the explorer's width.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { colourNames, freeSwatch } from "../src/connectionSwatch.ts";
+import { offeredColours, freeSwatch } from "../src/connectionSwatch.ts";
 import { rowDomId } from "../src/domids.ts";
 import { joinNames, qualifiedName, quoteName } from "../src/text.ts";
 import {
   command,
   expandBilling,
+  isOpen,
   openRow,
   openSearch,
   panel,
   pressButton,
-  rowText,
+  footOf,
+  reloadList,
+  rowWords,
   session,
   skip,
 } from "./scene.mjs";
@@ -41,10 +44,11 @@ describe("Names and ids (no browser)", () => {
       conns.push({ profile: swatch });
     }
     assert.equal(
-      new Set(conns.slice(0, colourNames.length).map((c) => c.profile.colour)).size,
-      colourNames.length,
+      new Set(conns.slice(0, offeredColours().length).map((c) => c.profile.colour)).size,
+      offeredColours().length,
       "a free colour was not used first",
     );
+    assert.ok(!conns.some((c) => c.profile.colour === "red"), "red is the sign of a live database");
   });
 
   it("rows whose ids once collided have different element ids", () => {
@@ -69,15 +73,14 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
   it("an incoming foreign key shows its columns on both sides, rules, state and reason", async () => {
     await openRow(page, "Orders");
     const section = await page.eval(
-      `[...document.querySelectorAll('.osec')].find(s => s.textContent.startsWith('REFERENCED BY')).textContent`,
+      `[...document.querySelectorAll('.section')].find(s => s.textContent.startsWith('Referenced by')).textContent`,
     );
     for (const want of [
-      "sales.Refunds(OrderId)",
-      "(Id)",
+      "sales.Refunds (OrderId) to Id",
       "FK_Refunds_Orders",
-      "cascade / no action",
-      "DISABLED",
-      "NOT TRUSTED",
+      "on delete cascade",
+      "disabled",
+      "not trusted",
       "Seen in the catalog of this read only.",
     ]) {
       assert.ok(section.includes(want), `missing ${want}: ${section}`);
@@ -86,7 +89,7 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
 
   it("a unique constraint is called one in the index list", async () => {
     const row = await page.eval(
-      `[...document.querySelectorAll('.osec tr')].find(r => r.cells[0]?.textContent === 'UQ_Orders_Number')?.textContent`,
+      `[...document.querySelectorAll('.section tr')].find(r => r.cells[1]?.textContent === 'UQ_Orders_Number')?.textContent`,
     );
     assert.ok(row?.includes("unique constraint"), row);
   });
@@ -94,23 +97,24 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
   it("a catalog that changes during a read is said so, for names and for source", async () => {
     await wire.change(
       "connections",
-      `(reply) => { reply.value[0].databases.find(d => d.name === "Billing").names.attempt = 2; return reply; }`,
+      `(reply) => { reply.value[0].databases.find(d => d.name === "Billing").names = { state: "loading", attempt: 2, mark: {} }; return reply; }`,
     );
     await wire.change(
       "object",
-      `(reply) => { if (reply.value.source) reply.value.source.unit.attempt = 3; return reply; }`,
+      `(reply) => { if (reply.value.source) Object.assign(reply.value.source.unit, { state: "loading", attempt: 3 }); return reply; }`,
     );
-    await pressButton(page, ".explorer-head button", "Refresh");
+    await footOf(page, "Billing");
+    await reloadList(page);
     await page.waitFor(
-      `document.getElementById('tree').textContent.includes('catalog changing, retry 1')`,
+      `document.getElementById('tree-foot')?.textContent.includes('catalog changing, retry 1')`,
       3000,
       "names retry",
     );
     // An event about the database makes the window fetch the open object again.
     await page.core("loadNames", { profile: "p-billing", database: "p-billing/billing" });
-    await pressButton(page, ".subtabs button", "Source");
+    await pressButton(page, ".views button", "Generated DDL");
     await page.waitFor(
-      `document.querySelector('.source')?.textContent.includes('catalog changing, retry 2')`,
+      `document.getElementById('panel').textContent.includes('catalog changing, retry 2')`,
       5000,
       "source retry",
     );
@@ -135,16 +139,14 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
     );
     for (let i = 0; i < place; i++) await page.press("ArrowDown");
     await page.press("Enter");
-    await page.waitFor(
-      `document.querySelector('.objpanel .cols') && document.querySelector('.objpanel .ohead').textContent.includes('javascript')`,
-      6000,
-    );
+    await page.waitFor(`document.querySelector('.structure') && ${isOpen("javascript")}`, 6000);
     const text = await panel(page);
     assert.ok(text.includes("([first, second], [odd]]name] DESC)"), "index columns: " + text);
     const escaped = "SET\\u202ELLUN\\u0007";
-    assert.ok(text.includes(`identity(${escaped},${escaped})`), "identity");
-    assert.ok(text.includes(`${escaped} ${escaped}, DELETE`), "trigger timing and events");
-    assert.ok(text.includes(`${escaped.toLowerCase().replace("u202e", "u202E")} / `), "foreign key rules");
+    const lower = "set\\u202Ellun\\u0007";
+    assert.ok(text.includes(`identity ${escaped},${escaped}`), "identity");
+    assert.ok(text.includes(`${lower} ${lower}, delete`), "trigger timing and events");
+    assert.ok(text.includes(`on update ${lower}`), "foreign key rules");
     assert.equal(
       await page.eval(`/[\\u202E\\u0007]/.test(document.getElementById('panel').textContent)`),
       false,
@@ -182,11 +184,7 @@ describe("Palettes with nothing to pick", { skip }, () => {
     );
     await page.press("Enter");
     // Expect: it opens, and nothing failed on the way.
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('Customers')`,
-      5000,
-      "opened",
-    );
+    await page.waitFor(isOpen("Customers"), 5000, "opened");
     assert.deepEqual(page.consoleErrors, []);
   });
 });
@@ -201,19 +199,22 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await started?.stop();
   });
 
-  it("an unverified certificate is badged on the row, in the context bar and on the chip", async () => {
-    assert.match(await page.findRow("edge-mac"), /⚠TLS UNVERIFIED/);
-    await page.rowKey("edge-mac", null);
-    await page.waitFor(`document.querySelector('.ctx .tls-badge')`, 2000, "badge in the context bar");
+  const addressHasFocus = `document.activeElement?.id === 'conn-address'`;
+
+  it("an unverified certificate is named on the row, in the place row and on the form", async () => {
+    assert.match(await rowWords(page, "edge-mac"), /^not verified/);
     await command(page, "Edit connection edge-mac");
     await page.waitFor(
-      `document.querySelector('.connform .ohead .chip-wrap .tls-badge')`,
-      3000,
-      "badge on the chip",
+      `document.querySelector('.place.here')?.textContent.includes('certificate not verified')`,
+      2000,
+      "said in the place row",
+    );
+    await page.waitFor(
+      `document.querySelector('.connform .refusal')?.textContent.includes('Another server could answer')`,
     );
     assert.equal(
       await page.eval(
-        `[...document.querySelectorAll('.trow')].filter(r => r.querySelector('.tls-badge')).length`,
+        `[...document.querySelectorAll('.trow')].filter(r => r.textContent.includes('not verified')).length`,
       ),
       1,
       "only that connection has the badge",
@@ -225,17 +226,19 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await page.waitFor(`document.activeElement?.closest('.connform')`);
     const swatch = () =>
       page.eval(
-        `[document.querySelector('.connform select').value, document.getElementById('conn-glyph').value]`,
+        `[document.getElementById('conn-colour').value, document.getElementById('conn-glyph').value]`,
       );
     const used = (await page.core("connections")).value.map((c) => c.profile.colour);
     const [colour, glyph] = await swatch();
     assert.ok(colour && glyph && !used.includes(colour), `${colour} ${glyph}`);
+    assert.notEqual(colour, "red", "red is the sign of a live database");
+    await page.eval(`document.getElementById('conn-label').focus()`);
     await page.type("payments");
     assert.equal((await swatch())[1], "P");
     await page.eval(`document.getElementById('conn-glyph').select()`);
     await page.type("Q7");
     await page.eval(
-      `(() => { const label = document.querySelector('.connform input'); label.focus(); label.setSelectionRange(99, 99); })()`,
+      `(() => { const label = document.getElementById('conn-label'); label.focus(); label.setSelectionRange(99, 99); })()`,
     );
     await page.type("-dev");
     assert.equal((await swatch())[1], "Q7", "an edited glyph was replaced");
@@ -244,17 +247,17 @@ describe("The TLS badge and the connection form", { skip }, () => {
   it("a connection saved without touching colour or glyph is accepted", async () => {
     await page.press("w", ["Ctrl"]);
     await page.press("n", ["Ctrl"]);
-    await page.waitFor(`document.activeElement?.closest('.connform') && document.activeElement.value === ''`);
+    await page.waitFor(addressHasFocus);
+    await page.eval(`document.getElementById('conn-label').focus()`);
     await page.type("reports");
-    await page.eval(
-      `[...document.querySelectorAll('.connform label')].find(l => l.textContent.startsWith('Login')).querySelector('input').focus()`,
-    );
+    await page.eval(`document.getElementById('conn-login').focus()`);
     await page.type("sa");
-    await pressButton(page, ".connform .afoot button[type=button]", "Save");
+    await pressButton(page, ".connform .dock button", "Save only");
     await page.waitFor(`document.getElementById('tree').textContent.includes('reports')`, 3000, "saved");
     await page.press("w", ["Ctrl"]);
     await page.press("n", ["Ctrl"]);
-    await page.waitFor(`document.activeElement?.closest('.connform') && document.activeElement.value === ''`);
+    await page.waitFor(addressHasFocus);
+    await page.eval(`document.getElementById('conn-label').focus()`);
     await page.type("payments-dev");
   });
 
@@ -262,17 +265,20 @@ describe("The TLS badge and the connection form", { skip }, () => {
     // Set up: a new connection with two names, one with a comma, and a third field left empty.
     await page.press("w", ["Ctrl"]);
     await page.press("n", ["Ctrl"]);
-    await page.waitFor(`document.activeElement?.closest('.connform') && document.activeElement.value === ''`);
+    await page.waitFor(addressHasFocus);
+    await page.eval(`document.getElementById('conn-label').focus()`);
     await page.type("by-hand");
-    const focusField = (label) =>
+    const focusField = (name) =>
       page.eval(
-        `(() => { const field = [...document.querySelectorAll('.connform label')].find(l => l.textContent.startsWith('${label}')).querySelector('input'); field.focus(); field.select(); })()`,
+        `(() => { const field = document.getElementById('conn-${name}'); field.focus(); field.select(); })()`,
       );
-    await focusField("Login");
+    await focusField("login");
     await page.type("sa");
+    await page.eval(`document.querySelector('.connform details:has(.named-databases) summary').focus()`);
+    await page.press("Enter");
     for (const name of ["Sales,Archive", "Two words", ""]) {
       const fields = await page.eval(`document.querySelectorAll('.named-database input').length`);
-      await pressButton(page, ".named-databases button", "Add a database");
+      await pressButton(page, ".named-databases button", "Add a name");
       await page.waitFor(
         `document.activeElement === document.querySelectorAll('.named-database input')[${fields}]`,
         2000,
@@ -283,15 +289,21 @@ describe("The TLS badge and the connection form", { skip }, () => {
     // Act and expect: the port is refused, and nothing is saved.
     const connection = async () =>
       (await page.core("connections")).value.find((c) => c.profile.label === "by-hand")?.profile;
-    await focusField("Port");
+    await focusField("port");
     await page.type("abc");
-    await pressButton(page, ".connform .afoot button[type=button]", "Save");
-    await page.waitFor(`document.querySelector('.connform').textContent.includes('between 1 and 65535')`);
+    await pressButton(page, ".connform .dock button", "Save only");
+    await page.waitFor(
+      `document.getElementById('hint-conn-port')?.textContent.includes('between 1 and 65535')`,
+    );
+    assert.equal(
+      await page.eval(`document.getElementById('conn-port').getAttribute('aria-invalid')`),
+      "true",
+    );
     assert.equal(await connection(), undefined);
     // Act and expect: with a real port, both names are saved whole.
-    await focusField("Port");
+    await focusField("port");
     await page.type("1433");
-    await pressButton(page, ".connform .afoot button[type=button]", "Save");
+    await pressButton(page, ".connform .dock button", "Save only");
     await page.waitFor(`document.getElementById('tree').textContent.includes('by-hand')`, 3000, "saved");
     assert.deepEqual((await connection()).namedDatabases, ["Sales,Archive", "Two words"]);
   });
@@ -306,9 +318,9 @@ describe("The TLS badge and the connection form", { skip }, () => {
     })()`);
     await page.press("w", ["Ctrl"]);
     await page.press("n", ["Ctrl"]);
-    await page.waitFor(`document.querySelector('.connform')?.textContent.includes('New connection')`);
-    const saveButton = `[...document.querySelectorAll('.connform .afoot button')].find((b) => b.textContent === 'Save')`;
-    // Act: a key and a move to the Save button, while the window catches up.
+    await page.waitFor(`document.querySelector('.connform')`);
+    const saveButton = `[...document.querySelectorAll('.connform .dock button')].find((b) => b.textContent === 'Save only')`;
+    // Act: a key and a move to the Save only button, while the window catches up.
     await page.press("Tab");
     await page.eval(`${saveButton}.focus()`);
     await page.eval(`(() => {
@@ -344,15 +356,16 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await page.type("ret");
     // Expect: all of it in the password field.
     assert.equal(
-      await page.eval(`document.querySelector('.connform input').value`),
-      "",
-      "typed into the label",
+      await page.eval(`document.getElementById('conn-address').value`),
+      "127.0.0.1",
+      "typed into the address",
     );
     assert.equal(await page.eval(`${passwordField}.value`), "secret");
     // Leave the form as the next test expects it.
     await page.press("w", ["Ctrl"]);
     await page.press("n", ["Ctrl"]);
-    await page.waitFor(`document.activeElement === document.querySelector('.connform input')`);
+    await page.waitFor(addressHasFocus);
+    await page.eval(`document.getElementById('conn-label').focus()`);
     await page.type("payments-dev");
   });
 
@@ -360,15 +373,13 @@ describe("The TLS badge and the connection form", { skip }, () => {
     // Act: save without a login, which the core refuses.
     await page.eval(`${passwordField}.focus()`);
     await page.type("secret");
-    await pressButton(page, ".connform .afoot button[type=button]", "Save");
+    await pressButton(page, ".connform .dock button", "Save only");
     await page.waitFor(`document.querySelector('.connform [role=alert]')`, 3000, "refusal");
     assert.equal(await page.eval(`${passwordField}.value`), "secret");
     // Act: add the login and save again, which works.
-    await page.eval(
-      `[...document.querySelectorAll('.connform label')].find(l => l.textContent.startsWith('Login')).querySelector('input').focus()`,
-    );
+    await page.eval(`document.getElementById('conn-login').focus()`);
     await page.type("sa");
-    await pressButton(page, ".connform .afoot button[type=button]", "Save");
+    await pressButton(page, ".connform .dock button", "Save only");
     await page.waitFor(`document.getElementById('tree').textContent.includes('payments-dev')`, 3000, "saved");
     await page.waitFor(`${passwordField}.value === ''`, 3000, "password cleared");
   });
@@ -376,11 +387,10 @@ describe("The TLS badge and the connection form", { skip }, () => {
   it("what is typed while a save is under way is not sent to the connection being saved", async () => {
     await page.press("w", ["Ctrl"]);
     await page.press("n", ["Ctrl"]);
-    await page.waitFor(`document.activeElement === document.querySelector('.connform input')`);
+    await page.waitFor(addressHasFocus);
+    await page.eval(`document.getElementById('conn-label').focus()`);
     await page.type("snapshot");
-    await page.eval(
-      `[...document.querySelectorAll('.connform label')].find(l => l.textContent.startsWith('Login')).querySelector('input').focus()`,
-    );
+    await page.eval(`document.getElementById('conn-login').focus()`);
     await page.type("sa");
     await page.eval(`${passwordField}.focus()`);
     await page.type("first");
@@ -401,12 +411,10 @@ describe("The TLS badge and the connection form", { skip }, () => {
 
   it("the form says that another host or login needs its own password", async () => {
     await command(page, "Edit connection staging-copy");
-    await page.waitFor(`document.querySelector('.connform')?.textContent.includes('staging-copy')`);
-    const hint = () => page.text("#hint-password");
+    await page.waitFor(`document.getElementById('conn-label')?.value === 'staging-copy'`);
+    const hint = () => page.text("#hint-conn-password");
     assert.doesNotMatch(await hint(), /not sent to another host/);
-    await page.eval(
-      `[...document.querySelectorAll('.connform label')].find(l => l.textContent.startsWith('Login')).querySelector('input').focus()`,
-    );
+    await page.eval(`document.getElementById('conn-login').focus()`);
     await page.type("2");
     assert.match(await hint(), /not sent to another host or login/);
     await page.press("w", ["Ctrl"]);
@@ -414,16 +422,16 @@ describe("The TLS badge and the connection form", { skip }, () => {
 
   it("a password stays after a refused connect, and is gone after closing the form or disconnecting", async () => {
     await command(page, "Edit connection staging-copy");
-    await page.waitFor(`document.querySelector('.connform')?.textContent.includes('staging-copy')`);
+    await page.waitFor(`document.getElementById('conn-label')?.value === 'staging-copy'`);
     await page.eval(`${passwordField}.focus()`);
     await page.type("wrong");
     await wire.fail("connect");
     await page.press("Enter");
-    await page.waitFor(`document.querySelector('.connform [role=alert]')`, 3000, "refusal");
+    await page.waitFor(`document.querySelector('.panel [role=alert]')`, 3000, "refusal");
     assert.equal(await page.eval(`${passwordField}.value`), "wrong");
     await page.press("w", ["Ctrl"]);
     await command(page, "Edit connection staging-copy");
-    await page.waitFor(`document.querySelector('.connform')?.textContent.includes('staging-copy')`);
+    await page.waitFor(`document.getElementById('conn-label')?.value === 'staging-copy'`);
     assert.equal(await page.eval(`${passwordField}.value`), "");
     await page.eval(`${passwordField}.focus()`);
     await page.type("secret");
@@ -431,10 +439,9 @@ describe("The TLS badge and the connection form", { skip }, () => {
     assert.equal(await page.eval(`${passwordField}.value`), "secret");
     await page.core("connect", { profile: "p-staging", password: "x" });
     await page.waitFor(
-      `[...document.querySelectorAll('.connform .afoot button')].some(b => b.textContent === 'Disconnect')`,
-      3000,
+      `!document.getElementById('tree').textContent.match(/staging-copy[^]{0,20}not connected/)`,
     );
-    await pressButton(page, ".connform .afoot button", "Disconnect");
+    await command(page, "Disconnect staging-copy");
     await page.waitFor(`${passwordField}.value === ''`, 3000, "password cleared by disconnecting");
   });
 });
@@ -456,19 +463,20 @@ describe("Names for assistive technology, and the explorer's width", { skip }, (
       `[...document.querySelectorAll(${JSON.stringify(selector + " button")})].map(b => b.getAttribute('aria-label') || b.textContent)`,
     );
 
-  it("no two buttons in the explorer or the changed databases share a name", async () => {
-    await command(page, "Review the changed databases on billing-dev");
-    await page.waitFor(`document.querySelector('.difference')`);
-    for (const place of [".explorer", ".changed-databases"]) {
+  it("no two buttons in the explorer or of what there is to look at share a name", async () => {
+    await command(page, "What to look at");
+    await page.waitFor(`document.querySelector('.attention')`);
+    await footOf(page, "qa-box");
+    for (const place of [".explorer", ".attention"]) {
       const names = await buttonNames(place);
-      assert.ok(names.length > 3);
+      assert.ok(names.length >= 2, place);
       assert.deepEqual(
         names.filter((name, i) => names.indexOf(name) !== i),
         [],
         place,
       );
       assert.deepEqual(
-        names.filter((name) => ["Retry", "Review", "Accept", "Connect", "Load names"].includes(name)),
+        names.filter((name) => ["Try again", "Review…", "Accept", "Connect"].includes(name)),
         [],
         place,
       );
@@ -511,5 +519,71 @@ describe("Names for assistive technology, and the explorer's width", { skip }, (
       (await openTabWidth()) >= 340 && (await fits()),
       "with details open: " + (await openTabWidth()),
     );
+  });
+});
+
+describe("The environment of a connection", { skip }, () => {
+  let started, page, wire;
+  before(async () => {
+    started = await session();
+    ({ page, wire } = started);
+  });
+  after(async () => {
+    await started?.stop();
+  });
+
+  const choose = (environment) =>
+    page.eval(`(() => {
+      const select = document.getElementById('conn-environment');
+      select.value = '${environment}';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  const saved = async () =>
+    (await page.core("connections")).value.find((c) => c.profile.id === "p-live").profile.environment;
+
+  it("is loosened only after a question, whose first answer changes nothing", async () => {
+    await command(page, "Edit connection live-main");
+    await page.waitFor(`document.getElementById('conn-label')?.value === 'live-main'`);
+    await choose("dev");
+    await pressButton(page, ".connform .dock button", "Save");
+    await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
+    assert.match(await page.text(".question"), /live-main will no longer be treated as live/);
+    await page.press("Enter");
+    await page.waitFor(`!document.querySelector('.question')`);
+    assert.equal((await wire.calls("saveConnection")).length, 0);
+    assert.equal(await saved(), "live");
+  });
+
+  it("is saved without ending the session once the question is answered", async () => {
+    const connects = (await wire.calls("connect")).length;
+    await pressButton(page, ".connform .dock button", "Save");
+    await page.waitFor(`document.querySelector('.question')`);
+    await pressButton(page, ".question button", "Make it dev");
+    await page.waitFor(`!document.querySelector('.place.here .env-live')`);
+    assert.equal(await saved(), "dev");
+    assert.equal((await wire.calls("connect")).length, connects);
+  });
+
+  it("is tightened without a question", async () => {
+    await choose("live");
+    await pressButton(page, ".connform .dock button", "Save");
+    await page.waitFor(`document.querySelector('.place.here .env-live')`);
+    assert.equal(await saved(), "live");
+  });
+
+  it("can be taken back after a database got one of its own", async () => {
+    await command(page, "Set environment of Reporting on live-main to dev");
+    await page.waitFor(`document.querySelector('.question')`);
+    await pressButton(page, ".question button", "Make it dev");
+    const own = async () =>
+      (await page.core("connections")).value
+        .find((c) => c.profile.id === "p-live")
+        .databases.find((d) => d.name === "Reporting").ownEnvironment;
+    await page.waitFor(`document.querySelector('.messages').textContent.includes('Reporting is dev now')`);
+    assert.equal(await own(), "dev");
+    await pressButton(page, ".messages button", "Undo");
+    await page.waitFor(`!document.querySelector('.messages').textContent.includes('Reporting is dev now')`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(await own(), "");
   });
 });

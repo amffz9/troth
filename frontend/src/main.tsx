@@ -1,13 +1,14 @@
-// Entry point: restore the saved explorer width, draw the window, then start
+// Entry point: restore the settings and the explorer width, draw the window, then start
 // listening to the core, which also loads everything the first time.
 import { render } from "preact";
 import { App } from "./app";
-import { savedExplorerWidth } from "./splitter";
-import { state } from "./store";
+import { restoreExplorerWidth } from "./layout";
+import { restoreSettings } from "./settings";
 import "./styles.css";
 import { start } from "./contact";
 
-state.explorerWidth = savedExplorerWidth();
+restoreSettings();
+restoreExplorerWidth();
 render(<App />, document.getElementById("app")!);
 
 // Nothing is dropped into this window. Without this the web view would open a

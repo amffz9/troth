@@ -22,7 +22,6 @@
 // from the database again is the user's decision and never happens here.
 import { invokeHeld, type Reply } from "./bridge";
 import { objectsToList } from "./tableParts";
-import { qualifiedName } from "./text";
 import type {
   ConnectionView,
   CoreEvent,
@@ -32,19 +31,18 @@ import type {
   NumberedEvent,
   ObjectView,
 } from "./types";
+import { removeTabs } from "./opentabs";
+import { dbKey, keyId, kindNode, nodeParts, schemaNode } from "./ids";
 import {
   changed,
   conn,
-  dbKey,
-  type DetailsTarget,
+  heldNames,
+  type Place,
   isOpen,
   isUnconfirmed,
-  keyId,
   type ObjectTab,
-  removeTabs,
-  schemaNode,
   state,
-  targetId,
+  samePlace,
 } from "./store";
 
 // ---- fetching one view -------------------------------------------------------
@@ -201,18 +199,20 @@ function namesView(profileId: string, db: string): HeldView<NamesView> {
     wanted: () => namesWanted.has(key),
     ask: () => invokeHeld<NamesView>("names", { profile: profileId, database: db }),
     accept: (names) => {
-      const isFirstList = !objectsToList(state.names.get(key)).length;
+      const isFirstList = !objectsToList(heldNames(profileId, db)).length;
       state.names.set(key, names);
       if (isFirstList) expandFirstSchemas(profileId, db, names);
     },
   };
 }
 
-/** Opens the schemas most people want to see: dbo, or all when there are few. */
+/** Opens what most people want to see: the tables of dbo, or of every schema when there are few. */
 function expandFirstSchemas(profileId: string, db: string, names: NamesView) {
   const schemas = new Set(objectsToList(names).map((row) => row.object.schema));
   for (const schema of schemas) {
-    if (schemas.size <= 2 || schema === "dbo") state.expanded.add(schemaNode(profileId, db, schema));
+    if (schemas.size > 2 && schema !== "dbo") continue;
+    state.expanded.add(schemaNode(profileId, db, schema));
+    state.expanded.add(kindNode(profileId, db, schema, "table"));
   }
 }
 
@@ -223,14 +223,14 @@ function objectView(tab: ObjectTab): HeldView<ObjectView> {
     wanted: () => isOpen(tab),
     ask: () => invokeHeld<ObjectView>("object", { profile: tab.profile, key: tab.key }),
     accept: (view) => {
-      tab.view = view;
+      tab.held = view;
       const object = view.detail?.object;
-      if (object) tab.title = qualifiedName(object.schema, object.name);
+      if (object) Object.assign(tab, { schema: object.schema, name: object.name });
     },
   };
 }
 
-function detailsView(target: DetailsTarget): HeldView<DetailsView> {
+function detailsView(target: Place): HeldView<DetailsView> {
   return {
     id: DETAILS,
     holder: target,
@@ -269,9 +269,9 @@ export function refetchNames(profileId: string, db: string): Promise<void> {
 }
 
 /** Makes the details panel show a target. Details of the one before are gone at once. */
-export function showDetailsOf(target: DetailsTarget | undefined) {
+export function showDetailsOf(target: Place | undefined) {
   if (!target) state.details = undefined;
-  else if (targetId(target) !== targetId(state.details?.target)) state.details = { target };
+  else if (!samePlace(target, state.details?.target)) state.details = { target };
   changed();
   if (state.details) void refetch(detailsView(state.details.target));
 }
@@ -335,9 +335,9 @@ export function forgetConnection(profileId: string) {
     state.namesBusy.delete(wanted);
   }
   for (const node of [...state.expanded]) {
-    if ((JSON.parse(node) as string[])[1] === profileId) state.expanded.delete(node);
+    if (nodeParts(node).profile === profileId) state.expanded.delete(node);
   }
-  if (state.selected && (JSON.parse(state.selected) as string[])[1] === profileId) state.selected = null;
+  if (state.selected && nodeParts(state.selected).profile === profileId) state.selected = null;
   if (state.details?.target.profile === profileId) state.details = undefined;
   state.conns = state.conns.filter((connection) => connection.profile.id !== profileId);
   changed();

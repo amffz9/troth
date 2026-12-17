@@ -1,46 +1,34 @@
-// The structure of one object on a single page (design §7): parameters,
-// columns, indexes, checks, foreign keys in both directions and triggers, with
-// no clicks needed. Each section is its own component, in page order.
-import { hhmm, qualifiedName, quoteName, vis } from "./text";
-import type { Column, Edge, EdgeEnd, Index, ObjectDetail, ObjectView } from "./types";
-import { ColumnList, Def, Id, Qual, T } from "./ui";
-import { endWord } from "./words";
-import { openObject } from "./objectActions";
+// The structure of one object on a single page (design §7), with no clicks
+// needed. A foreign key is told at the column it begins with.
+import { EndView, KeyFacts } from "./edgeview";
+import { Icon } from "./icons";
+import { Note, Row, Rows, Section } from "./page";
+import { hhmm, joinNames, quoteName, vis } from "./text";
+import type { Column, Edge, Index, IndexPart, ObjectDetail, ObjectView } from "./types";
+import { Def, T } from "./ui";
 
 export function Structure(props: { view: ObjectView }) {
-  const view = props.view;
-  const detail = view.detail;
-  if (!detail) {
-    return (
-      <div class="quiet pad">
-        {view.unit.state === "loading" ? "Reading…" : "No detail is shown for this object."}
-      </div>
-    );
-  }
-  // Tables show every section even when empty, with a count of 0, so "none"
-  // reads as a fact rather than as something not shown. Other kinds show only
-  // what they have.
-  const isTable = view.key.class === "table";
+  const { view } = props;
+  const detail = view.detail!;
+  const columns = detail.columns ?? [];
+  // A key can have been read at another moment than the columns, and begin with one that is not among them.
+  const atNoColumn = (view.foreignKeys ?? []).filter(
+    (edge) => !columns.some((column) => column.name === edge.from.columns?.[0]),
+  );
+  const canBePointedTo = view.key.class === "table" || (view.referencedBy?.length ?? 0) > 0;
   return (
-    <div class="structure">
-      {(detail.notShown?.length ?? 0) > 0 && <NotShownBlock lines={detail.notShown ?? []} />}
-      {(detail.properties?.length ?? 0) > 0 && <PropertiesSection detail={detail} />}
-      {detail.synonymFor && (
-        <Section title="SYNONYM FOR">
-          <div class="pad">
-            <Id text={detail.synonymFor} />
-          </div>
-        </Section>
-      )}
-      {(detail.parameters?.length ?? 0) > 0 && <ParametersSection detail={detail} />}
-      {((detail.columns?.length ?? 0) > 0 || isTable || view.key.class === "view") && (
-        <ColumnsSection view={view} detail={detail} />
-      )}
-      {((detail.indexes?.length ?? 0) > 0 || isTable) && <IndexesSection detail={detail} />}
-      {((detail.checks?.length ?? 0) > 0 || isTable) && <ChecksSection detail={detail} />}
-      {((view.foreignKeys?.length ?? 0) > 0 || isTable) && <ForeignKeysSection view={view} />}
-      {((view.referencedBy?.length ?? 0) > 0 || isTable) && <ReferencedBySection view={view} />}
-      {((detail.triggers?.length ?? 0) > 0 || isTable) && <TriggersSection detail={detail} />}
+    <div class="page structure">
+      <NotShown lines={detail.notShown ?? []} />
+      <Properties detail={detail} />
+      <StandsFor detail={detail} />
+      <Parameters detail={detail} />
+      <Columns columns={columns} view={view} />
+      <OtherKeys edges={atNoColumn} view={view} />
+      {canBePointedTo && <ReferencedBy view={view} />}
+      <Indexes indexes={detail.indexes ?? []} />
+      <Checks detail={detail} />
+      <Triggers detail={detail} />
+      <WhatItHasNot view={view} detail={detail} />
     </div>
   );
 }
@@ -50,446 +38,267 @@ export function Structure(props: { view: ObjectView }) {
  * They come first, so a reader never takes the sections for the whole object
  * (model.ObjectDetail.NotShown). The status mark is the core's and stays as is.
  */
-function NotShownBlock(props: { lines: string[] }) {
+function NotShown(props: { lines: string[] }) {
+  if (!props.lines.length) return null;
   return (
-    <section class="not-shown" role="note" aria-label="Not shown in this version">
-      <h3 class="small-heading">Not shown in this version</h3>
+    <Section title="Not shown" count={props.lines.length} cls="not-shown">
       <ul>
-        {props.lines.map((line, i) => (
-          <li key={i}>
+        {props.lines.map((line) => (
+          <li key={line}>
             <T text={line} />
           </li>
         ))}
       </ul>
-    </section>
+      <p>Troth found these but cannot show them yet. Generated DDL says that it is incomplete.</p>
+    </Section>
   );
 }
 
 /** Settings of objects without columns, such as a sequence, in the engine's words. */
-function PropertiesSection(props: { detail: ObjectDetail }) {
+function Properties(props: { detail: ObjectDetail }) {
   const properties = props.detail.properties ?? [];
+  if (!properties.length) return null;
   return (
-    <Section title="PROPERTIES" count={properties.length}>
-      <table class="grid">
-        <tbody>
-          {properties.map((property, i) => (
-            <tr key={i}>
-              <td class="quiet">
-                <T text={property.name} />
-              </td>
-              <td>
-                <T text={property.value} cls="id" />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <Section title="Properties" count={properties.length}>
+      <Rows>
+        {properties.map((property) => (
+          <Row key={property.name}>
+            <td>
+              <T text={property.name} />
+            </td>
+            <td class="code" colSpan={2}>
+              <T text={property.value} />
+            </td>
+          </Row>
+        ))}
+      </Rows>
     </Section>
   );
 }
 
-function ParametersSection(props: { detail: ObjectDetail }) {
+function StandsFor(props: { detail: ObjectDetail }) {
+  if (!props.detail.synonymFor) return null;
+  return (
+    <Section title="Stands for">
+      <Rows>
+        <Row>
+          <td class="code" colSpan={3}>
+            <T text={props.detail.synonymFor} />
+          </td>
+        </Row>
+      </Rows>
+    </Section>
+  );
+}
+
+function Parameters(props: { detail: ObjectDetail }) {
   const parameters = props.detail.parameters ?? [];
+  if (!parameters.length) return null;
+  // The server lists what a function returns as its parameter 0.
+  const taken = parameters.filter((parameter) => parameter.ordinal !== 0);
   return (
-    <Section title="PARAMETERS" count={parameters.length}>
-      <table class="grid">
-        <thead>
-          <tr>
-            <th class="num">#</th>
-            <th>Name</th>
-            <th>Type</th>
-            <th>Direction</th>
-          </tr>
-        </thead>
-        <tbody>
-          {parameters.map((parameter) => (
-            <tr key={parameter.ordinal}>
-              <td class="num">{parameter.ordinal}</td>
-              <td>
-                {parameter.ordinal === 0 ? <span class="quiet">returns</span> : <Id text={parameter.name} />}
-              </td>
-              <td>
-                <Id text={parameter.type} cls="type" />
-              </td>
-              <td>{parameter.ordinal === 0 ? "" : parameter.output ? "output" : "input"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <Section title="Parameters" count={taken.length}>
+      <Rows>
+        {parameters.map((parameter) => (
+          <Row key={parameter.ordinal}>
+            <td class={parameter.ordinal === 0 ? "quiet" : "code"}>
+              {parameter.ordinal === 0 ? "returns" : <T text={parameter.name} />}
+            </td>
+            <td class="code quiet">
+              <T text={parameter.type} />
+            </td>
+            <td class="quiet">{parameter.output && parameter.ordinal !== 0 && "output"}</td>
+          </Row>
+        ))}
+      </Rows>
     </Section>
   );
 }
 
-function ColumnsSection(props: { view: ObjectView; detail: ObjectDetail }) {
-  const columns = props.detail.columns ?? [];
+function Columns(props: { columns: Column[]; view: ObjectView }) {
+  const { columns, view } = props;
+  if (!columns.length) return null;
+  const collations = new Set(columns.map((column) => column.collation).filter((name) => !!name));
+  const [collation] = collations;
   return (
-    <Section title="COLUMNS" count={columns.length}>
-      <table class="grid cols">
-        <thead>
-          <tr>
-            <th class="num">#</th>
-            <th>Name</th>
-            <th>Type</th>
-            <th>Null</th>
-            <th>Identity, computed, default</th>
-            <th>Keys</th>
-          </tr>
-        </thead>
-        <tbody>
-          {columns.map((column) => (
-            <ColumnRow key={column.ordinal} column={column} view={props.view} />
-          ))}
-        </tbody>
-      </table>
-    </Section>
-  );
-}
-
-function ColumnRow(props: { column: Column; view: ObjectView }) {
-  const { column, view } = props;
-  return (
-    <tr>
-      <td class="num">{column.ordinal}</td>
-      <td>
-        <Id text={column.name} />
-      </td>
-      <td>
-        <Id text={column.type} cls="type" />
-        {column.collation && (
-          <div class="small">
-            <Id text={column.collation} cls="quiet" />
-          </div>
+    <Section title="Columns" count={columns.length}>
+      <Rows>
+        {columns.map((column) => (
+          // One collation for all columns is said once, below them.
+          <ColumnRow key={column.ordinal} column={column} view={view} showCollation={collations.size > 1} />
+        ))}
+      </Rows>
+      <Note>
+        {columns.some((column) => !column.nullable) && "Columns are not null unless marked. "}
+        {collations.size === 1 && (
+          <>
+            Text uses <T text={collation} />.
+          </>
         )}
+      </Note>
+    </Section>
+  );
+}
+
+function ColumnRow(props: { column: Column; view: ObjectView; showCollation: boolean }) {
+  const { column, view } = props;
+  const foreignKeys = (view.foreignKeys ?? []).filter((edge) => edge.from.columns?.includes(column.name));
+  const sign = isInPrimaryKey(column, view.detail!) ? "PK" : foreignKeys.length > 0 ? "FK" : "";
+  return (
+    <Row sign={sign}>
+      <td class="code">
+        <T text={column.name} />
       </td>
-      <td class={column.nullable ? "quiet nowrap" : "nowrap"}>{column.nullable ? "null" : "not null"}</td>
-      {/* One column for what fills the value, so the keys stay in view in a narrow tab. */}
-      <td>
+      <td class="code">
+        <T text={column.type} cls="quiet" />
+        {column.nullable && <span class="t-info"> null</span>}
+      </td>
+      <td class="code parts">
         {column.identity && (
-          <div class="id">
-            identity(
-            <T text={column.identity.seed} />,<T text={column.identity.increment} />)
-          </div>
+          <span>
+            <span class="quiet">identity</span> <T text={column.identity.seed} />,
+            <T text={column.identity.increment} />
+          </span>
         )}
         {column.computed.state !== "absent" && (
-          <div>
-            as <Def definition={column.computed} />
-            {column.persisted && <span class="quiet"> persisted</span>}
-          </div>
+          <span>
+            <span class="quiet">computed{column.persisted ? ", persisted" : ""}</span>{" "}
+            <Def definition={column.computed} />
+          </span>
         )}
         {column.default.state !== "absent" && (
-          <div>
-            <span class="quiet">default </span>
-            <Def definition={column.default} />
-          </div>
-        )}
-      </td>
-      <td class="keys">
-        {keysFor(column, view).map((key, i) => (
-          <span key={i} class="key">
-            {key.foreignKey ? (
-              <>
-                FK → <EndView end={key.foreignKey.to} profile={view.profile} />
-              </>
-            ) : (
-              <Id text={key.text} />
-            )}
+          <span>
+            <span class="quiet">default</span> <Def definition={column.default} />
           </span>
+        )}
+        {props.showCollation && <T text={column.collation} cls="quiet" />}
+        {foreignKeys.map((edge) => (
+          <KeyOfColumn key={edge.key.id} edge={edge} column={column} view={view} />
         ))}
       </td>
-    </tr>
+    </Row>
   );
 }
 
-function IndexesSection(props: { detail: ObjectDetail }) {
-  const indexes = props.detail.indexes ?? [];
-  return (
-    <Section title="INDEXES" count={indexes.length}>
-      <table class="grid">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Kind</th>
-            <th>Key</th>
-            <th>Include</th>
-            <th>Filter</th>
-          </tr>
-        </thead>
-        <tbody>
-          {indexes.map((index) => {
-            const parts = partsText(index);
-            const kind = [
-              index.type.toLowerCase(),
-              index.primaryKey ? "primary key" : "",
-              index.uniqueConstraint ? "unique constraint" : index.unique ? "unique" : "",
-              index.filter.state !== "absent" ? "filtered" : "",
-              index.disabled ? "DISABLED" : "",
-            ]
-              .filter(Boolean)
-              .join(", ");
-            const hiddenPart = (index.parts ?? []).some((part) => part.kind === "not-accessible");
-            return (
-              <tr key={index.key.id}>
-                <td>
-                  <Id text={index.name} />
-                </td>
-                <td>
-                  <T text={kind} />
-                </td>
-                <td>
-                  (<T text={parts.key} cls="id" />)
-                  {hiddenPart && <span class="st t-warn"> part not accessible</span>}
-                </td>
-                <td>
-                  {parts.included && (
-                    <>
-                      (<T text={parts.included} cls="id" />)
-                    </>
-                  )}
-                </td>
-                <td>
-                  {index.filter.state !== "absent" && (
-                    <>
-                      WHERE <Def definition={index.filter} />
-                    </>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </Section>
-  );
+function isInPrimaryKey(column: Column, detail: ObjectDetail): boolean {
+  const primary = detail.indexes?.find((index) => index.primaryKey);
+  const isColumn = (part: IndexPart) => part.kind === "column" && !part.included && part.text === column.name;
+  return !!primary?.parts?.some(isColumn);
 }
 
-function ChecksSection(props: { detail: ObjectDetail }) {
-  const checks = props.detail.checks ?? [];
+/** Where a column's foreign key leads. A key of several columns is told at its first one. */
+function KeyOfColumn(props: { edge: Edge; column: Column; view: ObjectView }) {
+  const { edge, column } = props;
+  const first = edge.from.columns![0];
+  if (first === column.name) return <Outgoing edge={edge} view={props.view} />;
   return (
-    <Section title="CHECKS" count={checks.length}>
-      {checks.length > 0 && (
-        <table class="grid">
-          <tbody>
-            {checks.map((check) => (
-              <tr key={check.key.id}>
-                <td>
-                  <Id text={check.name} />
-                </td>
-                <td>
-                  <Def definition={check.definition} />
-                </td>
-                <td>{check.disabled ? <span class="st t-warn">DISABLED</span> : ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
-  );
-}
-
-function ForeignKeysSection(props: { view: ObjectView }) {
-  const foreignKeys = props.view.foreignKeys ?? [];
-  return (
-    <Section title="FOREIGN KEYS" count={foreignKeys.length}>
-      {foreignKeys.length > 0 && (
-        <table class="grid">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Columns</th>
-              <th>References</th>
-              <th>On delete / update</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {foreignKeys.map((edge) => (
-              <tr key={edge.key.id}>
-                <td>
-                  <Id text={edge.name} />
-                </td>
-                <td>
-                  <ColumnList names={edge.from.columns} />
-                </td>
-                <td>
-                  <EndView end={edge.to} profile={props.view.profile} />
-                </td>
-                <EdgeRules edge={edge} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
-  );
-}
-
-/** The cells both foreign key lists share: the delete and update rules, and whether the key is enforced. */
-function EdgeRules(props: { edge: Edge }) {
-  const { edge } = props;
-  const inWords = (rule: string) => rule.toLowerCase().replace("_", " ");
-  return (
-    <>
-      <td class="quiet">
-        <T text={inWords(edge.onDelete)} /> / <T text={inWords(edge.onUpdate)} />
-      </td>
-      <td>
-        {edge.disabled && <span class="st t-warn">DISABLED</span>}
-        {!edge.trusted && <span class="st t-warn"> NOT TRUSTED</span>}
-      </td>
-    </>
-  );
-}
-
-/** Foreign keys of other tables that point here. The count wording is the core's (design §4.2). */
-function ReferencedBySection(props: { view: ObjectView }) {
-  const view = props.view;
-  const references = view.referencedBy ?? [];
-  return (
-    <Section title="REFERENCED BY" count={vis(view.referencedByWording)}>
-      {references.length > 0 && (
-        <table class="grid">
-          <thead>
-            <tr>
-              <th>From</th>
-              <th>To columns</th>
-              <th>Foreign key</th>
-              <th>On delete / update</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {references.map((edge) => (
-              <tr key={edge.key.id}>
-                <td>
-                  <EndView end={edge.from} profile={view.profile} />
-                </td>
-                <td>
-                  <ColumnList names={edge.to.columns} />
-                </td>
-                <td>
-                  <Id text={edge.name} />
-                </td>
-                <EdgeRules edge={edge} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {view.edgesReadAt && (
-        <div class="quiet pad small">foreign keys read {hhmm(view.edgesReadAt)} with the names</div>
-      )}
-    </Section>
-  );
-}
-
-function TriggersSection(props: { detail: ObjectDetail }) {
-  const triggers = props.detail.triggers ?? [];
-  return (
-    <Section title="TRIGGERS" count={triggers.length}>
-      {triggers.length > 0 && (
-        <table class="grid">
-          <tbody>
-            {triggers.map((trigger) => (
-              <tr key={trigger.key.id}>
-                <td>
-                  <Id text={trigger.name} />
-                </td>
-                <td>
-                  <T text={`${trigger.timing} ${(trigger.events ?? []).join(", ")}`} />
-                </td>
-                <td>
-                  {trigger.disabled ? (
-                    <span class="st t-warn">DISABLED</span>
-                  ) : (
-                    <span class="quiet">enabled</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
-  );
-}
-
-function Section(props: {
-  title: string;
-  count?: string | number;
-  children?: preact.ComponentChildren;
-  empty?: string;
-}) {
-  return (
-    <section class="osec">
-      <h3 class="small-heading">
-        {props.title}
-        {props.count !== undefined && <span class="count"> ({props.count})</span>}
-      </h3>
-      {props.children ?? <div class="quiet pad">{props.empty ?? "none"}</div>}
-    </section>
-  );
-}
-
-/**
- * One end of a foreign key. A resolved end is a link to its table; any other
- * end says why it is not one (design §4.3), never shown as missing.
- */
-function EndView(props: { end: EdgeEnd; profile: string }) {
-  const end = props.end;
-  if (end.state === "resolved") {
-    return (
-      <>
-        <button
-          type="button"
-          class="link"
-          onClick={() => void openObject(props.profile, end.key, end.schema, end.name)}
-          title={`Open ${vis(qualifiedName(end.schema, end.name))}`}
-        >
-          <Qual schema={end.schema} name={end.name} />
-          <ColumnList names={end.columns} />
-        </button>
-        {end.reason && (
-          <span class="quiet small">
-            {" "}
-            <T text={end.reason} />
-          </span>
-        )}
-      </>
-    );
-  }
-  return (
-    <span class="st t-warn end-unresolved">
-      <T text={endWord[end.state]} />
-      {end.state === "outside-scope" && end.name && (
-        <>
-          {" "}
-          (<Qual schema={end.schema} name={end.name} />)
-        </>
-      )}
-      {end.reason && (
-        <>
-          : <T text={end.reason} />
-        </>
-      )}
+    <span class="quiet">
+      with <T text={quoteName(first)} /> in <T text={edge.name} />
     </span>
   );
 }
 
-/** The key marks of a column: PK, unique constraint names, and foreign keys it starts. */
-function keysFor(column: Column, view: ObjectView): Array<{ text: string; foreignKey?: Edge }> {
-  const keys: Array<{ text: string; foreignKey?: Edge }> = [];
-  for (const index of view.detail?.indexes ?? []) {
-    if (!(index.primaryKey || index.uniqueConstraint)) continue;
-    const inKey = (index.parts ?? []).some(
-      (part) => part.kind === "column" && !part.included && part.text === column.name,
-    );
-    if (inKey) keys.push({ text: index.primaryKey ? "PK" : index.name });
-  }
-  for (const foreignKey of view.foreignKeys ?? []) {
-    if ((foreignKey.from.columns ?? []).includes(column.name)) keys.push({ text: "FK", foreignKey });
-  }
-  return keys;
+function Outgoing(props: { edge: Edge; view: ObjectView }) {
+  const { edge, view } = props;
+  return (
+    <span>
+      <Icon name="to" /> <EndView end={edge.to} profile={view.profile} />{" "}
+      <KeyFacts edge={edge} end={edge.to} />
+    </span>
+  );
+}
+
+/** Foreign keys that begin with a column which the last read of this table did not have. */
+function OtherKeys(props: { edges: Edge[]; view: ObjectView }) {
+  if (!props.edges.length) return null;
+  return (
+    <Section title="Other keys" count={props.edges.length}>
+      <Rows>
+        {props.edges.map((edge) => (
+          <Row key={edge.key.id} sign="FK">
+            <td class="code" colSpan={3}>
+              (<T text={joinNames(edge.from.columns)} />) <Outgoing edge={edge} view={props.view} />
+            </td>
+          </Row>
+        ))}
+      </Rows>
+      <Note>They were read with the names. Their columns were not there when this object was read.</Note>
+    </Section>
+  );
+}
+
+/** Foreign keys of other tables that point here. The count wording is the core's (design §4.2). */
+function ReferencedBy(props: { view: ObjectView }) {
+  const { view } = props;
+  const references = view.referencedBy ?? [];
+  return (
+    <Section title="Referenced by" count={vis(view.referencedByWording)}>
+      {references.length > 0 && (
+        <Rows>
+          {references.map((edge) => (
+            <Row key={edge.key.id} sign={<Icon name="from" />}>
+              <td class="code" colSpan={3}>
+                <EndView end={edge.from} profile={view.profile} /> <span class="quiet">to</span>{" "}
+                <T text={joinNames(edge.to.columns)} /> <KeyFacts edge={edge} end={edge.from} />
+              </td>
+            </Row>
+          ))}
+        </Rows>
+      )}
+      <Note>
+        {references.length === 0 && "No table that is known here points to it. "}
+        {view.edgesReadAt && `Foreign keys were read at ${hhmm(view.edgesReadAt)}, with the names.`}
+      </Note>
+    </Section>
+  );
+}
+
+function Indexes(props: { indexes: Index[] }) {
+  if (!props.indexes.length) return null;
+  return (
+    <Section title="Indexes" count={props.indexes.length}>
+      <Rows>
+        {props.indexes.map((index) => (
+          <IndexRow key={index.key.id} index={index} />
+        ))}
+      </Rows>
+    </Section>
+  );
+}
+
+function IndexRow(props: { index: Index }) {
+  const { index } = props;
+  const parts = partsText(index);
+  const type = index.type.toLowerCase();
+  const words = [
+    type === "nonclustered" ? "" : type,
+    index.uniqueConstraint ? "unique constraint" : index.unique && !index.primaryKey ? "unique" : "",
+  ].filter(Boolean);
+  const hidesPart = index.parts?.some((part) => part.kind === "not-accessible");
+  return (
+    <Row sign={index.primaryKey ? "PK" : index.unique ? "UQ" : ""}>
+      <td class="code">
+        <T text={index.name} />
+      </td>
+      <td class="code" colSpan={2}>
+        (<T text={parts.key} />) <T text={words.join(", ")} cls="quiet" />
+        {parts.included && (
+          <>
+            {" "}
+            <span class="quiet">include</span> (<T text={parts.included} />)
+          </>
+        )}
+        {index.filter.state !== "absent" && (
+          <>
+            {" "}
+            <span class="quiet">where</span> <Def definition={index.filter} />
+          </>
+        )}
+        {index.disabled && <b class="t-warn"> disabled</b>}
+        {hidesPart && <b class="t-warn"> a part is hidden from this login</b>}
+      </td>
+    </Row>
+  );
 }
 
 /** Index key and included columns as text. A part this login cannot see is said so. */
@@ -497,11 +306,73 @@ function partsText(index: Index): { key: string; included: string } {
   const key: string[] = [];
   const included: string[] = [];
   for (const part of index.parts ?? []) {
-    const text =
-      part.kind === "not-accessible"
-        ? "(not accessible)"
-        : (part.kind === "column" ? quoteName(part.text) : part.text) + (part.descending ? " DESC" : "");
+    const name = part.kind === "column" ? quoteName(part.text) : part.text;
+    const text = part.kind === "not-accessible" ? "hidden" : name + (part.descending ? " DESC" : "");
     (part.included ? included : key).push(text);
   }
   return { key: key.join(", "), included: included.join(", ") };
+}
+
+function Checks(props: { detail: ObjectDetail }) {
+  const checks = props.detail.checks ?? [];
+  if (!checks.length) return null;
+  return (
+    <Section title="Checks" count={checks.length}>
+      <Rows>
+        {checks.map((check) => (
+          <Row key={check.key.id}>
+            <td class="code">
+              <T text={check.name} />
+            </td>
+            <td class="code" colSpan={2}>
+              <Def definition={check.definition} />
+              {check.disabled && <b class="t-warn"> disabled</b>}
+            </td>
+          </Row>
+        ))}
+      </Rows>
+    </Section>
+  );
+}
+
+function Triggers(props: { detail: ObjectDetail }) {
+  const triggers = props.detail.triggers ?? [];
+  if (!triggers.length) return null;
+  return (
+    <Section title="Triggers" count={triggers.length}>
+      <Rows>
+        {triggers.map((trigger) => (
+          <Row key={trigger.key.id}>
+            <td class="code">
+              <T text={trigger.name} />
+            </td>
+            <td colSpan={2}>
+              <T text={`${trigger.timing} ${(trigger.events ?? []).join(", ")}`.toLowerCase()} />
+              {trigger.disabled && <b class="t-warn"> disabled</b>}
+            </td>
+          </Row>
+        ))}
+      </Rows>
+    </Section>
+  );
+}
+
+/** One line for the sections that are not there, so that "none" is told as a fact and not left out. */
+function WhatItHasNot(props: { view: ObjectView; detail: ObjectDetail }) {
+  const { view, detail } = props;
+  if (view.key.class !== "table") {
+    const shown = [detail.columns, detail.parameters, detail.properties, detail.notShown];
+    const isEmpty = !shown.some((list) => list?.length) && !detail.synonymFor;
+    return isEmpty ? <p class="quiet">It has no columns and no parameters.</p> : null;
+  }
+  const missing = Object.entries({
+    columns: detail.columns,
+    "foreign keys": view.foreignKeys,
+    indexes: detail.indexes,
+    checks: detail.checks,
+    triggers: detail.triggers,
+  }).flatMap(([name, list]) => (list?.length ? [] : [name]));
+  if (!missing.length) return null;
+  const last = missing.pop()!;
+  return <p class="quiet has-not">It has no {missing.length ? `${missing.join(", ")} or ${last}` : last}.</p>;
 }

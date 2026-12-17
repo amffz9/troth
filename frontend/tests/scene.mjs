@@ -27,6 +27,33 @@ export async function session() {
 
 export const rowText = (page, name) => page.findRow(name, { exact: true });
 
+const rowNamed = (name) =>
+  `[...document.querySelectorAll('#tree .trow')].find(r => r.querySelector('.name')?.textContent === ${JSON.stringify(name)})`;
+
+/** The words at the end of a row. A row that is in order has none. */
+export async function rowWords(page, name) {
+  await rowText(page, name);
+  return page.eval(
+    `[...${rowNamed(name)}.querySelectorAll('.word')].map(w => w.textContent.trim()).join(' ')`,
+  );
+}
+
+/** Everything a row stands for in words, as its tooltip gives it. */
+export async function rowTitle(page, name) {
+  await rowText(page, name);
+  return page.eval(`${rowNamed(name)}.title`);
+}
+
+/** Selects a row, and returns what the foot of the explorer says about it. */
+export async function footOf(page, name) {
+  await page.rowKey(name, null, { exact: true });
+  await page.waitFor(`${rowNamed(name)}?.classList.contains('sel')`);
+  return page.eval(`document.getElementById('tree-foot')?.textContent ?? ""`);
+}
+
+/** Has the window ask for the connection list again. */
+export const reloadList = (page) => command(page, "Reload the connection list");
+
 /** Opens the search palette and waits for the results of this query, not of an earlier one. */
 export async function openSearch(page, query) {
   await page.press("k", ["Ctrl"]);
@@ -71,11 +98,21 @@ export async function expandBilling(page) {
 export async function openRow(page, name) {
   await page.rowKey(name, "Enter", { exact: true });
   await page.waitFor(
-    `document.querySelector('.objpanel .ohead')?.textContent.includes(${JSON.stringify(name)}) && !document.querySelector('.objpanel .ohead').textContent.includes('◌') && document.querySelector('.objpanel .structure')`,
+    `${isOpen(name)} && document.querySelector('.structure') && ${isSettled}`,
     6000,
     "open " + name,
   );
 }
+
+/** An expression: whether the open tab has this in its name. */
+export const isOpen = (name) =>
+  `!!document.querySelector('.tab.on .tab-name')?.textContent.includes(${JSON.stringify(name)})`;
+
+/** An expression: whether the open object is not being read any more. */
+export const isSettled = `!document.querySelector('.panel .band-info, .panel .wait')`;
+
+/** An expression: whether the time of a current read stands in the place row. */
+export const isRead = `!!document.getElementById('read-at')`;
 
 /** Presses a button by keyboard. selector may match several; text picks one. */
 export async function pressButton(page, selector, text = "") {
@@ -86,5 +123,9 @@ export async function pressButton(page, selector, text = "") {
   await page.press("Enter");
 }
 
-export const header = (page) => page.text(".objpanel .ohead");
+/** What stands above the page about what is open: its place, its tab, when it was read, and the bands. */
+export const header = (page) =>
+  page.eval(
+    `[...document.querySelectorAll('.place.here, .tab.on, #read-at, .panel .band')].map(e => e.textContent).join(' ')`,
+  );
 export const panel = (page) => page.text("#panel");

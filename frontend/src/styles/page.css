@@ -1,0 +1,235 @@
+/* The page, and what pages are made of (page.tsx, bands.tsx) */
+
+.panel {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+/* The page itself has the focus after something opened. A thin line is enough for so large a thing. */
+.panel:focus-visible {
+  outline-width: 1px;
+  outline-offset: -1px;
+}
+.page {
+  padding: 24px 24px 40px;
+}
+
+/* A band above the page: why something is not as it should be, and the next step */
+.band {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 42px;
+  padding: 8px 8px 8px 16px;
+  overflow-wrap: anywhere;
+}
+.band-text {
+  min-width: 0;
+  max-width: 100ch;
+}
+.band > .btn {
+  margin-left: auto;
+}
+.band-warn {
+  background: var(--warn-field);
+}
+.band-bad {
+  background: var(--bad-field);
+}
+.band-info,
+.band-quiet {
+  background: var(--nav);
+}
+.band-warn > .icon,
+.band-warn b {
+  color: var(--warn);
+}
+.band-bad > .icon,
+.band-bad b {
+  color: var(--bad);
+}
+.band-info > .icon {
+  color: var(--info);
+}
+/* A wait has its own sign */
+.band-info:has(.wait) > .icon {
+  display: none;
+}
+
+/* Pages that begin with the one thing to know */
+.fact {
+  font: var(--t-fact);
+}
+.lead {
+  max-width: 900px;
+  padding-bottom: 24px;
+}
+.lead p {
+  max-width: 78ch;
+}
+.lead .actions {
+  margin-top: 12px;
+}
+
+/* The rail: what a section is stands at the left, its rows beside it. One look
+   down the rail finds the section. */
+.section {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  padding-bottom: 24px;
+}
+.section + .section {
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+.section > h2 {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  padding: 2px 12px 2px 0;
+  font: var(--t-head);
+}
+.count {
+  margin-left: 8px;
+  color: var(--muted);
+  font: var(--t-body);
+}
+.section-body {
+  min-width: 0;
+}
+
+/* Rows. The columns stand at the same place in every section */
+.rows {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.col-sign {
+  width: 32px;
+}
+.col-name {
+  width: 25%;
+}
+.col-type {
+  width: 22%;
+}
+.rows td {
+  padding: 3px 12px 3px 0;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.rows td.sign {
+  padding: 3px 4px;
+  color: var(--muted);
+  font: 600 12px/18px var(--ui);
+}
+.rows .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+.rows [data-row]:hover,
+.rows [data-row]:focus {
+  background: var(--hover);
+}
+.rows [data-row]:focus-visible {
+  outline: none;
+  background: var(--sel);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.code {
+  font: var(--t-code);
+}
+.rows .link {
+  overflow-wrap: anywhere;
+}
+/* Several facts about one column: beside each other while they fit */
+.parts > span {
+  margin-right: 12px;
+}
+.key-name {
+  margin-left: 8px;
+}
+.note {
+  padding: 4px 0 0 30px;
+  color: var(--muted);
+  font: var(--t-small);
+}
+.note:empty {
+  display: none;
+}
+.has-not {
+  padding: 12px 0 0 calc(var(--rail) + 32px);
+  border-top: 1px solid var(--hair);
+}
+.not-shown > h2 {
+  color: var(--warn);
+}
+.not-shown .section-body {
+  padding: 8px 12px;
+  background: var(--warn-field);
+}
+.section ul {
+  margin: 0 0 4px 16px;
+}
+
+/* A page with nothing to show */
+.empty-page {
+  max-width: 62ch;
+  padding: clamp(24px, 12vh, 96px) 24px;
+}
+.empty-page h2 {
+  font: var(--t-fact);
+}
+.empty-page h3 {
+  margin: 16px 0 4px;
+  font: var(--t-strong);
+}
+.empty-page p {
+  margin: 4px 0 12px;
+  color: var(--muted);
+}
+.empty-page .actions {
+  margin: 8px 0 12px;
+}
+.empty-page ul {
+  list-style: none;
+}
+.empty-page li {
+  padding: 2px 0;
+}
+.empty-page .keys {
+  margin-top: 24px;
+}
+.keys td {
+  padding: 4px 24px 4px 0;
+}
+.keys kbd {
+  color: var(--ink);
+}
+
+@container work (max-width: 760px) {
+  .page {
+    padding: 16px 16px 32px;
+  }
+  .section {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding-bottom: 16px;
+  }
+  .section > h2 {
+    position: static;
+  }
+  .has-not {
+    padding-left: 32px;
+  }
+}
+@container work (max-width: 520px) {
+  .band {
+    flex-wrap: wrap;
+  }
+}

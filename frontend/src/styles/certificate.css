@@ -1,16 +1,37 @@
-/* Changed certificate */
+/* A changed certificate (certificatepage.tsx) */
 
-.certificate-panel > p,
-.certificate-panel .fingerprints {
-  margin: var(--space-4) var(--space-5);
+.certificate {
+  max-width: 80ch;
 }
-.certificate-panel > p {
-  max-width: 70ch;
+.certificate h2 {
+  margin-bottom: 4px;
+  font: var(--t-head);
 }
-/* The two fingerprints stand one above the other in equal-width characters,
-   so a difference shows. */
-.certificate-panel dd {
-  margin: 0 0 var(--space-4);
-  font-size: var(--size-code);
-  overflow-wrap: anywhere;
+.certificate p + p {
+  margin-top: 8px;
+}
+.certificate .actions {
+  margin: 16px 0 24px;
+}
+.certificate h3 {
+  font: var(--t-head);
+}
+/* The two stand one above the other in groups of one width, so a difference shows */
+.fingerprints {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 8px 0;
+  margin: 8px 0 16px;
+}
+.fingerprints dt {
+  color: var(--muted);
+}
+/* The gaps are not characters, so a copied fingerprint is whole */
+.digits {
+  display: inline-block;
+  margin-right: 1ch;
+}
+.digits.differs {
+  color: var(--warn);
+  font-weight: 600;
 }

@@ -114,21 +114,6 @@ export function unitLabel(
   return markKind ? markWord[markKind] : unitWord[state];
 }
 
-export function envWord(e: Environment): Word {
-  switch (e) {
-    case "dev":
-      return { glyph: "", word: "DEV", tone: "quiet" };
-    case "staging":
-      return { glyph: "", word: "STAGING", tone: "info" };
-    case "live":
-      return { glyph: "", word: "LIVE", tone: "bad" };
-    default:
-      return { glyph: "", word: "UNSET", tone: "warn" };
-  }
-}
-export const envTitle = (e: Environment) =>
-  e === "" ? "Environment unset: treated as live" : `Environment: ${e}`;
-
 /** The permanent badge of a connection whose certificate is not checked (design §3.1). */
 export const unverifiedTLSWord: Word = { glyph: "⚠", word: "TLS UNVERIFIED", tone: "bad" };
 export const unverifiedTLSReason =
@@ -155,6 +140,27 @@ export const outcomeWord: Record<string, Word> = {
   differs: { glyph: "≠", word: "DIFFERS", tone: "bad" },
   "not-checked": { glyph: "–", word: "not checked", tone: "warn" },
 };
+
+/** The heading of each class of object in the explorer, in the order they stand there. */
+const classTitles: Array<[objectClass: string, title: string]> = [
+  ["table", "Tables"],
+  ["view", "Views"],
+  ["procedure", "Procedures"],
+  ["function", "Functions"],
+  ["synonym", "Synonyms"],
+  ["sequence", "Sequences"],
+  ["db-trigger", "Database triggers"],
+];
+
+/** The classes that are there, with their headings. One the window does not know comes last, under its own name. */
+export function classGroups(present: Iterable<string>): Array<[objectClass: string, title: string]> {
+  const left = new Set(present);
+  const known = classTitles.filter(([objectClass]) => left.delete(objectClass));
+  return [...known, ...[...left].map((name): [string, string] => [name, classWord[name] ?? name])];
+}
+
+/** An environment in full. An unset one is treated as live everywhere. */
+export const environmentWord = (environment: Environment) => environment || "not set, treated as live";
 
 export const classWord: Record<string, string> = {
   table: "table",

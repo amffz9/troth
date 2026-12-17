@@ -1,313 +1,238 @@
-// The explorer as a flat list of rows, built from what the core returned, and
-// each row described in words. A flat list is what lets 5,000 tables scroll
-// smoothly (design §7): only the rows in view are drawn.
-import {
-  connNode,
-  dbKey,
-  dbNode,
-  infoNode,
-  isUnconfirmed,
-  objNode,
-  refusingOne,
-  schemaNode,
-  type State,
-} from "./store";
-import { joinNames, qualifiedName, vis } from "./text";
-import type { ConnectionView, DatabaseView, ObjectRow, UnreadKind } from "./types";
-import {
-  availabilityWord,
-  classWord,
-  connectionWord,
-  counted,
-  identityWord,
-  retryText,
-  unconfirmedReason,
-  unitLabel,
-  unverifiedTLSWord,
-  type Tone,
-} from "./words";
-import { CONNECTIONS, connectionsUnconfirmed, namesId } from "./heldViews";
+// The explorer as a flat list of rows, built from what the core returned. A
+// flat list is what lets 15,000 tables scroll smoothly (design §7): only the
+// rows in view are drawn.
+import { connNode, dbKey, dbNode, infoNode, kindNode, objNode, schemaNode } from "./ids";
+import { isUnconfirmed, type Place, refusingOne, type State, heldNames } from "./store";
+import type { ConnectionView, DatabaseView, ObjectRow } from "./types";
+import { classGroups } from "./words";
+import { namesId } from "./heldViews";
 import { loadNames } from "./nameActions";
+import { isTrouble, unitState } from "./states";
 import { objectsToList } from "./tableParts";
-import { openChangedDatabases } from "./databaseActions";
 
-export type Row =
-  | { kind: "conn"; node: string; depth: 0; c: ConnectionView }
-  | { kind: "db"; node: string; depth: 1; c: ConnectionView; d: DatabaseView; view: string }
-  | {
-      kind: "schema";
-      node: string;
-      depth: 2;
-      c: ConnectionView;
-      d: DatabaseView;
-      name: string;
-      count: number;
-    }
-  | {
-      kind: "obj";
-      node: string;
-      depth: number;
-      c: ConnectionView;
-      d: DatabaseView;
-      o: ObjectRow;
-      view: string;
-    }
-  | {
-      kind: "info";
-      node: string;
-      depth: number;
-      text: string;
-      tone: Tone;
-      run?: () => void;
-      runLabel?: string;
-      runAbout?: string;
-    }
-  | { kind: "notread"; node: string; depth: number; items: UnreadKind[] };
+interface RowBase {
+  node: string;
+  depth: number;
+  /** The row it stands under, as an index in the list. */
+  parent?: number;
+  isOpen?: boolean;
+}
+export interface ConnectionRow extends RowBase {
+  kind: "conn";
+  connection: ConnectionView;
+}
+export interface DatabaseRow extends RowBase {
+  kind: "db";
+  connection: ConnectionView;
+  database: DatabaseView;
+}
+/** A schema, or one kind of object in it. */
+export interface GroupRow extends RowBase {
+  kind: "schema" | "kind";
+  connection: ConnectionView;
+  database: DatabaseView;
+  title: string;
+  schema: string;
+  objects: ObjectRow[];
+  /** Read from the database seen before. */
+  isHistory: boolean;
+}
+export interface ObjRow extends RowBase {
+  kind: "obj";
+  connection: ConnectionView;
+  database: DatabaseView;
+  object: ObjectRow;
+  isHistory: boolean;
+}
+/** A line that is no thing of its own, such as why there is nothing to show. */
+export interface NoteRow extends RowBase {
+  kind: "note";
+  connection: ConnectionView;
+  database?: DatabaseView;
+  text: string;
+  /** What Enter does on it. */
+  run?: () => void;
+}
+export type Row = ConnectionRow | DatabaseRow | GroupRow | ObjRow | NoteRow;
 
-/**
- * The rows to draw. A database row uses the connection list and, once its names
- * are held, the names view too (refusingOne). view is the id of the held view a
- * row's state came from, so a view that is out of date shows on its rows.
- */
+type NewRow<R> = R extends Row ? Omit<R, "parent"> : never;
+
+/** Collects the rows and gives each the index of the row it stands under. */
+class RowList {
+  readonly rows: Row[] = [];
+  private readonly lastAtDepth: number[] = [];
+
+  add(row: NewRow<Row>) {
+    const parent = row.depth > 0 ? this.lastAtDepth[row.depth - 1] : undefined;
+    this.lastAtDepth[row.depth] = this.rows.length;
+    this.rows.push({ ...row, parent } as Row);
+  }
+}
+
+/** The rows to draw. With a filter, everything that leads to a name it finds is open. */
 export function flatten(appState: State): Row[] {
-  const rows: Row[] = [];
-  const filterText = appState.filter.trim().toLowerCase();
-  for (const connection of appState.conns) {
-    const profileId = connection.profile.id;
-    const connectionNode = connNode(profileId);
-    rows.push({ kind: "conn", node: connectionNode, depth: 0, c: connection });
-    if (!appState.expanded.has(connectionNode) && !filterText) continue;
-    for (const listed of connection.databases ?? []) {
-      const namesView = appState.names.get(dbKey(profileId, listed.id));
-      const d = refusingOne(listed, namesView?.database);
-      const place = `${d.name} on ${connection.profile.label}`;
-      const databaseNode = dbNode(profileId, d.id);
-      const objs = objectsToList(namesView);
-      const matches = filterText
-        ? objs.filter((objectRow) =>
-            (objectRow.object.schema + "." + objectRow.object.name).toLowerCase().includes(filterText),
-          )
-        : objs;
-      if (filterText && !matches.length && !d.name.toLowerCase().includes(filterText)) continue;
-      const outdated = appState.outdated.get(namesId(profileId, d.id));
-      rows.push({
-        kind: "db",
-        node: databaseNode,
-        depth: 1,
-        c: connection,
-        d,
-        view: outdated === undefined ? CONNECTIONS : namesId(profileId, d.id),
-      });
-      if (!appState.expanded.has(databaseNode) && !filterText) continue;
-      const info = (what: string) => ({
-        kind: "info" as const,
-        node: infoNode(profileId, d.id, what),
-        depth: 2,
-      });
-      if (outdated !== undefined && appState.contactLost === undefined) {
-        rows.push({
-          ...info("outdated"),
-          text: `MAY BE OUT OF DATE. The window keeps trying: ${outdated}`,
-          tone: "warn",
-        });
-      }
-      if (!namesView) continue;
-      if (!d.show.allow) {
-        rows.push({
-          ...info("refused"),
-          text: d.show.reason ?? "",
-          tone: "warn",
-          run: d.identity === "changed" ? () => openChangedDatabases(profileId) : undefined,
-          runLabel: "Review",
-          runAbout: place,
-        });
-        if (!namesView.history) continue;
-      }
-      if (namesView.history)
-        rows.push({
-          ...info("history"),
-          text: "HISTORY: read from the database seen before. Not current.",
-          tone: "bad",
-        });
-      if (d.names.error) rows.push({ ...info("error"), text: d.names.error, tone: "bad" });
-      if (d.names.state === "not-loaded" && !namesView.history) {
-        rows.push({
-          ...info("not-loaded"),
-          text: d.read.allow ? "Names not loaded." : (d.read.reason ?? "Names not loaded."),
-          tone: "quiet",
-          run: d.read.allow ? () => void loadNames(profileId, d.id) : undefined,
-          runLabel: "Load names",
-          runAbout: place,
-        });
-      }
-      const bySchema = new Map<string, ObjectRow[]>();
-      const usedSchemas = new Set(objs.map((objectRow) => objectRow.object.schema));
-      const schemaNames = (namesView.schemas ?? []).map((schema) => schema.name);
-      for (const name of schemaNames) if (usedSchemas.has(name)) bySchema.set(name, []);
-      for (const objectRow of matches) {
-        if (!bySchema.has(objectRow.object.schema)) bySchema.set(objectRow.object.schema, []);
-        bySchema.get(objectRow.object.schema)!.push(objectRow);
-      }
-      for (const [name, list] of bySchema) {
-        if (filterText && !list.length) continue;
-        const schemaNodeId = schemaNode(profileId, d.id, name);
-        rows.push({
-          kind: "schema",
-          node: schemaNodeId,
+  const list = new RowList();
+  const filter = filterText(appState);
+  for (const connection of appState.conns) addConnection(list, appState, connection, filter);
+  return list.rows;
+}
+
+export const filterText = (appState: State) => appState.filter.trim().toLowerCase();
+
+function addConnection(list: RowList, appState: State, connection: ConnectionView, filter: string) {
+  const profileId = connection.profile.id;
+  const node = connNode(profileId);
+  const found = (connection.databases ?? [])
+    .map((listed) => {
+      const names = heldNames(profileId, listed.id);
+      const objects = objectsToList(names);
+      const matches = filter ? objects.filter((row) => fullName(row).includes(filter)) : objects;
+      return { database: refusingOne(listed, names?.database), names, matches };
+    })
+    .filter((found) => !filter || found.matches.length || found.database.name.toLowerCase().includes(filter));
+  if (filter && !found.length && !connection.profile.label.toLowerCase().includes(filter)) return;
+
+  const isOpen = appState.expanded.has(node) || (!!filter && found.length > 0);
+  list.add({ kind: "conn", node, depth: 0, isOpen, connection });
+  if (!isOpen) return;
+  for (const { database, names, matches } of found) {
+    const databaseNode = dbNode(profileId, database.id);
+    const databaseIsOpen = appState.expanded.has(databaseNode) || (!!filter && matches.length > 0);
+    list.add({ kind: "db", node: databaseNode, depth: 1, isOpen: databaseIsOpen, connection, database });
+    if (!databaseIsOpen) continue;
+    if (!names) {
+      if (!filter && appState.names.has(dbKey(profileId, database.id)))
+        list.add({
+          kind: "note",
+          node: infoNode(profileId, database.id, "other-generation"),
           depth: 2,
-          c: connection,
-          d,
-          name,
-          count: list.length,
+          connection,
+          database,
+          text: "The names are being read.",
         });
-        if (!appState.expanded.has(schemaNodeId) && !filterText) continue;
-        for (const objectRow of list)
-          rows.push({
-            kind: "obj",
-            node: objNode(profileId, objectRow.object.key),
-            depth: 3,
-            c: connection,
-            d,
-            o: objectRow,
-            view: namesId(profileId, d.id),
-          });
+      continue;
+    }
+    if (!filter) addNotes(list, appState, connection, database, names.history);
+    // What may not be shown now is not shown, unless the core sends it as history.
+    if (database.show.allow || names.history)
+      addObjects(list, appState, { connection, database, isHistory: names.history }, matches, !!filter);
+  }
+}
+
+const fullName = (row: ObjectRow) => `${row.object.schema}.${row.object.name}`.toLowerCase();
+
+/** Why a database has nothing under it, or nothing current. */
+function addNotes(
+  list: RowList,
+  appState: State,
+  connection: ConnectionView,
+  database: DatabaseView,
+  history: boolean,
+) {
+  const profileId = connection.profile.id;
+  const note = (what: string, text: string, run?: () => void) =>
+    list.add({
+      kind: "note",
+      node: infoNode(profileId, database.id, what),
+      depth: 2,
+      connection,
+      database,
+      text,
+      run,
+    });
+  const outdated = appState.outdated.get(namesId(profileId, database.id));
+  if (outdated !== undefined && appState.contactLost === undefined)
+    note("outdated", `These names may be out of date. The window keeps trying: ${outdated}`);
+  if (history) note("history", "Read from the database seen before. Not current.");
+  else if (!database.show.allow) note("refused", database.show.reason ?? "");
+  else if (database.names.state === "not-loaded") {
+    if (database.read.allow)
+      note("not-read", "The names are not read yet. Enter reads them.", () => {
+        void loadNames(profileId, database.id);
+      });
+    else note("not-read", database.read.reason ?? "The names are not read yet.");
+  }
+}
+
+interface Holder {
+  connection: ConnectionView;
+  database: DatabaseView;
+  isHistory: boolean;
+}
+
+/** The schemas of a database, and in each the kinds and their objects. Objects without a schema come last. */
+function addObjects(
+  list: RowList,
+  appState: State,
+  holder: Holder,
+  objects: ObjectRow[],
+  everythingOpen: boolean,
+) {
+  const profileId = holder.connection.profile.id;
+  const db = holder.database.id;
+  const bySchema = Map.groupBy(objects, (row) => row.object.schema);
+  const schemas = [...bySchema.keys()].sort(compareSchemas);
+  for (const schema of schemas) {
+    const inSchema = bySchema.get(schema)!;
+    let depth = 2;
+    if (schema !== "") {
+      const node = schemaNode(profileId, db, schema);
+      const isOpen = everythingOpen || appState.expanded.has(node);
+      list.add({ ...holder, kind: "schema", node, depth, isOpen, title: schema, schema, objects: inSchema });
+      if (!isOpen) continue;
+      depth = 3;
+    }
+    const byClass = Map.groupBy(inSchema, (row) => row.object.key.class);
+    for (const [objectClass, title] of classGroups(byClass.keys())) {
+      const ofClass = byClass.get(objectClass)!;
+      // Objects without a schema always stand under their kind, which says what they are.
+      const grouped = appState.settings.groupByKind || schema === "";
+      if (grouped) {
+        const node = kindNode(profileId, db, schema, objectClass);
+        const isOpen = everythingOpen || appState.expanded.has(node);
+        list.add({ ...holder, kind: "kind", node, depth, isOpen, title, schema, objects: ofClass });
+        if (!isOpen) continue;
       }
-      const emptySchemas = schemaNames.filter((name) => !usedSchemas.has(name));
-      if (namesView.notRead?.length)
-        rows.push({
-          kind: "notread",
-          node: infoNode(profileId, d.id, "not-read"),
-          depth: 2,
-          items: namesView.notRead,
+      for (const object of ofClass)
+        list.add({
+          ...holder,
+          kind: "obj",
+          node: objNode(profileId, object.object.key),
+          depth: grouped ? depth + 1 : depth,
+          object,
         });
-      if (emptySchemas.length && !filterText) {
-        // Not "0 objects": sys, for one, has objects, and the core does not list them.
-        rows.push({
-          ...info("empty-schemas"),
-          text: `no user objects listed in: ${joinNames(emptySchemas)} (${counted(emptySchemas.length, "schema")})`,
-          tone: "quiet",
-        });
-      }
     }
   }
-  return rows;
 }
 
-/** The name of a group of objects. Only database-level triggers are in no schema. */
-export const schemaTitle = (name: string) => name || "database triggers";
-
-/**
- * Why an object's row is marked as it is. A row that holds nothing has nothing
- * stale: why its names are old is said once, on the database's row.
- */
-export function rowReasons(objectRow: ObjectRow): string {
-  return objectRow.state === "not-loaded" ? "" : (objectRow.mark?.reasons ?? []).join(" ");
+/** dbo first, because most objects are there; what has no schema last. */
+function compareSchemas(a: string, b: string): number {
+  const rank = (schema: string) => (schema === "dbo" ? 0 : schema === "" ? 2 : 1);
+  return rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
-/** A database's state in a sentence: the first thing the user should know. */
-export function dbNote(database: DatabaseView): string {
-  if (retryText(database.names.attempt)) return retryText(database.names.attempt);
-  if (!database.show.allow) return database.show.reason ?? "";
-  if (!database.read.allow) return database.read.reason ?? "";
-  if (database.names.error) return database.names.error;
-  if (database.availability !== "online") return database.read.reason ?? "";
-  const markKind = database.names.mark?.kind;
-  if (markKind === "stale" || markKind === "partial" || markKind === "inconsistent") {
-    // The counts stay: they say when this login sees only part of the database.
-    return [...(database.names.mark.reasons ?? []), database.counts].filter(Boolean).join(" ");
-  }
-  return database.counts;
+// ---- what a row stands for -----------------------------------------------------
+
+export function rowPlace(row: Row): Place {
+  const profile = row.connection.profile.id;
+  if (row.kind === "obj") return { profile, db: row.database.id, key: row.object.object.key };
+  return row.kind === "conn" || !row.database ? { profile } : { profile, db: row.database.id };
 }
 
-/**
- * Widths of the name column, in characters, for each kind of row. Each kind
- * sizes to its longest name so the columns after it line up. Longer names are
- * cut at the cap; the status line and the tooltip show them in full. Names are counted as displayed, with escapes.
- */
-const NAME_CAP = 24;
-
-export function nameColumnWidths(rows: Row[]): Record<string, string> {
-  const longest = { conn: 8, db: 8, obj: 8 };
-  for (const row of rows) {
-    if (row.kind === "conn") longest.conn = Math.max(longest.conn, vis(row.c.profile.label).length + 4);
-    else if (row.kind === "db") longest.db = Math.max(longest.db, vis(row.d.name).length);
-    else if (row.kind === "obj") longest.obj = Math.max(longest.obj, vis(row.o.object.name).length);
-  }
-  const width = (n: number) => String(Math.min(n, NAME_CAP) + 1);
-  return {
-    "--name-conn": width(longest.conn),
-    "--name-db": width(longest.db),
-    "--name-obj": width(longest.obj),
-  };
+/** The state of an object as its row can know it. Its names view says whether that is confirmed. */
+export function objectRowState(row: Pick<ObjRow, "connection" | "database" | "object">) {
+  const unconfirmed = isUnconfirmed(namesId(row.connection.profile.id, row.database.id));
+  return unitState(row.object, unconfirmed);
 }
 
-/** The selected row in words, in full, for the status line. */
-export function selectedRowText(appState: State): string | null {
-  if (!appState.selected) return null;
-  const selectedRow = flatten(appState).find((row) => row.node === appState.selected);
-  return selectedRow ? describeRow(selectedRow) : null;
-}
+/** How many objects somebody should look at. A closed row says so, so that nothing hides in it. */
+export const troubleIn = (objects: ObjectRow[]) =>
+  objects.reduce((count, row) => count + (isTrouble(unitState(row, false)) ? 1 : 0), 0);
 
-export function describeRow(row: Row): string {
-  const word = (w: { glyph: string; word: string }) => `${w.glyph}${w.word}`;
-  const join = (...parts: (string | undefined | false)[]) => parts.filter(Boolean).join(" · ");
-  switch (row.kind) {
-    case "conn": {
-      const connection = row.c;
-      return join(
-        vis(connection.profile.label),
-        connection.profile.tlsPolicy === "trust-unverified" && word(unverifiedTLSWord),
-        word(connectionWord(connection, connectionsUnconfirmed())),
-        vis(`${connection.profile.host}:${connection.profile.port}`),
-        vis(connection.server?.principal || connection.profile.user),
-        connection.message && vis(connection.message),
-      );
-    }
-    case "db": {
-      const database = row.d;
-      const unconfirmed = isUnconfirmed(row.view);
-      const state =
-        database.identity !== "matching"
-          ? word(identityWord[database.identity])
-          : database.availability !== "online"
-            ? word(availabilityWord[database.availability]) +
-              (database.engineState ? " " + vis(database.engineState) : "")
-            : word(unitLabel(database.names.state, database.names.mark, unconfirmed));
-      const readReasons =
-        database.names.mark?.kind === "read" ? (database.names.mark.reasons ?? []).join(" ") : "";
-      return join(
-        vis(database.name),
-        database.environment ? database.environment.toUpperCase() : "UNSET (treated as live)",
-        state,
-        vis(dbNote(database)),
-        vis(readReasons),
-        unconfirmed && unconfirmedReason,
-      );
-    }
-    case "schema":
-      return join(vis(schemaTitle(row.name)), counted(row.count, "object"));
-    case "obj": {
-      const objectRow = row.o;
-      const unconfirmed = isUnconfirmed(row.view);
-      return join(
-        vis(qualifiedName(objectRow.object.schema, objectRow.object.name)),
-        vis(classWord[objectRow.object.key.class] ?? objectRow.object.key.class),
-        word(unitLabel(objectRow.state, objectRow.mark, unconfirmed)),
-        vis(rowReasons(objectRow)),
-        unconfirmed && objectRow.state !== "not-loaded" && unconfirmedReason,
-      );
-    }
-    case "info":
-      return vis(row.text);
-    case "notread":
-      return (
-        "not read in this version: " +
-        row.items
-          .map(
-            (k) =>
-              `${k.count >= 0 ? k.count : "uncounted"} ${vis(k.kind)}${k.note ? ` (${vis(k.note)})` : ""}`,
-          )
-          .join(", ")
-      );
-  }
+/** The rows a row stands under, from the outermost. */
+export function rowsAround(rows: Row[], index: number): number[] {
+  const around: number[] = [];
+  for (let parent = rows[index]?.parent; parent !== undefined; parent = rows[parent].parent)
+    around.unshift(parent);
+  return around;
 }

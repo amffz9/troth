@@ -22,9 +22,7 @@ func (d *fakeDatabase) listAsServer() {
 		d.schema(name)
 	}
 	for _, object := range append([]*fakeObject(nil), d.objects...) {
-		if object.state != api.UnitDropped && object.state != api.UnitNoLongerListed {
-			d.listPartsOf(object)
-		}
+		d.listPartsOf(object)
 	}
 	for _, edge := range d.edges {
 		d.listPart(edge.From.Schema, edge.Name, edge.Key)

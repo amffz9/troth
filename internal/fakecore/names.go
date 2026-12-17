@@ -99,6 +99,9 @@ func (f *Fake) namesView(conn *fakeConnection, db *fakeDatabase) api.NamesView {
 	view.NotRead = db.notRead
 	view.Objects = make([]api.ObjectRow, 0, len(db.objects))
 	for _, obj := range db.objects {
+		if obj.unlisted {
+			continue
+		}
 		row := f.objRow(obj)
 		if db.history {
 			row.Mark = api.Mark{Kind: api.MarkStale, At: row.Mark.At, Reasons: []string{"History: read before the identity changed."}}

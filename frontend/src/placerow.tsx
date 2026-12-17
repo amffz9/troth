@@ -1,0 +1,172 @@
+// The first row above the page: where you are. It is the one spot that tells
+// the connection, the database and the environment, so a page never has to, and
+// it is red for as long as that is a live database.
+import { useRef } from "preact/hooks";
+import { toggleDetails } from "./commands";
+import { databaseOf } from "./tabtext";
+import { useOverflow } from "./fits";
+import { openMenuUnder } from "./menu";
+import { readObject } from "./objectActions";
+import { goToTabsOf, openPlaces, placeOfTab, tabsIn } from "./opentabs";
+import { placeName } from "./places";
+import { moveInRow } from "./rowkeys";
+import { openObjectState } from "./states";
+import {
+  activeTab,
+  conn,
+  dbView,
+  isUnconfirmed,
+  type ObjectTab,
+  type Place,
+  type State,
+  tabPlace,
+  viewOf,
+} from "./store";
+import { hhmm, hhmmss, vis } from "./text";
+import type { Environment } from "./types";
+import { Env, Glyph, IconButton, T } from "./ui";
+import { Icon } from "./icons";
+import { counted, environmentWord, unverifiedTLSReason } from "./words";
+
+export function PlaceRow(props: { appState: State }) {
+  const row = useRef<HTMLDivElement>(null);
+  const tab = activeTab();
+  const here = tab ? placeOfTab(tab) : null;
+  const places = openPlaces();
+  const overflows = useOverflow(row, here);
+  const place = tab && tabPlace(tab);
+  const environment = place && environmentOf(place);
+  const tone = environment === "live" ? " on-live" : environment === "" ? " on-live on-unset" : "";
+  return (
+    <header class={"place-row" + tone}>
+      <div
+        ref={row}
+        class="places"
+        role="tablist"
+        aria-label="Places"
+        onKeyDown={(event) => {
+          const to = here === null ? undefined : moveInRow(event.key, places.indexOf(here), places.length);
+          if (to === undefined) return;
+          goToTabsOf(places[to]);
+          event.preventDefault();
+        }}
+      >
+        {places.map((id) => (
+          <PlaceTab key={id} id={id} isHere={id === here} />
+        ))}
+      </div>
+      {overflows && (
+        <IconButton
+          icon="down"
+          label="All places"
+          onClick={(event) =>
+            openMenuUnder(
+              event.currentTarget,
+              [
+                places.map((id) => ({
+                  label: nameOfPlace(tabPlace(tabsIn(id)[0])),
+                  note: counted(tabsIn(id).length, "tab"),
+                  on: id === here,
+                  choice: "radio" as const,
+                  run: () => goToTabsOf(id),
+                })),
+              ],
+              { title: "Places" },
+            )
+          }
+        />
+      )}
+      <div class="place-side">
+        {tab?.kind === "object" && <ReadAt tab={tab} />}
+        {place && (
+          <IconButton
+            id="toggle-details"
+            icon="details"
+            label="How this is known"
+            keys="Ctrl+I"
+            pressed={props.appState.detailsOpen}
+            onClick={toggleDetails}
+          />
+        )}
+      </div>
+    </header>
+  );
+}
+
+const nameOfPlace = (place: Place | undefined) => (place ? placeName(place) : "Troth");
+
+/** The environment that counts in a place: the database's own one, or the connection's. */
+export function environmentOf(place: Place): Environment | undefined {
+  if (place.db !== undefined) return dbView(place.profile, place.db)?.environment;
+  return conn(place.profile)?.profile.environment ?? "";
+}
+
+function PlaceTab(props: { id: string; isHere: boolean }) {
+  const { id, isHere } = props;
+  const place = tabPlace(tabsIn(id)[0]);
+  const connection = place && conn(place.profile);
+  const database = place?.db === undefined ? undefined : dbView(place.profile, place.db);
+  const environment = place && environmentOf(place);
+  const onLiveServer = !!database && environment !== "live" && connection?.profile.environment === "live";
+  const isUnverified = connection?.profile.tlsPolicy === "trust-unverified";
+  const inFull = [
+    nameOfPlace(place),
+    environment !== undefined && environmentWord(environment),
+    onLiveServer && "on a live server",
+    isUnverified && unverifiedTLSReason,
+  ];
+  const said = vis(inFull.filter(Boolean).join(", "));
+  return (
+    <button
+      type="button"
+      role="tab"
+      class={"place" + (isHere ? " here" : "")}
+      aria-selected={isHere}
+      aria-controls="panel"
+      tabIndex={isHere ? 0 : -1}
+      title={said}
+      onClick={() => goToTabsOf(id)}
+    >
+      {connection && <Glyph profile={connection.profile} />}
+      <span class="place-name">
+        <T text={connection?.profile.label ?? "Troth"} />
+        {database && (
+          <>
+            <span class="separator">›</span>
+            <T text={database.name} />
+          </>
+        )}
+      </span>
+      {environment !== undefined && <Env env={environment} inFull />}
+      {onLiveServer && <span class="env env-live">on a live server</span>}
+      {isUnverified && <span class="word">certificate not verified</span>}
+    </button>
+  );
+}
+
+/**
+ * When the open object was read, which is also the button that reads it again.
+ * Anything that is not current tells its time in the band above the page, and
+ * never here, where it would look current.
+ */
+function ReadAt(props: { tab: ObjectTab }) {
+  const { tab } = props;
+  const database = databaseOf(tab);
+  const readAt = viewOf(tab)?.unit.mark.at;
+  const state = openObjectState(viewOf(tab), database, isUnconfirmed(tab.id));
+  if (!readAt || state?.old || tab.busy || viewOf(tab)?.unit.state !== "read") return null;
+  const refusal = database && !database.read.allow ? database.read.reason : undefined;
+  return (
+    <button
+      type="button"
+      id="read-at"
+      class="read-at"
+      aria-disabled={refusal !== undefined || undefined}
+      title={`Read at ${hhmmss(readAt)}. ${refusal !== undefined ? vis(refusal) : "Press to read it again (F5)"}`}
+      onClick={() => refusal === undefined && void readObject(tab)}
+    >
+      {refusal === undefined && <Icon name="refresh" />}
+      read {hhmm(readAt)}
+    </button>
+  );
+}

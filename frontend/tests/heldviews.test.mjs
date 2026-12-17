@@ -11,11 +11,15 @@ import {
   command,
   expandBilling,
   header,
+  isOpen,
+  isRead,
   openRow,
   openSearch,
   panel,
   pressButton,
-  rowText,
+  footOf,
+  reloadList,
+  rowWords,
   session,
   skip,
 } from "./scene.mjs";
@@ -49,12 +53,12 @@ describe("Held views: an older answer never replaces a newer one", { skip }, () 
   it("the newest state stays when answers arrive in reverse order", async () => {
     // Act: ask for the list while connected, and again after a disconnect elsewhere.
     await wire.hold("connections");
-    await pressButton(page, ".explorer-head button", "Refresh");
+    await reloadList(page);
     await wire.waitForHeld();
     await page.core("disconnect", { profile: "p-billing" });
     await wire.releaseNewestFirst();
     // Expect: the window ends on the later answer.
-    assert.ok((await page.findRow("billing-dev")).includes("DISCONNECTED"));
+    assert.match(await rowWords(page, "billing-dev"), /^not connected/);
   });
 
   it("the details panel shows the newest target when the older one answers last", async () => {
@@ -80,17 +84,17 @@ describe("Held views: events", { skip }, () => {
     // Set up: names loaded and an object open, both current.
     await expandBilling(page);
     await openRow(page, "Customers");
-    assert.match(await rowText(page, "Customers"), /◷read/);
-    assert.match(await header(page), /◷read/);
+    assert.equal(await rowWords(page, "Customers"), "");
+    assert.ok(await page.eval(isRead));
     // Act: disconnect elsewhere; the core sends one event without a database.
     await page.core("disconnect", { profile: "p-billing" });
     // Expect: nothing still looks current.
     await page.waitFor(
-      `document.querySelector('.objpanel .ohead').textContent.includes('⚠STALE')`,
+      `document.querySelector('.tab.on').textContent.includes('stale')`,
       5000,
       "object stale",
     );
-    assert.match(await rowText(page, "Customers"), /⚠STALE/);
+    assert.equal(await rowWords(page, "Customers"), "stale");
   });
 });
 
@@ -98,7 +102,7 @@ describe("Held views: losing contact with the program", { skip }, () => {
   let page, wire;
   eachFresh((s) => ({ page, wire } = s));
 
-  it("says so in a banner, shows nothing as read, and fetches everything on recovery", async () => {
+  it("says so above the window, shows nothing as read, and fetches everything on recovery", async () => {
     await expandBilling(page);
     await openRow(page, "Customers");
     // Act: the program stops answering, and something changes meanwhile.
@@ -106,17 +110,20 @@ describe("Held views: losing contact with the program", { skip }, () => {
     await page.core("disconnect", { profile: "p-billing" });
     await page.waitFor(`document.querySelector('.lost-contact[role=alert]')`, 5000, "lost-contact banner");
     // Expect: the banner, and no mark that claims a current read anywhere.
-    assert.match(await page.text(".lost-contact"), /lost contact with the program.*may be out of date/);
-    const shown = await page.text("body");
-    assert.ok(!shown.includes("◷"), "a read mark is still shown");
-    assert.doesNotMatch(shown, /●\s*CONNECTED/, "a connection is still shown as connected");
-    assert.match(await header(page), /UNCONFIRMED/);
+    assert.match(await page.text(".lost-contact"), /No contact with the program.*may be out of date/);
+    assert.ok(!(await page.eval(isRead)), "a read time is still shown as current");
+    assert.equal(
+      await page.eval(`document.querySelectorAll('#tree .dot').length`),
+      0,
+      "a connection is still shown as connected",
+    );
+    assert.match(await header(page), /unconfirmed/);
     // Act: the program answers again.
     await wire.offline(false);
     await page.waitFor(`!document.querySelector('.lost-contact')`, 8000, "banner gone");
     // Expect: what changed meanwhile is on screen by the time the banner goes.
-    assert.match(await page.findRow("billing-dev"), /DISCONNECTED/);
-    assert.match(await header(page), /⚠STALE/);
+    assert.equal(await rowWords(page, "billing-dev"), "not connected");
+    assert.match(await header(page), /stale/);
   });
 });
 
@@ -168,23 +175,23 @@ describe("Held views: a slow answer", { skip }, () => {
   it("leaves nothing marked as read while it is awaited", async () => {
     await expandBilling(page);
     await openRow(page, "Customers");
-    assert.match(await header(page), /◷read/);
+    assert.ok(await page.eval(isRead));
     // Act: the database changes state elsewhere, and the new state is slow to arrive.
     await wire.hold("object");
     await wire.hold("names");
     await page.core("disconnect", { profile: "p-billing" });
     // Expect: the window knows something happened, so it does not call its content read.
     await page.waitFor(
-      `document.querySelector('.objpanel .ohead').textContent.includes('UNCONFIRMED')`,
+      `document.querySelector('.tab.on').textContent.includes('unconfirmed')`,
       2000,
       "unconfirmed while waiting",
     );
-    assert.match(await rowText(page, "Customers"), /UNCONFIRMED/);
+    assert.equal(await rowWords(page, "Customers"), "unconfirmed");
     // Act and expect: the answer settles it.
     await wire.release("object");
     await wire.release("names");
     await page.waitFor(
-      `document.querySelector('.objpanel .ohead').textContent.includes('STALE')`,
+      `document.querySelector('.tab.on').textContent.includes('stale')`,
       5000,
       "the new state",
     );
@@ -193,15 +200,11 @@ describe("Held views: a slow answer", { skip }, () => {
   it("is not confirmed by an answer that something has overtaken", async () => {
     // Set up: a view that could not be fetched.
     await page.core("connect", { profile: "p-billing", password: "demo" });
-    await command(page, "Refresh dbo.Customers");
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead').textContent.includes('◷read')`,
-      6000,
-      "read again",
-    );
+    await command(page, "Read dbo.Customers again");
+    await page.waitFor(isRead, 6000, "read again");
     await wire.fail("object");
     await page.core("setEnvironment", { ...BILLING, environment: "staging" });
-    await page.waitFor(`document.querySelector('.objpanel .outdated')`, 3000, "outdated notice");
+    await page.waitFor(`document.querySelector('.panel .outdated')`, 3000, "outdated notice");
     // Act: its next answer is held back, and an event arrives meanwhile.
     await wire.hold("object");
     await wire.waitForHeld();
@@ -210,9 +213,9 @@ describe("Held views: a slow answer", { skip }, () => {
     await page.eval(`window.__wire.held.shift().release()`);
     await wire.waitForHeld();
     // Expect: the overtaken answer did not clear the notice.
-    assert.ok(await page.eval(`!!document.querySelector('.objpanel .outdated')`));
+    assert.ok(await page.eval(`!!document.querySelector('.panel .outdated')`));
     await wire.release("object");
-    await page.waitFor(`!document.querySelector('.objpanel .outdated')`, 5000, "settled by the last answer");
+    await page.waitFor(`!document.querySelector('.panel .outdated')`, 5000, "settled by the last answer");
   });
 });
 
@@ -253,21 +256,21 @@ describe("Held views: a failed fetch", { skip }, () => {
     await page.core("setEnvironment", { ...BILLING, environment: "staging" });
     // Expect: both views say so and carry no read mark.
     await page.waitFor(
-      `document.querySelector('.objpanel .outdated') && ${treeIncludes("MAY BE OUT OF DATE")}`,
+      `document.querySelector('.panel .outdated') && ${treeIncludes("may be out of date")}`,
       3000,
       "outdated notices",
     );
-    assert.match(await header(page), /UNCONFIRMED/);
-    assert.ok(!(await header(page)).includes("◷"));
-    assert.match(await rowText(page, "Customers"), /UNCONFIRMED/);
+    assert.match(await header(page), /unconfirmed/);
+    assert.ok(!(await page.eval(isRead)));
+    assert.equal(await rowWords(page, "Customers"), "unconfirmed");
     // Expect: without any further event, the window recovers by itself.
     await page.waitFor(
-      `!document.querySelector('.objpanel .outdated') && !${treeIncludes("MAY BE OUT OF DATE")}`,
+      `!document.querySelector('.panel .outdated') && !${treeIncludes("may be out of date")}`,
       6000,
       "recovered",
     );
-    assert.match(await header(page), /◷read/);
-    assert.match(await header(page), /STAGING/);
+    assert.ok(await page.eval(isRead));
+    assert.match(await header(page), /staging/);
   });
 });
 
@@ -290,33 +293,36 @@ describe("Held views: closing and deleting", { skip }, () => {
   });
 
   it("deleting a connection closes its tabs and drops its names, selection and details", async () => {
-    // Set up: an object, the changed databases and the form of billing-dev, with details open.
+    // Set up: an object, the overview of a changed database and the form of billing-dev, with details open.
     await expandBilling(page);
     await openRow(page, "Customers");
-    await command(page, "Review the changed databases on billing-dev");
-    await page.waitFor(`document.querySelector('.difference')`);
+    await command(page, "Overview of Ledger on billing-dev");
+    await page.waitFor(`document.querySelector('.different')`);
     await page.press("i", ["Ctrl"]);
     await page.waitFor(`document.querySelector('.details .field')`);
     await command(page, "Edit connection billing-dev");
     await page.waitFor(`document.querySelector('.connform')`);
-    assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 3);
+    // Three places are open: the two databases, and billing-dev itself with its form.
+    assert.equal(await page.eval(`document.querySelectorAll('.place').length`), 3);
     // Act: delete it from its form.
     const warningsBefore = (await wire.calls("warnings")).length;
     await wire.change("warnings", `(reply) => ({ ...reply, value: ["The log could not be written."] })`);
-    await pressButton(page, ".connform .afoot button", "Delete");
-    await pressButton(page, ".connform .afoot button", "Confirm");
+    await pressButton(page, ".connform .dock button", "Remove from Troth…");
+    await pressButton(page, ".connform .dock button", "Remove it");
     // Expect: nothing of it is left on screen.
     await page.waitFor(`!document.querySelector('.tabs .tab')`, 5000, "tabs closed");
     assert.ok(!(await page.text("#tree")).includes("billing-dev"));
-    assert.match(await page.text(".ctx .where"), /No connection selected/);
+    assert.equal(await page.eval(`document.querySelectorAll('.place').length`), 0);
     assert.equal(await page.eval(`document.querySelectorAll('.details .field').length`), 0);
     // Expect: a failed log write, which sends no event, is still shown.
+    await command(page, "What to look at");
     await page.waitFor(
-      `document.querySelector('.warnings')?.textContent.includes('log could not be written')`,
+      `document.querySelector('.from-troth')?.textContent.includes('log could not be written')`,
       3000,
       "warning shown",
     );
     assert.ok((await wire.calls("warnings")).length > warningsBefore);
+    await page.press("w", ["Ctrl"]);
   });
 
   it("a connection deleted elsewhere takes its tabs along too", async () => {
@@ -336,11 +342,12 @@ describe("Held views: source text", { skip }, () => {
   it("is the one the core holds: stale or gone when the core says so, and never read unasked", async () => {
     // Set up: the source of vOpenOrders, just read.
     await expandBilling(page);
+    await page.rowKey("Views", "ArrowRight", { exact: true });
     await page.rowKey("vOpenOrders", "Enter", { exact: true });
-    await page.waitFor(`document.querySelector('.objpanel .ohead')?.textContent.includes('◷read')`, 6000);
-    await pressButton(page, ".subtabs button", "Source");
+    await page.waitFor(`${isOpen("vOpenOrders")} && ${isRead}`, 6000);
+    await pressButton(page, ".views button", "Definition");
     await page.waitFor(
-      `document.querySelector('.source-head')?.textContent.includes('◷read')`,
+      `/read \\d\\d:\\d\\d:\\d\\d/.test(document.querySelector('.source-head')?.textContent)`,
       6000,
       "source read",
     );
@@ -349,7 +356,7 @@ describe("Held views: source text", { skip }, () => {
     await page.core("disconnect", { profile: "p-billing" });
     // Expect: the text stays, marked stale.
     await page.waitFor(
-      `document.querySelector('.source-head').textContent.includes('STALE')`,
+      `document.querySelector('.tab.on').textContent.includes('stale') && !document.querySelector('.source-head').textContent.includes('read ')`,
       5000,
       "stale source",
     );
@@ -375,16 +382,16 @@ describe("Held views: source text", { skip }, () => {
       `(reply) => { const billing = reply.value.find(c => c.profile.id === "p-billing").databases.find(d => d.id === "p-billing/billing");
       billing.identity = "changed"; billing.show = { allow: false, reason: "refused by the test" }; return reply; }`,
     );
-    await pressButton(page, ".explorer-head button", "Refresh");
+    await reloadList(page);
     // Expect: no source, no structure and no names; the reason instead.
     await page.waitFor(
-      `document.querySelector('.objpanel .refusal')?.textContent.includes('refused by the test')`,
+      `document.querySelector('.panel .refusal')?.textContent.includes('refused by the test')`,
       5000,
       "refusal",
     );
     assert.ok(!(await panel(page)).includes("CREATE VIEW"), "refused source still shown");
     assert.ok(!(await page.text("#tree")).includes("Customers"), "refused names still shown");
-    assert.ok(!(await header(page)).includes("◷"));
+    assert.ok(!(await page.eval(isRead)));
   });
 });
 
@@ -392,14 +399,15 @@ describe("A database that is another one than before", { skip }, () => {
   let page, wire;
   eachFresh((s) => ({ page, wire } = s));
 
-  const acceptLedger = ".changed-databases button[aria-label='Accept: Ledger']";
+  const accept = "#accept-database";
   const ledger = async () =>
     (await page.core("connections")).value[0].databases.find((database) => database.name === "Ledger");
 
   it("shows both databases, and accepting sends exactly the evidence on screen", async () => {
-    await command(page, "Review the changed databases on billing-dev");
+    await command(page, "Overview of Ledger on billing-dev");
+    await page.waitFor(`document.querySelector('.different')`);
     const { difference } = await ledger();
-    const text = await page.text(".difference[aria-label='Ledger']");
+    const text = await page.text(".different");
     for (const value of [difference.before.guid, difference.now.guid, difference.now.serverName])
       assert.ok(text.includes(value), value);
     // Act: the window is shown other evidence than the core has.
@@ -407,12 +415,12 @@ describe("A database that is another one than before", { skip }, () => {
       "connections",
       `(reply) => { reply.value[0].databases.find(d => d.name === "Ledger").difference.token = "older"; return reply; }`,
     );
-    await pressButton(page, ".explorer-head button", "Refresh");
+    await reloadList(page);
     await pause(300);
-    await pressButton(page, acceptLedger);
+    await pressButton(page, accept);
     // Expect: refused, and said so.
     await page.waitFor(
-      `document.querySelector('.changed-databases [role=alert]')?.textContent.includes('changed since it was shown')`,
+      `document.querySelector('.messages').textContent.includes('changed since it was shown')`,
     );
     assert.equal((await wire.calls("acceptDatabases"))[0].items[0].token, "older");
     assert.equal((await ledger()).identity, "changed");
@@ -420,11 +428,11 @@ describe("A database that is another one than before", { skip }, () => {
 
   it("accepting makes it readable, and the warnings are fetched for the log", async () => {
     await wire.unchange("connections");
-    await pressButton(page, ".explorer-head button", "Refresh");
+    await reloadList(page);
     await pause(300);
     const warningsBefore = (await wire.calls("warnings")).length;
-    await pressButton(page, acceptLedger);
-    await page.waitFor(`!document.querySelector(${JSON.stringify(acceptLedger)})`, 5000, "Ledger accepted");
+    await pressButton(page, accept);
+    await page.waitFor(`!document.querySelector('.different')`, 5000, "Ledger accepted");
     assert.equal((await ledger()).identity, "matching");
     await pause(300);
     assert.ok((await wire.calls("warnings")).length > warningsBefore);
@@ -460,7 +468,8 @@ describe("Held views: a renamed object", { skip }, () => {
       "new name in the tab",
     );
     assert.match(await page.text(".tabs [role=tab]"), /dbo\.Clients.*was dbo\.Customers/);
-    await command(page, "Go to tab: dbo.Clients (was dbo.Customers)");
+    await command(page, "Go to tab: billing-dev › Billing › dbo.Clients (was dbo.Customers)");
+    await wire.unchange("object"); // or every object the next tests open would be called Clients
   });
 
   it("Enter pressed before the results arrive opens the typed name, not an earlier result", async () => {
@@ -474,11 +483,7 @@ describe("Held views: a renamed object", { skip }, () => {
     assert.ok(await page.eval(`!!document.querySelector('.palette')`), "an earlier result was opened");
     // Act and expect: its own results arrive, and the first of them opens.
     await wire.release("search");
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('OrderLines')`,
-      6000,
-      "the typed name opened",
-    );
+    await page.waitFor(isOpen("OrderLines"), 6000, "the typed name opened");
   });
 
   it("Enter after a search without results opens what is typed next", async () => {
@@ -490,11 +495,7 @@ describe("Held views: a renamed object", { skip }, () => {
     await page.press("Enter");
     await wire.waitForHeld();
     await wire.release("search");
-    await page.waitFor(
-      `document.querySelector('.objpanel .ohead')?.textContent.includes('Invoices')`,
-      6000,
-      "the typed name opened",
-    );
+    await page.waitFor(isOpen("Invoices"), 6000, "the typed name opened");
   });
 
   it("Escape also takes back an Enter that waits for results", async () => {
@@ -541,5 +542,44 @@ describe("Held views: a database expanded before its names are there", { skip },
     await page.core("loadNames", BILLING);
     // Expect
     await page.waitFor(treeIncludes("Customers"), 5000, "the tables of dbo listed");
+  });
+});
+
+describe("The names and objects of a database that another one replaced", { skip }, () => {
+  let page, wire;
+  eachFresh((s) => ({ page, wire } = s));
+
+  /** As the core does it when everything held for a database is thrown away. */
+  const replaceBilling = (method, find) =>
+    wire.change(
+      method,
+      `(reply) => { const database = ${find}; if (database) database.generation = 7; return reply; }`,
+    );
+  const listed = `reply.value[0].databases.find(d => d.name === "Billing")`;
+
+  it("are not shown under the new one before its own arrive", async () => {
+    await expandBilling(page);
+    await openRow(page, "Customers");
+    // Act: the connection list tells of the new one, and the answers about its content are late.
+    await wire.hold("names");
+    await wire.hold("object");
+    await replaceBilling("connections", listed);
+    await reloadList(page);
+    // Expect: no table of the earlier one in the explorer, and nothing of it on the open page.
+    await page.waitFor(`!${treeIncludes("OrderLines")}`, 3000, "the earlier tables gone");
+    assert.ok(await page.eval(treeIncludes("The names are being read")));
+    assert.ok(await page.eval(`!document.querySelector('.structure')`), "the earlier structure is shown");
+    assert.ok(!(await page.eval(isRead)));
+  });
+
+  it("appear when both agree", async () => {
+    await replaceBilling("names", "reply.value.database.id === 'p-billing/billing' && reply.value.database");
+    await replaceBilling("object", "reply.value.database");
+    await page.core("loadNames", BILLING); // an event, so the window asks for both
+    await pause(300);
+    await wire.release("names");
+    await wire.release("object");
+    await page.waitFor(treeIncludes("OrderLines"), 5000, "the tables of the new one");
+    await page.waitFor(`document.querySelector('.structure')`, 5000, "the structure from the new one");
   });
 });

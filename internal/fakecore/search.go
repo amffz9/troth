@@ -42,7 +42,7 @@ func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchVi
 				stale++
 			}
 			for _, object := range db.objects {
-				if object.state == api.UnitDropped || object.state == api.UnitNoLongerListed {
+				if object.unlisted {
 					continue
 				}
 				mark := object.mark

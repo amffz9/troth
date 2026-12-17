@@ -4,7 +4,8 @@
 // else, for example a password, and the rest of it must not land in another
 // field in plain sight. Or they may have reached a button, and the Enter meant
 // for it must not go nowhere. So the focus is never taken from a field the user
-// has begun to use meanwhile, nor from a button they moved to. Every delayed focus move goes through focusSoon.
+// has begun to use meanwhile, nor from a button they moved to, which a screen reader
+// does without any key. Every delayed focus move goes through focusSoon.
 
 /** Counts clicks, keys and typing, to tell whether the user did anything since. */
 let userActions = 0;
@@ -26,7 +27,7 @@ export function focusSoon(choose: () => HTMLElement | null | undefined, frames =
     }
     const focused = document.activeElement;
     const movedToButton = focused !== focusedBefore && !!focused?.matches("button");
-    const inUse = userActions !== actionsBefore && (isField(focused) || movedToButton);
+    const inUse = movedToButton || (userActions !== actionsBefore && isField(focused));
     if (!inUse) choose()?.focus();
   };
   afterFrames(frames);

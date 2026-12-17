@@ -1,0 +1,68 @@
+/* The neighbours of a table (neighbours.tsx) */
+
+.neighbours {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 clamp(24px, 7cqw, 112px);
+  max-width: 1120px;
+  padding: 24px 24px 8px;
+}
+.neighbours h2 {
+  margin-bottom: 12px;
+  font: var(--t-head);
+}
+.neighbours-page > .note {
+  padding-left: 24px;
+}
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.lines path {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+}
+.lines .tip {
+  fill: var(--muted);
+  stroke: none;
+}
+.neighbour {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: var(--nav);
+  overflow-wrap: anywhere;
+}
+button.neighbour:hover {
+  background: var(--sel-off);
+}
+.neighbour > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.neighbour > span:empty {
+  display: none;
+}
+.neighbour.closed {
+  border: 1px dashed var(--muted);
+  background: none;
+}
+.middle {
+  display: grid;
+  align-items: center;
+}
+.neighbour.itself {
+  margin: 32px 0 12px;
+  background: var(--sel);
+}
+.neighbour.itself > span {
+  color: var(--ink);
+}
