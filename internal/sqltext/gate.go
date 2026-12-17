@@ -1,0 +1,249 @@
+package sqltext
+
+import (
+	"fmt"
+	"strings"
+)
+
+// The gate looks at a text before it is sent. On a live database it lets only
+// statements pass that read. It names what it knows to be harmless and refuses
+// the rest, because a list of harmful statements is never complete.
+//
+// It is not a guarantee. A function or a view can do more than its name says,
+// and only a login that cannot write prevents that. The program says so where
+// it asks for permission.
+
+// Finding is a reason not to send a text, with the place it concerns.
+type Finding struct {
+	Start, End int // byte positions in the text
+	Message    string
+}
+
+func at(token Token, format string, args ...any) Finding {
+	return Finding{Start: token.Start, End: token.End, Message: fmt.Sprintf(format, args...)}
+}
+
+// readingStarts are the first words of statements that only read, or that
+// change nothing but the session they run in.
+var readingStarts = setOf(`SELECT WITH DECLARE SET PRINT USE IF ELSE BEGIN END WHILE BREAK CONTINUE RETURN`)
+
+// neverOnLive stand only in statements that change something, run code the text
+// does not show, or reach another server. All but two are reserved words, so a
+// column or table can have such a name only in quotes.
+var neverOnLive = setOf(`INSERT UPDATE DELETE MERGE TRUNCATE CREATE ALTER DROP INTO EXEC EXECUTE GRANT REVOKE DENY BACKUP
+	RESTORE DBCC KILL SHUTDOWN RECONFIGURE CHECKPOINT BULK OPENROWSET OPENQUERY OPENDATASOURCE WRITETEXT UPDATETEXT READTEXT
+	COMMIT ROLLBACK SAVE TRAN TRANSACTION SETUSER REVERT DISTRIBUTED WAITFOR`)
+
+// locksOthersOut are the table hints that make a reading statement hold up
+// other people's work.
+var locksOthersOut = setOf(`TABLOCKX XLOCK UPDLOCK HOLDLOCK SERIALIZABLE REPEATABLEREAD TABLOCK PAGLOCK`)
+
+// harmlessSettings are what SET may change on live, besides variables.
+var harmlessSettings = setOf(`NOCOUNT STATISTICS DATEFORMAT DATEFIRST LANGUAGE ARITHABORT ANSI_NULLS ANSI_WARNINGS ANSI_PADDING
+	CONCAT_NULL_YIELDS_NULL TEXTSIZE SHOWPLAN_ALL SHOWPLAN_TEXT SHOWPLAN_XML NOEXEC PARSEONLY FMTONLY ROWCOUNT XACT_ABORT`)
+
+// OnlyReads returns what in a text is not certain to only read.
+func OnlyReads(text string) []Finding {
+	var findings []Finding
+	for _, token := range Tokens(text) {
+		if token.Kind == Unknown {
+			findings = append(findings, at(token, "This text has a character here that the server may read in its own way. Remove it, or put it in quotes."))
+		}
+		if token.Open {
+			findings = append(findings, at(token, "This has no end, so it is not certain what the server would run."))
+		}
+	}
+	for _, statement := range Statements(text) {
+		if finding, refused := notReading(statement); refused {
+			findings = append(findings, finding)
+		}
+	}
+	return findings
+}
+
+// notReading returns the first reason why a statement is not sent to live.
+func notReading(statement Statement) (Finding, bool) {
+	first := statement.Tokens[0]
+	for i, token := range statement.Tokens {
+		word := ""
+		if token.Kind == Word {
+			word = strings.ToUpper(token.Text)
+		}
+		switch {
+		case word == "":
+		case neverOnLive[word] && !isMemberName(statement.Tokens, i):
+			return at(token, "%s is not sent to a live database. Troth sends only statements that read.", word), true
+		case locksOthersOut[word] && inBrackets(statement.Tokens, i):
+			return at(token, "The hint %s can hold up other people's work, so it is not sent to a live database.", word), true
+		case word == "NEXT" && i+1 < len(statement.Tokens) && statement.Tokens[i+1].Is("VALUE"):
+			return at(token, "NEXT VALUE FOR moves a sequence on, so it is not sent to a live database."), true
+		}
+	}
+	if !readingStarts[statement.First] {
+		return at(first, "%s is not among the statements that Troth knows to only read, so it is not sent to a live database.", first.Text), true
+	}
+	if statement.First == "SET" {
+		return badSetting(statement)
+	}
+	return Finding{}, false
+}
+
+// isMemberName reports a word after a dot. There even a keyword can be a name
+// that was typed without its quotes; the server refuses that by itself.
+func isMemberName(tokens []Token, i int) bool { return i > 0 && tokens[i-1].IsOp(".") }
+
+func inBrackets(tokens []Token, i int) bool {
+	depth := 0
+	for _, token := range tokens[:i] {
+		if token.IsOp("(") {
+			depth++
+		}
+		if token.IsOp(")") {
+			depth--
+		}
+	}
+	return depth > 0
+}
+
+// badSetting refuses a SET that does more than change how this session reads.
+func badSetting(statement Statement) (Finding, bool) {
+	if len(statement.Tokens) < 2 {
+		return Finding{}, false
+	}
+	setting := statement.Tokens[1]
+	if setting.Kind == Variable || harmlessSettings[strings.ToUpper(setting.Text)] {
+		return Finding{}, false
+	}
+	return at(setting, "SET %s is not sent to a live database.", setting.Text), true
+}
+
+// changing are the keywords of statements that change data or structure. EXEC is
+// one of them because a procedure can.
+var changing = []string{"INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "CREATE", "ALTER", "DROP", "INTO", "EXEC", "EXECUTE",
+	"GRANT", "REVOKE", "DENY", "BULK", "WRITETEXT", "UPDATETEXT"}
+
+// MayChange reports a statement that changes data or structure, or may.
+func (s Statement) MayChange() bool {
+	return s.Has(changing...) || !starters[s.First] // a procedure can be called without EXEC
+}
+
+// ManagesTransactions reports a batch that begins a transaction itself.
+func (b Batch) ManagesTransactions() bool {
+	for _, statement := range b.Statements {
+		if statement.First == "BEGIN" && statement.Has("TRAN", "TRANSACTION") {
+			return true
+		}
+	}
+	return false
+}
+
+// RunsHiddenCode reports a statement whose effect the text does not show.
+func (s Statement) RunsHiddenCode() bool {
+	return s.Has("EXEC", "EXECUTE") || !starters[s.First]
+}
+
+// DatabaseName is a place in a text that names a database.
+type DatabaseName struct {
+	Name  string
+	Token Token
+	Use   bool // in a USE, which moves the session there
+	// Server is set when the name has four parts and so leads to another server.
+	Server bool
+}
+
+// DatabaseNames returns every place in a text that names a database: USE, and
+// names of three parts where a table, a function or a procedure is named. A
+// column written as schema.table.column also has three parts; it is left out
+// when the statement reads that table.
+func DatabaseNames(text string) []DatabaseName {
+	var names []DatabaseName
+	for _, statement := range Statements(text) {
+		chains := chainsOf(statement.Tokens)
+		if statement.First == "USE" && len(statement.Tokens) > 1 {
+			names = append(names, DatabaseName{Name: statement.Tokens[1].Name, Token: statement.Tokens[1], Use: true})
+			continue
+		}
+		read := map[string]bool{} // schema.table of every table the statement names
+		for _, chain := range chains {
+			if chain.position == namesObject {
+				read[chain.tail(0, 2)] = true
+			}
+		}
+		for _, chain := range chains {
+			count := len(chain.parts)
+			isColumn := chain.position == namesValue && read[chain.tail(count-1, 2)]
+			if count < 3 || isColumn {
+				continue
+			}
+			server := count > 3 && !(chain.position == namesValue && count == 4 && read[chain.tail(3, 2)])
+			names = append(names, DatabaseName{Name: chain.parts[0], Token: chain.first, Server: server && chain.position == namesObject})
+		}
+	}
+	return names
+}
+
+type chainPosition int
+
+const (
+	namesValue  chainPosition = iota // in an expression: a column, or a function
+	namesObject                      // after FROM, JOIN, INTO, UPDATE and so on
+)
+
+// nameChain is a name of several parts, such as Audit.dbo.Accounts. A part left
+// out, as in Audit..Accounts, is empty.
+type nameChain struct {
+	parts    []string
+	first    Token
+	position chainPosition
+}
+
+// tail joins count parts that end at part end (0 means the last one), in lower
+// case: for dbo.Orders.Id, tail(2, 2) is dbo.orders.
+func (c nameChain) tail(end, count int) string {
+	if end == 0 {
+		end = len(c.parts)
+	}
+	return strings.ToLower(strings.Join(c.parts[max(0, end-count):end], "\x00"))
+}
+
+// chainsOf finds the names of several parts in a statement.
+func chainsOf(tokens []Token) []nameChain {
+	var chains []nameChain
+	listOfTables := false // after FROM, until the next clause: a comma is followed by a table
+	for i := 0; i < len(tokens); i++ {
+		token := tokens[i]
+		switch {
+		case token.Is("FROM"):
+			listOfTables = true
+		case token.Is("WHERE", "GROUP", "ORDER", "HAVING", "SELECT", "SET", "ON", "UNION", "VALUES"):
+			listOfTables = false
+		}
+		startsName := token.Kind == Quoted || (token.Kind == Word && (!token.IsKeyword() || nextIsDot(tokens, i)))
+		if !startsName || (i > 0 && tokens[i-1].IsOp(".")) {
+			continue
+		}
+		chain := nameChain{parts: []string{token.Name}, first: token}
+		if i > 0 {
+			before := tokens[i-1]
+			if before.Is("FROM", "JOIN", "INTO", "UPDATE", "TABLE", "MERGE", "USING", "EXEC", "EXECUTE", "APPLY", "DELETE", "INSERT", "VIEW", "PROC", "PROCEDURE", "FUNCTION", "SYNONYM", "FOR", "REFERENCES") ||
+				(before.IsOp(",") && listOfTables) || (before.IsOp("=") && i > 1 && tokens[i-2].Kind == Variable) {
+				chain.position = namesObject
+			}
+		} else {
+			chain.position = namesObject // a procedure called without EXEC
+		}
+		for nextIsDot(tokens, i) {
+			i++
+			if i+1 < len(tokens) && (tokens[i+1].Kind == Word || tokens[i+1].Kind == Quoted) {
+				i++
+				chain.parts = append(chain.parts, tokens[i].Name)
+			} else {
+				chain.parts = append(chain.parts, "")
+			}
+		}
+		chains = append(chains, chain)
+	}
+	return chains
+}
+
+func nextIsDot(tokens []Token, i int) bool { return i+1 < len(tokens) && tokens[i+1].IsOp(".") }
