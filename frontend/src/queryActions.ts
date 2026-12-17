@@ -2,7 +2,7 @@
 // each action here asks for something and then fetches the query's view anew.
 import { invoke, invokeHeld } from "./bridge";
 import { refetchQuery } from "./heldViews";
-import { say, sayError } from "./messages";
+import { say, sayError, takeBack } from "./messages";
 import { noRead } from "./menuitems";
 import { activate, keepTab, openTab } from "./opentabs";
 import { openPalette } from "./palette";
@@ -148,6 +148,7 @@ async function tell(tab: QueryTab, method: string, args: Record<string, unknown>
   if (query === undefined) return false;
   const reply = await invoke<QueryView>(method, { query, ...args });
   if (reply.error) sayError(reply.error, `query:${tab.id}`);
+  else takeBack(`query:${tab.id}`); // such as why it could not run, now that it may
   if (isOpen(tab)) await refetchQuery(tab);
   return !reply.error;
 }

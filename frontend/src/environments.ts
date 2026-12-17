@@ -33,7 +33,7 @@ export function askBeforeLoosening(
   const now = before ? "It is live now" : "No environment is set, so Troth treats it as live";
   ask({
     title: `${name} will no longer be treated as live`,
-    text: `${now}: nothing on it is read again unless you ask. As ${after}, what is open is read again whenever you come back to this window.`,
+    text: `${now}: nothing on it is read again unless you ask. As ${after}, what is open is read again whenever you come back to this window, and queries can change data.`,
     safe: before ? "Keep it live" : "Keep it as it is",
     answer: { label: `Make it ${after}`, run },
     stillOpen,

@@ -53,6 +53,12 @@ export function closeMessage(id: number) {
   changed();
 }
 
+/** Takes back what was said about something, once it no longer holds. */
+export function takeBack(about: string) {
+  state.messages = state.messages.filter((message) => message.about !== about);
+  changed();
+}
+
 /** Takes away the newest message. Returns whether there was one. */
 export function closeNewestMessage(): boolean {
   const newest = state.messages.at(-1);
