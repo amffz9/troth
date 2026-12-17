@@ -3,74 +3,19 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { command, expandBilling, pressButton, session, skip } from "./scene.mjs";
-
-const editor = (selector) =>
-  `document.getElementById('sql-editor').shadowRoot.querySelector(${JSON.stringify(selector)})`;
-
-const textIn = (page) =>
-  page.eval(
-    `[...${editor(".cm-content")}.querySelectorAll('.cm-line')].map(line => line.textContent).join('\\n')`,
-  );
-
-/** The suggestions that are shown, the marked one with a star. */
-const suggestions = (page) =>
-  page.eval(`[...(${editor(".cm-tooltip-autocomplete")}?.querySelectorAll('li[role=option]') ?? [])].map(option =>
-    (option.hasAttribute('aria-selected') ? '*' : '') + option.querySelector('.cm-completionLabel').textContent)`);
-
-const waitForSuggestion = async (page, label) =>
-  page.waitFor(
-    `[...(${editor(".cm-tooltip-autocomplete")}?.querySelectorAll('li[role=option]') ?? [])].some(option => option.querySelector('.cm-completionLabel').textContent === ${JSON.stringify(label)})`,
-    4000,
-    `suggestion ${label} (there are: ${await suggestions(page)})`,
-  );
-
-const tabs = (page) =>
-  page.eval(`[...document.querySelectorAll('.tabs .tab')].map(tab =>
-    (tab.classList.contains('preview') ? '~' : '') + tab.querySelector('.tab-name').textContent)`);
-
-const editorHasFocus = (page) =>
-  page.waitFor(`document.activeElement?.id === 'sql-editor'`, 3000, "focus in the text");
-
-/** Opens a query for a database from its row in the explorer. */
-async function newQuery(page, database = "Billing") {
-  const before = (await tabs(page)).length;
-  await page.rowKey(database, null, { exact: true });
-  await page.press("q", ["Ctrl"]);
-  await page.waitFor(`document.querySelectorAll('.tabs .tab').length !== ${before} || ${before} === 0`);
-  await editorHasFocus(page);
-}
-
-/** Replaces the whole text, without taking a suggestion. */
-async function write(page, text) {
-  await page.press("2", ["Ctrl"]); // the focus may be in the results
-  await editorHasFocus(page);
-  await page.press("a", ["Ctrl"]);
-  await page.type(text);
-}
-
-const lastRun = `Number(document.querySelector('.run-end')?.dataset.run ?? 0)`;
-
-/** Runs the text of the open query, and waits until that run has ended. */
-async function run(page, text) {
-  if (text !== undefined) await write(page, text);
-  const before = await page.eval(lastRun);
-  await page.press("Enter", ["Ctrl"]);
-  await page.waitFor(
-    `${lastRun} > ${before} && document.querySelector('.run-end').textContent`,
-    8000,
-    "the end of the run",
-  );
-}
-
-const resultTabs = (page) =>
-  page.eval(
-    `[...document.querySelectorAll('.result-choices button')].map(b => b.textContent.replace(/\\s+/g, ' ').trim())`,
-  );
-
-const cells = (page, row) =>
-  page.eval(
-    `[...document.querySelector('.result-grid tr[aria-rowindex="${row + 1}"]').querySelectorAll('td')].map(cell => cell.textContent)`,
-  );
+import {
+  cells,
+  editor,
+  editorHasFocus,
+  newQuery,
+  resultTabs,
+  run,
+  suggestions,
+  tabs,
+  textIn,
+  waitForSuggestion,
+  write,
+} from "./queryscene.mjs";
 
 /** A fresh window before all tests of a group, closed after them. */
 function eachFresh(use) {
@@ -261,8 +206,8 @@ describe("A query and its results", { skip }, () => {
 });
 
 describe("Changes", { skip }, () => {
-  let page;
-  eachFresh((started) => ({ page } = started));
+  let page, wire;
+  eachFresh((started) => ({ page, wire } = started));
   const openTransaction = async () => {
     await run(page, "UPDATE dbo.Customers SET Name = 'x' WHERE Id = 1");
     await page.waitFor(`document.querySelector('.query-transaction')`);
@@ -288,6 +233,32 @@ describe("Changes", { skip }, () => {
     assert.equal((await tabs(page)).length, 1);
     await editorHasFocus(page);
     await page.press("Backspace", ["Ctrl", "Shift"]);
+    await page.waitFor(`!document.querySelector('.query-transaction')`);
+  });
+
+  it("are not thrown away by closing the window either", async () => {
+    // Set up: the program passes on that the user wants to close the window.
+    await openTransaction();
+    const requestToClose = (reply) =>
+      page.eval(`(() => { const { changes } = window.__wire; let isSent = false;
+        changes.events = reply => { if (isSent) return; isSent = true; return ${reply}; }; })()`);
+    await requestToClose(
+      `{ ...reply, events: [...(reply.events ?? []), { seq: reply.seq, event: {}, closing: true }] }`,
+    );
+    await page.core("setEnvironment", {
+      profile: "p-billing",
+      database: "p-billing/archive",
+      environment: "dev",
+    }); // ends the wait for events
+
+    // Expect: a question, and nothing closes until it is answered.
+    await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
+    assert.match(await page.text(".question"), /a transaction is open.*rolls it back/s);
+    assert.deepEqual(await wire.calls("closeWindow"), []);
+    await pressButton(page, ".question .btn", "Roll back and close");
+    await page.waitFor(`window.__wire.calls.some(call => call.method === 'closeWindow')`);
+    await wire.unchange("events");
+    await pressButton(page, "#query-rollback");
     await page.waitFor(`!document.querySelector('.query-transaction')`);
   });
 

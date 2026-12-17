@@ -61,6 +61,8 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 		Logger:   logger,
 		LogLevel: slog.LevelWarn,
 		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		// Quitting without closing the window first, as Cmd+Q does on a Mac.
+		ShouldQuit: bridge.mayClose,
 	})
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:                       "main",
@@ -73,6 +75,7 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 		DefaultContextMenuDisabled: true,
 	})
 	returnToOwnPage(win, pages)
+	askBeforeClosing(win, bridge)
 	window := &Window{app: app, win: win}
 	if options.Activation != nil {
 		// Before this event Wails cannot show or focus the window.
@@ -92,6 +95,19 @@ func returnToOwnPage(win *application.WebviewWindow, pages *pageWatch) {
 	win.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
 		if pages.foreignPageLoaded() {
 			win.SetURL("/")
+		}
+	})
+}
+
+// askBeforeClosing keeps the window open until the user has answered, when
+// closing would undo something (closing.go).
+func askBeforeClosing(win *application.WebviewWindow, bridge *Bridge) {
+	bridge.mu.Lock()
+	bridge.closeNow = win.Close
+	bridge.mu.Unlock()
+	win.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if !bridge.mayClose() {
+			event.Cancel()
 		}
 	})
 }

@@ -91,7 +91,7 @@ only what is selected.
 - **Rows:** a run returns the first 500 rows of each result and says whether more
   exist. "Run again" raises the limit.
 - **Changes** open a transaction, which you commit or roll back. Closing the tab
-  asks first. Closing Troth, or losing the connection, rolls it back. You can
+  asks first. Closing Troth asks too. Losing the connection rolls it back. You can
   also choose to keep each change at once, or to open a transaction before every
   statement, also one that reads.
 - **On a live database**, or one whose environment is not set, only statements

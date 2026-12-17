@@ -12,6 +12,7 @@
 //   - activation.go: a second copy's request to bring the window forward.
 //   - origin.go: keeping pages other than the program's own away from the core.
 //   - bridge.go: method dispatch, argument checking and the event queue.
+//   - closing.go: asking before the window closes on an open transaction.
 //   - assets.go: serving the embedded files with a strict content security
 //     policy.
 //   - devserver.go: development only (build tag devserver); the same calls

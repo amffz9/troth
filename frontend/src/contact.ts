@@ -5,6 +5,7 @@
 // everything is fetched anew before the banner goes.
 import { invoke, onNoAnswer, pollEvents } from "./bridge";
 import { applyEvents, refetchEverything } from "./heldViews";
+import { askToCloseWindow } from "./opentabs";
 import { restoreQueries } from "./savedQueries";
 import { changed, state } from "./store";
 
@@ -42,6 +43,7 @@ async function listenForever() {
       since = batch.seq;
       if (batch.reset) void startOver();
       else applyEvents(batch.events ?? []);
+      if (batch.events?.some(({ closing }) => closing)) askToCloseWindow();
     } catch {
       contactLost();
       since = START_OVER;

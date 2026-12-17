@@ -86,6 +86,14 @@ export function closeTabs(tabs: Tab[]) {
   else closeAtOnce(tabs);
 }
 
+/** The program asks before the window closes, since every open transaction is then rolled back. */
+export function askToCloseWindow() {
+  const closeWindow = () => void invoke("closeWindow");
+  const unfinished = state.tabs.filter((tab): tab is QueryTab => tab.kind === "query" && isUnfinished(tab));
+  if (unfinished.length) askToDiscard(unfinished, closeWindow);
+  else closeWindow();
+}
+
 const isUnfinished = ({ held }: QueryTab) => !!held?.transaction.open || held?.run?.state === "running";
 
 function askToDiscard(queries: QueryTab[], run: () => void) {

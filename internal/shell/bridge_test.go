@@ -92,6 +92,7 @@ var dispatchCases = map[string]dispatchCase{
 	"savedQueries":       {args: `null`, call: "SavedQueries()", reply: `"title":"SavedQueries"`, fails: true},
 	"saveQueries":        {args: `{"saved":{"off":true,"queries":[{"title":"Q","text":"SELECT 1"}]}}`, call: "SaveQueries(true, SELECT 1)", fails: true},
 	"completeQuery":      {args: `{"query":"q","wanted":{"text":"SEL","at":3,"fullNames":true}}`, call: "CompleteQuery(q, SEL, 3, true)", reply: `"expected":"CompleteQuery"`, fails: true},
+	"closeWindow":        {args: `null`}, // for the window itself: closing_test.go
 	"warnings":           {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
 }
 

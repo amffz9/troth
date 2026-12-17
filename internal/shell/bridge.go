@@ -38,6 +38,12 @@ type Bridge struct {
 	seq    uint64
 	events []seqEvent
 	wake   chan struct{}
+
+	// For closing.go.
+	listening      int       // calls of Events that are waiting now
+	listened       time.Time // when the last one ended
+	closeConfirmed bool
+	closeNow       func() // nil without a desktop window
 }
 
 // NewBridge subscribes to the core's events.
@@ -274,6 +280,10 @@ var methods = map[string]method{
 		return b.core.CompleteQuery(ctx, args.Query, args.Wanted)
 	}),
 
+	"closeWindow": takes(func(_ context.Context, b *Bridge, _ noArgs) (any, error) {
+		b.closeWindow()
+		return nil, nil
+	}),
 	"warnings": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
 		return b.core.Warnings(ctx), nil
 	}),
@@ -351,6 +361,8 @@ func (b *Bridge) Invoke(ctx context.Context, name string, raw json.RawMessage) (
 type seqEvent struct {
 	Seq   uint64    `json:"seq"`
 	Event api.Event `json:"event"`
+	// Closing is set alone: the user wants to close the window (closing.go).
+	Closing bool `json:"closing,omitempty"`
 }
 
 // EventBatch is returned by Events. Reset means events were lost and the window
@@ -364,10 +376,13 @@ type EventBatch struct {
 const keepEvents = 1024
 
 // push records one core event and wakes every waiting Events call.
-func (b *Bridge) push(event api.Event) {
+func (b *Bridge) push(event api.Event) { b.add(seqEvent{Event: event}) }
+
+func (b *Bridge) add(entry seqEvent) {
 	b.mu.Lock()
 	b.seq++
-	b.events = append(b.events, seqEvent{Seq: b.seq, Event: event})
+	entry.Seq = b.seq
+	b.events = append(b.events, entry)
 	if len(b.events) > keepEvents {
 		b.events = append([]seqEvent(nil), b.events[len(b.events)-keepEvents:]...)
 	}
@@ -380,6 +395,15 @@ func (b *Bridge) push(event api.Event) {
 func (b *Bridge) Events(ctx context.Context, since uint64, wait time.Duration) EventBatch {
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
+	b.mu.Lock()
+	b.listening++
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		b.listening--
+		b.listened = time.Now()
+		b.mu.Unlock()
+	}()
 	for {
 		b.mu.Lock()
 		batch := EventBatch{Seq: b.seq}

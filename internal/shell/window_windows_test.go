@@ -15,11 +15,15 @@ import (
 // A Wails window must run on the main thread of its own process, so this test
 // starts its own binary again with windowVariable set, and TestMain then runs
 // the window instead of the tests.
-const windowVariable = "TROTH_TEST_FOREIGN_PAGE"
+const windowVariable = "TROTH_TEST_WINDOW"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(windowVariable) != "" {
+	switch os.Getenv(windowVariable) {
+	case "foreign page":
 		showForeignPage()
+		return
+	case "closing":
+		closeWithTransaction()
 		return
 	}
 	os.Exit(m.Run())
@@ -76,8 +80,20 @@ func TestForeignPageInTheRealWindow(t *testing.T) {
 		t.Skip("skipped by -short or TROTH_SKIP_WINDOW: that a foreign page cannot call the core stays unproven for the real window")
 	}
 	// Set up and act: run the window in its own process.
+	calls := callsInWindow(t, "foreign page")
+
+	// Expect: the own page called twice, before and after; the foreign never.
+	if calls != "Connections() Connections()" {
+		t.Fatalf("calls that reached the core: %q, want two from the own page and none from the foreign one", calls)
+	}
+}
+
+// callsInWindow runs a window in a process of its own until it closes, and
+// returns the calls that reached the core.
+func callsInWindow(t *testing.T, scene string) string {
+	t.Helper()
 	child := exec.Command(os.Args[0])
-	child.Env = append(os.Environ(), windowVariable+"=1")
+	child.Env = append(os.Environ(), windowVariable+"="+scene)
 	timer := time.AfterFunc(40*time.Second, func() { _ = child.Process.Kill() }) // our own process
 	defer timer.Stop()
 	output, err := child.CombinedOutput()
@@ -88,9 +104,48 @@ func TestForeignPageInTheRealWindow(t *testing.T) {
 	if !found {
 		t.Fatalf("the window process did not report its calls:\n%s", output)
 	}
+	return strings.TrimSpace(calls)
+}
 
-	// Expect: the own page called twice, before and after; the foreign never.
-	if got := strings.TrimSpace(calls); got != "Connections() Connections()" {
-		t.Fatalf("calls that reached the core: %q, want two from the own page and none from the foreign one", got)
+// closingScript listens for events as the real window does. Asked whether the
+// window may close, it makes a call that shows it was asked, and then agrees.
+const closingScript = `
+const call = (method, args) => fetch("/wails/runtime", {method: "POST", headers: {"Content-Type": "application/json"},
+  body: JSON.stringify({object: 0, method: 0, args: {"call-id": "c" + Math.random(), methodName: "troth/internal/shell.Service." + method, args}})});
+(async () => {
+  for (let since = 0;;) {
+    const batch = await (await call("Events", [since])).json();
+    since = batch.seq;
+    if (!batch.events?.some(entry => entry.closing)) continue;
+    await call("Invoke", ["connections", null]);
+    await call("Invoke", ["closeWindow", null]);
+  }
+})();`
+
+// closeWithTransaction closes the window once, as its close button does, while
+// a transaction is open.
+func closeWithTransaction() {
+	core := &busyCore{query: withTransaction}
+	window := NewWindow(NewBridge(core, Info{}), WindowOptions{Title: "Troth test", Dist: fstest.MapFS{
+		"index.html": {Data: []byte(`<!doctype html><title>own</title><script src="/own.js"></script>`)},
+		"own.js":     {Data: []byte(closingScript)},
+	}})
+	go func() {
+		time.Sleep(4 * time.Second) // the web view starts and loads the page
+		window.win.Close()
+	}()
+	if err := window.Run(); err != nil {
+		fmt.Println("window:", err)
+	}
+	fmt.Println("CALLS " + strings.Join(core.calls, " "))
+}
+
+// The real window stays open while its page is asked, and closes by the answer.
+func TestClosingTheRealWindowAsksFirst(t *testing.T) {
+	if testing.Short() || os.Getenv("TROTH_SKIP_WINDOW") != "" {
+		t.Skip("skipped by -short or TROTH_SKIP_WINDOW: that the real window asks before it closes stays unproven")
+	}
+	if calls := callsInWindow(t, "closing"); calls != "Connections()" {
+		t.Fatalf("calls of the page: %q, want the one it makes when it is asked", calls)
 	}
 }

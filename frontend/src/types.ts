@@ -317,6 +317,8 @@ export interface CoreEvent {
 export interface NumberedEvent {
   seq: number;
   event: CoreEvent;
+  /** The user wants to close the window, and the program waits for an answer (closing.go). */
+  closing?: boolean;
 }
 
 export interface Info {
