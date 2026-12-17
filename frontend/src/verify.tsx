@@ -1,76 +1,112 @@
 // Verify results (design §7): each check compares independent sources and
 // reports agreement or the differences, never "correct".
-import { conn, dbView, type VerifyTab } from "./store";
+import { Band } from "./bands";
+import { openVerify } from "./lookupActions";
+import { dbView, type VerifyTab } from "./store";
 import { dateTime } from "./text";
-import { Banner, Chip, Env, Id, StateWord, T } from "./ui";
-import { outcomeWord } from "./words";
+import type { VerifyCheck } from "./types";
+import { Btn, T } from "./ui";
+import { shownWait } from "./waits";
+import { WaitView } from "./waitview";
+import { counted, type Tone } from "./words";
 
-export function VerifyPanel(props: { tab: VerifyTab }) {
-  const tab = props.tab;
-  const connection = conn(tab.profile);
+const outcomes: Record<string, { word: string; tone: Tone }> = {
+  agrees: { word: "agrees", tone: "quiet" },
+  differs: { word: "differs", tone: "bad" },
+  "not-checked": { word: "not checked", tone: "warn" },
+};
+
+export function VerifyPage(props: { tab: VerifyTab }) {
+  const { tab } = props;
+  const { view } = tab;
   const database = dbView(tab.profile, tab.db);
+  const wait = shownWait({ profile: tab.profile, db: tab.db });
+  const checks = view?.checks ?? [];
   return (
-    <div class="verify">
-      <div class="ohead">
-        <span class="title">Verify</span>
-        {connection && <Chip profile={connection.profile} />}
-        <span class="sep">›</span>
-        {database && <Id text={tab.view?.database ?? database.name} />}
-        {database && <Env env={database.environment} />}
-        {tab.view && <span class="quiet">on a new session at {dateTime(tab.view.at)}</span>}
-        {tab.busy && (
-          <span class="st t-info">
-            <span class="g">◌</span>verifying
-          </span>
+    <>
+      {tab.error && (
+        <Band tone="bad">
+          <T text={tab.error} />
+        </Band>
+      )}
+      {view && database && view.database !== database.name && (
+        <Band tone="warn">
+          These results are for <T text={view.database} />, which is now listed as <T text={database.name} />.
+        </Band>
+      )}
+      <div class="page verify">
+        <h2 class="fact">{view ? <Result checks={checks} /> : tab.busy ? "Verifying" : "No result"}</h2>
+        <p class="quiet">
+          {view && `Run ${dateTime(view.at)} on a session of its own. `}
+          Verify compares independent sources. It can find differences. It cannot prove that everything is
+          right.
+        </p>
+        <div class="actions">
+          {wait ? (
+            <WaitView wait={wait} />
+          ) : (
+            <Btn
+              about={database?.name}
+              disabled={tab.busy}
+              onClick={() => void openVerify(tab.profile, tab.db)}
+            >
+              {view ? "Run again" : "Try again"}
+            </Btn>
+          )}
+        </div>
+        {checks.length > 0 && (
+          <table class="checks">
+            <tbody>
+              {checks.map((check) => (
+                <Check key={check.id} check={check} />
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
-      <p class="hint quiet small">
-        Verify reports agreement or differences between independent sources. It never reports "correct".
-      </p>
-      <Banner error={tab.error} />
-      {tab.view && database && tab.view.database !== database.name && (
-        <div class="banner t-warn">
-          <strong>⚠</strong>
-          <span class="reason">
-            These results are for <Id text={tab.view.database} />, which is now listed as{" "}
-            <Id text={database.name} />.
-          </span>
-        </div>
-      )}
-      {tab.view && (
-        <table class="grid">
-          <thead>
-            <tr>
-              <th>Check</th>
-              <th>Compares</th>
-              <th>Outcome</th>
-              <th>Findings</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(tab.view.checks ?? []).map((k) => (
-              <tr key={k.id}>
-                <td>
-                  <T text={k.id} cls="id" />
-                </td>
-                <td>
-                  <T text={k.title} />
-                </td>
-                <td>
-                  <StateWord word={outcomeWord[k.outcome] ?? { glyph: "?", word: k.outcome, tone: "warn" }} />
-                </td>
-                <td>
-                  {(k.findings ?? []).map((f, i) => (
-                    <div key={i}>
-                      <T text={f} />
-                    </div>
-                  ))}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
+    </>
+  );
+}
+
+/** The result in one line. What was not checked counts too: it agrees with nothing. */
+function Result(props: { checks: VerifyCheck[] }) {
+  const { checks } = props;
+  const count = (outcome: string) => checks.filter((check) => check.outcome === outcome).length;
+  const [agree, differ, notChecked] = [count("agrees"), count("differs"), count("not-checked")];
+  const rest = notChecked > 0 && `, ${notChecked} not checked`;
+  if (!differ)
+    return (
+      <>
+        {agree} of {counted(checks.length, "check")} {agree === 1 ? "agrees" : "agree"}
+        {rest}
+      </>
+    );
+  return (
+    <>
+      {differ} of {counted(checks.length, "check")} found <span class="t-bad">a difference</span>
+      {rest}
+    </>
+  );
+}
+
+function Check(props: { check: VerifyCheck }) {
+  const { check } = props;
+  const { word, tone } = outcomes[check.outcome] ?? { word: check.outcome, tone: "warn" as const };
+  return (
+    <tr data-row tabIndex={-1}>
+      <td class={`t-${tone}`}>
+        <T text={word} />
+      </td>
+      <td title={check.id}>
+        <T text={check.title} />
+      </td>
+      <td>
+        {(check.findings ?? []).map((finding, i) => (
+          <div key={i}>
+            <T text={finding} />
+          </div>
+        ))}
+      </td>
+    </tr>
   );
 }

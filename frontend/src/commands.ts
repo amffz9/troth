@@ -1,6 +1,6 @@
 // Every action by name, for the command palette (design §7: every action is
 // reachable by keyboard), and the actions the window-wide keys share.
-import { dbNode } from "./ids";
+import { connNode, dbNode } from "./ids";
 import { activate, closeTab, goToNextTab, keepTab } from "./opentabs";
 import { activeTab, changed, currentTarget, objectTitle, state, type State, viewOf } from "./store";
 import { goStep, reopenClosed } from "./reopen";
@@ -11,7 +11,7 @@ import { openDetails, openDetailsOf, openDetailsOfTab, openVerify } from "./look
 import { loadNames } from "./nameActions";
 import { openObject, readObject, showView } from "./objectActions";
 import { viewsOf } from "./tabrow";
-import { openChangedDatabases, setEnvironment } from "./databaseActions";
+import { openAttention, openOverview, setEnvironment } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
 import { refetchConnections } from "./heldViews";
 import { qualifiedName } from "./text";
@@ -36,6 +36,7 @@ export function commands(appState: State): Command[] {
     { id: "panel", title: "Focus the open tab", hint: `${modifierKey}+2`, run: focusPanel },
     { id: "filter", title: "Find in the text, or filter the explorer", hint: `${modifierKey}+F`, run: find },
     { id: "refresh", title: "Refresh what is selected", hint: `${modifierKey}+R`, run: refreshCurrent },
+    { id: "look", title: "What to look at", run: openAttention },
     { id: "close", title: "Close the tab", hint: `${modifierKey}+W`, run: () => closeTab(activeTab()) },
     { id: "next", title: "Next tab", hint: "Ctrl+PageDown", run: () => goToNextTab(1) },
     { id: "prev", title: "Previous tab", hint: "Ctrl+PageUp", run: () => goToNextTab(-1) },
@@ -93,12 +94,6 @@ export function commands(appState: State): Command[] {
         title: `Review the changed certificate of ${connectionLabel}`,
         run: () => reviewCertificate(profileId),
       });
-    if (connection.needsReview)
-      out.push({
-        id: "ch-" + profileId,
-        title: `Review the changed databases on ${connectionLabel}`,
-        run: () => openChangedDatabases(profileId),
-      });
     if (connection.transport !== "connected")
       out.push({
         id: "c-" + profileId,
@@ -133,10 +128,15 @@ export function commands(appState: State): Command[] {
           run: () => void loadNames(profileId, database.id),
         },
         {
+          id: `ov-${profileId}-${database.id}`,
+          title: `Overview of ${databaseTitle}`,
+          run: () => openOverview(profileId, database.id),
+        },
+        {
           id: `ex-${profileId}-${database.id}`,
           title: `Show in explorer: ${databaseTitle}`,
           run: () => {
-            state.expanded.add(JSON.stringify(["c", profileId]));
+            state.expanded.add(connNode(profileId));
             state.selected = dbNode(profileId, database.id);
             state.area = "tree";
             changed();

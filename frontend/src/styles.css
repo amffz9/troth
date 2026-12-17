@@ -12,7 +12,8 @@
 @import "./styles/page.css";
 @import "./styles/source.css";
 @import "./styles/neighbours.css";
-@import "./styles/changed-databases.css";
+@import "./styles/overview.css";
+@import "./styles/attention.css";
 @import "./styles/connection-form.css";
 @import "./styles/certificate.css";
 @import "./styles/verify.css";

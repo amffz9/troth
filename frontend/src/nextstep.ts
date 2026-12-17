@@ -3,7 +3,7 @@
 // same one.
 import { reviewCertificate } from "./certificateActions";
 import { connect, editConnection, refreshServer } from "./connectionActions";
-import { openChangedDatabases } from "./databaseActions";
+import { openOverview } from "./databaseActions";
 import { loadNames } from "./nameActions";
 import { state } from "./store";
 import type { ConnectionView, DatabaseView } from "./types";
@@ -37,7 +37,7 @@ export function databaseStep(connection: ConnectionView, database: DatabaseView)
   const { id } = connection.profile;
   if (state.contactLost !== undefined || database.opening) return undefined;
   if (connection.transport !== "connected") return connectionStep(connection);
-  if (database.identity === "changed") return { label: "Compare…", run: () => openChangedDatabases(id) };
+  if (database.identity === "changed") return { label: "Compare…", run: () => openOverview(id, database.id) };
   if (database.identity === "not-listed")
     return { label: "Read the server list again", run: () => void refreshServer(id) };
   if (!database.read.allow) return undefined;

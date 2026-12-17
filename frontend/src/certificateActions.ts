@@ -1,59 +1,72 @@
 // A changed server certificate (design §3.1). By default a connection remembers
 // the certificate, and SQL Server without one of its own makes a new one at
 // every start, so a restarted container is refused until the user accepts the
-// new certificate. The tab keeps the two certificates as it showed them, and
+// new certificate. The page keeps the two certificates as it showed them, and
 // only that presented one is ever sent back: a certificate that changed behind
-// the panel must be looked at first.
+// the page must be looked at first.
 import { invoke } from "./bridge";
-import type { ConnectionView } from "./types";
-import { changed, conn, type ConnectionTab, isOpen, state } from "./store";
-import { connectFromTab, editConnection } from "./connectionActions";
-import { closeTab } from "./opentabs";
-import { placeName } from "./places";
-import { waitFor } from "./waits";
+import { connect } from "./connectionActions";
 import { refetchConnections, refetchWarnings } from "./heldViews";
+import { say } from "./messages";
+import { activate, openTab } from "./opentabs";
+import { placeName } from "./places";
+import { type CertificateTab, changed, conn, state } from "./store";
+import type { ConnectionView } from "./types";
+import { waitFor } from "./waits";
 
-/** Opens the certificate panel in the connection's tab, or shows its newest content. */
+/** Opens the page with the certificates as they are now. */
 export function reviewCertificate(profileId: string) {
   const change = conn(profileId)?.certificateChange;
   if (!change) return;
-  editConnection(profileId);
-  const tab = state.tabs.find((open) => open.id === state.active) as ConnectionTab;
-  tab.certificate = { ...change };
-  tab.error = undefined;
-  changed();
+  const id = "certificate:" + profileId;
+  const open = state.tabs.find((tab) => tab.id === id) as CertificateTab | undefined;
+  const fresh = { shown: { ...change }, error: undefined, isAccepted: false };
+  if (open) {
+    Object.assign(open, fresh);
+    activate(id);
+  } else openTab({ id, kind: "certificate", profile: profileId, busy: false, ...fresh });
 }
 
-/** Whether the server has presented another certificate, or none, since the panel showed one. */
-export function certificateMovedOn(tab: ConnectionTab): boolean {
-  const now = tab.profile ? conn(tab.profile)?.certificateChange : undefined;
-  return tab.certificate?.presented !== now?.presented || tab.certificate?.remembered !== now?.remembered;
+/** Whether the server has presented another certificate, or none, since the page showed one. */
+export function certificateMovedOn({ profile, shown }: CertificateTab): boolean {
+  const now = conn(profile)?.certificateChange;
+  return shown.presented !== now?.presented || shown.remembered !== now.remembered;
 }
 
 /** Accepts the certificate on screen and, only if that worked, connects. */
-export async function acceptCertificate(tab: ConnectionTab) {
-  const shown = tab.certificate;
-  if (!tab.profile || !shown || certificateMovedOn(tab)) return;
+export async function acceptCertificate(tab: CertificateTab) {
+  if (tab.busy || certificateMovedOn(tab)) return;
   tab.busy = true;
   tab.error = undefined;
   changed();
-  const place = { profile: tab.profile };
+  const { profile } = tab;
+  const { presented } = tab.shown;
+  const place = { profile };
   const reply = await waitFor(
     `Accepting the certificate of ${placeName(place)}`,
     place,
-    invoke<ConnectionView>("acceptCertificate", { profile: tab.profile, presented: shown.presented }),
+    invoke<ConnectionView>("acceptCertificate", { profile, presented }),
   );
   // Accepting writes the log; a failed write shows only as a warning.
   await Promise.all([refetchConnections(), refetchWarnings()]);
   tab.busy = false;
   tab.error = reply.error;
+  tab.isAccepted = !reply.error;
+  if (!reply.error) rememberInForm(profile, presented);
   changed();
-  if (reply.error || !isOpen(tab)) return;
-  tab.certificate = undefined;
-  tab.draft = { ...tab.draft, pinnedCert: shown.presented };
-  await connectFromTab(tab);
+  if (reply.error || !conn(profile)) return;
+  // The form of a connection without a password opens only for a user who is still here.
+  if (!conn(profile)!.needsPassword || state.active === tab.id) await connect(profile);
+  else
+    say(`The certificate is accepted. ${placeName(place)} needs its password.`, {
+      about: `connect:${profile}`,
+      stay: true,
+      action: { label: "Enter it…", run: () => void connect(profile) },
+    });
 }
 
-export function closeCertificatePanel(tab: ConnectionTab) {
-  closeTab(tab);
+/** An open form would otherwise save the earlier certificate again. */
+function rememberInForm(profileId: string, pinnedCert: string) {
+  for (const tab of state.tabs)
+    if (tab.kind === "connection" && tab.profile === profileId) tab.draft = { ...tab.draft, pinnedCert };
 }

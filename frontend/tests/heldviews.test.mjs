@@ -293,18 +293,17 @@ describe("Held views: closing and deleting", { skip }, () => {
   });
 
   it("deleting a connection closes its tabs and drops its names, selection and details", async () => {
-    // Set up: an object, the changed databases and the form of billing-dev, with details open.
+    // Set up: an object, the overview of a changed database and the form of billing-dev, with details open.
     await expandBilling(page);
     await openRow(page, "Customers");
-    await command(page, "Review the changed databases on billing-dev");
-    await page.waitFor(`document.querySelector('.difference')`);
+    await command(page, "Overview of Ledger on billing-dev");
+    await page.waitFor(`document.querySelector('.different')`);
     await page.press("i", ["Ctrl"]);
     await page.waitFor(`document.querySelector('.details .field')`);
     await command(page, "Edit connection billing-dev");
     await page.waitFor(`document.querySelector('.connform')`);
-    // Two places are open: Billing with the object, and billing-dev with the other two.
-    assert.equal(await page.eval(`document.querySelectorAll('.place').length`), 2);
-    assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 2);
+    // Three places are open: the two databases, and billing-dev itself with its form.
+    assert.equal(await page.eval(`document.querySelectorAll('.place').length`), 3);
     // Act: delete it from its form.
     const warningsBefore = (await wire.calls("warnings")).length;
     await wire.change("warnings", `(reply) => ({ ...reply, value: ["The log could not be written."] })`);
@@ -316,12 +315,14 @@ describe("Held views: closing and deleting", { skip }, () => {
     assert.equal(await page.eval(`document.querySelectorAll('.place').length`), 0);
     assert.equal(await page.eval(`document.querySelectorAll('.details .field').length`), 0);
     // Expect: a failed log write, which sends no event, is still shown.
+    await command(page, "What to look at");
     await page.waitFor(
-      `document.querySelector('.warnings')?.textContent.includes('log could not be written')`,
+      `document.querySelector('.from-troth')?.textContent.includes('log could not be written')`,
       3000,
       "warning shown",
     );
     assert.ok((await wire.calls("warnings")).length > warningsBefore);
+    await page.press("w", ["Ctrl"]);
   });
 
   it("a connection deleted elsewhere takes its tabs along too", async () => {
@@ -398,15 +399,15 @@ describe("A database that is another one than before", { skip }, () => {
   let page, wire;
   eachFresh((s) => ({ page, wire } = s));
 
-  const acceptLedger = ".changed-databases button[aria-label='Accept: Ledger']";
+  const accept = "#accept-database";
   const ledger = async () =>
     (await page.core("connections")).value[0].databases.find((database) => database.name === "Ledger");
 
   it("shows both databases, and accepting sends exactly the evidence on screen", async () => {
-    await command(page, "Review the changed databases on billing-dev");
-    await page.waitFor(`document.querySelector('.difference')`);
+    await command(page, "Overview of Ledger on billing-dev");
+    await page.waitFor(`document.querySelector('.different')`);
     const { difference } = await ledger();
-    const text = await page.text(".difference[aria-label='Ledger']");
+    const text = await page.text(".different");
     for (const value of [difference.before.guid, difference.now.guid, difference.now.serverName])
       assert.ok(text.includes(value), value);
     // Act: the window is shown other evidence than the core has.
@@ -416,10 +417,10 @@ describe("A database that is another one than before", { skip }, () => {
     );
     await reloadList(page);
     await pause(300);
-    await pressButton(page, acceptLedger);
+    await pressButton(page, accept);
     // Expect: refused, and said so.
     await page.waitFor(
-      `document.querySelector('.changed-databases [role=alert]')?.textContent.includes('changed since it was shown')`,
+      `document.querySelector('.messages').textContent.includes('changed since it was shown')`,
     );
     assert.equal((await wire.calls("acceptDatabases"))[0].items[0].token, "older");
     assert.equal((await ledger()).identity, "changed");
@@ -430,8 +431,8 @@ describe("A database that is another one than before", { skip }, () => {
     await reloadList(page);
     await pause(300);
     const warningsBefore = (await wire.calls("warnings")).length;
-    await pressButton(page, acceptLedger);
-    await page.waitFor(`!document.querySelector(${JSON.stringify(acceptLedger)})`, 5000, "Ledger accepted");
+    await pressButton(page, accept);
+    await page.waitFor(`!document.querySelector('.different')`, 5000, "Ledger accepted");
     assert.equal((await ledger()).identity, "matching");
     await pause(300);
     assert.ok((await wire.calls("warnings")).length > warningsBefore);

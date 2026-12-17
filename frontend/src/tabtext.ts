@@ -11,8 +11,10 @@ import {
   type ObjectTab,
   refusingOne,
   type Tab,
+  tabPlace,
   viewOf,
 } from "./store";
+import { placeName } from "./places";
 import { vis } from "./text";
 import type { DatabaseView } from "./types";
 
@@ -22,16 +24,22 @@ export function tabName(tab: Tab): string {
       return objectTitle(tab);
     case "verify":
       return "Verify";
-    case "changed":
-      return "Changed databases";
+    case "overview":
+      return "Overview";
+    case "attention":
+      return "What to look at";
+    case "certificate":
+      return "Changed certificate";
     case "connection":
-      return !tab.profile ? "New connection" : tab.certificate ? "Certificate" : "Connection";
+      return tab.profile ? "Connection settings" : "New connection";
   }
 }
 
 const tabIcons: Record<Exclude<Tab["kind"], "object">, IconName> = {
   verify: "check",
-  changed: "database",
+  overview: "database",
+  attention: "warn",
+  certificate: "certificate",
   connection: "plug",
 };
 
@@ -46,11 +54,8 @@ export function tabInFull(tab: Tab): string {
 }
 
 function placeText(tab: Tab): string {
-  if (!tab.profile) return "";
-  const label = conn(tab.profile)?.profile.label ?? "";
-  const db = tab.kind === "object" ? tab.key.db : tab.kind === "verify" ? tab.db : undefined;
-  const database = db && dbView(tab.profile, db)?.name;
-  return database ? `${label} › ${database}` : label;
+  const place = tabPlace(tab);
+  return place ? placeName(place) : "";
 }
 
 /** The database of an open object, as far as the window may trust either view of it. */
@@ -62,7 +67,7 @@ export function databaseOf(tab: ObjectTab): DatabaseView | undefined {
 /** The state a tab carries beside its name. */
 export function tabState(tab: Tab): ItemState | undefined {
   if (tab.kind === "object") return openObjectState(viewOf(tab), databaseOf(tab), isUnconfirmed(tab.id));
-  if (tab.kind !== "verify") return undefined;
+  if (tab.kind !== "verify" && tab.kind !== "overview") return undefined;
   const connection = conn(tab.profile);
   const database = dbView(tab.profile, tab.db);
   return connection && database && databaseState(connection, database);

@@ -449,7 +449,7 @@ describe("U2: keyboard only: connect, find a table, open it, follow a foreign ke
         ["Ops", "matching", "read"],
       ],
     );
-    assert.equal(await page.eval(`document.querySelectorAll('.changed-databases').length`), 0);
+    assert.equal(await page.eval(`document.querySelectorAll('.different').length`), 0);
 
     // Find and open: search, open the hit.
     await openSearch(page, "Contacts");
@@ -769,19 +769,22 @@ describe("Object extras, warnings, a narrow page and the connection form", { ski
     assert.ok(!(await header(page)).includes("partial"));
   });
 
-  it("warnings show under the top bar with escapes, and can be dismissed", async () => {
+  it("warnings stand with what there is to look at, with escapes, and can be dismissed", async () => {
     const warnings = (await page.core("warnings")).value;
-    const strip = await page.text(".warnings");
-    assert.ok(strip.includes(warnings[0]), strip);
-    assert.ok(strip.includes("\\u202E") && strip.includes("\\u0007"), "escapes not visible: " + strip);
+    await pressButton(page, "#look-at");
+    await page.waitFor(`document.querySelector('.from-troth')`);
+    const shown = await page.text(".from-troth");
+    assert.ok(shown.includes(warnings[0]), shown);
+    assert.ok(shown.includes("\\u202E") && shown.includes("\\u0007"), "escapes not visible: " + shown);
     assert.equal(
-      await page.eval(`/[\u202E\u0007]/.test(document.querySelector('.warnings').innerText)`),
+      await page.eval(`/[\u202E\u0007]/.test(document.querySelector('.from-troth').innerText)`),
       false,
-      "raw control in the strip",
+      "raw control in the warnings",
     );
     await page.eval(`document.getElementById('dismiss-warnings').focus()`);
     await page.press("Enter");
-    await page.waitFor(`!document.querySelector('.warnings li')`, 3000, "strip dismissed");
+    await page.waitFor(`!document.querySelector('.from-troth')`, 3000, "warnings dismissed");
+    await page.press("w", ["Ctrl"]);
   });
 
   it("in a narrow window the place, the open tab and the views of the object stay in sight", async () => {

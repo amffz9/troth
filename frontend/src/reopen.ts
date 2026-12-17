@@ -1,7 +1,8 @@
 // Opening something again that was open before: by Back and Forward, or after
 // it was closed. Its content is always fetched anew, never taken from then.
 import { editConnection } from "./connectionActions";
-import { openChangedDatabases } from "./databaseActions";
+import { reviewCertificate } from "./certificateActions";
+import { openAttention, openOverview } from "./databaseActions";
 import { openVerify } from "./lookupActions";
 import { say } from "./messages";
 import { openObject } from "./objectActions";
@@ -16,8 +17,12 @@ function openAgain(tab: Tab, options: { keep: boolean; at?: number }) {
       return void openObject(tab.profile, tab.key, tab.schema, tab.name, { ...options, view: tab.sub });
     case "verify":
       return void openVerify(tab.profile, tab.db);
-    case "changed":
-      return openChangedDatabases(tab.profile);
+    case "overview":
+      return openOverview(tab.profile, tab.db);
+    case "attention":
+      return openAttention();
+    case "certificate":
+      return reviewCertificate(tab.profile); // nothing opens if it was settled meanwhile
     case "connection":
       if (tab.profile) return editConnection(tab.profile);
       return openTab(tab, options.at); // what was typed into a new connection is in the tab alone

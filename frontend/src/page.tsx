@@ -66,7 +66,7 @@ export function handlePageKey(event: KeyboardEvent, page: HTMLElement) {
   const target = event.target as HTMLElement;
   const row = target.closest<HTMLElement>("[data-row]");
   if (target !== page && target !== row) return; // a field or a button uses its keys itself
-  if (event.key === "Enter" && row?.tagName === "TR") row.querySelector<HTMLElement>(".link")?.click();
+  if (event.key === "Enter" && row?.tagName === "TR") row.querySelector<HTMLElement>(".link, .btn")?.click();
   else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     const rows = [...page.querySelectorAll<HTMLElement>("[data-row]")];
     if (!rows.length) return; // the page scrolls

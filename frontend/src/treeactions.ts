@@ -1,6 +1,7 @@
 // What a double click or Enter does on a row of the explorer.
 import { reviewCertificate } from "./certificateActions";
 import { connect } from "./connectionActions";
+import { openOverview } from "./databaseActions";
 import { openFound } from "./lookupActions";
 import { toggle } from "./nameActions";
 import type { OpenOptions } from "./objectActions";
@@ -9,7 +10,7 @@ import type { Row } from "./treerows";
 
 export { toggle };
 
-/** With "keep" an object opens in a tab that stays, and not as a preview. */
+/** With "keep" an object opens in a tab that stays, and a database its overview. */
 export function activateRow(row: Row, options?: OpenOptions) {
   state.selected = row.node;
   const { connection } = row;
@@ -22,6 +23,10 @@ export function activateRow(row: Row, options?: OpenOptions) {
       return;
     case "obj":
       void openFound(connection.profile.id, row.object.object, options);
+      return;
+    case "db":
+      if (options?.keep) openOverview(connection.profile.id, row.database.id);
+      else toggle(row.node);
       return;
     case "note":
       row.run?.();

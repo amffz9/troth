@@ -47,11 +47,25 @@ export interface ObjectTab {
   /** What is looked for in its source, while the field for that is open. */
   find?: string;
 }
-/** The databases of a connection that are not the ones seen before. Its data is in the connection list. */
-export interface ChangedDatabasesTab {
+/** The page of a database. What it shows is in the connection list and the names. */
+export interface OverviewTab {
   id: string;
-  kind: "changed";
+  kind: "overview";
   profile: string;
+  db: string;
+}
+/** "What to look at", over all connections. */
+export interface AttentionTab {
+  id: string;
+  kind: "attention";
+}
+export interface CertificateTab {
+  id: string;
+  kind: "certificate";
+  profile: string;
+  /** The change exactly as it was shown to the user. Only this can be accepted. */
+  shown: CertificateChange;
+  isAccepted: boolean;
   error?: string;
   busy: boolean;
 }
@@ -70,11 +84,6 @@ export interface ConnectionTab {
   focus?: "password" | "label";
   /** True once the user chose the colour or glyph; until then both are suggested. */
   swatchChosen: boolean;
-  /**
-   * The certificate change on screen, exactly as it was shown to the user, while
-   * the tab shows that instead of the form. Only this can be accepted.
-   */
-  certificate?: CertificateChange;
 }
 export interface VerifyTab {
   id: string;
@@ -87,7 +96,7 @@ export interface VerifyTab {
   error?: string;
   busy: boolean;
 }
-export type Tab = ObjectTab | ChangedDatabasesTab | ConnectionTab | VerifyTab;
+export type Tab = ObjectTab | OverviewTab | AttentionTab | CertificateTab | ConnectionTab | VerifyTab;
 
 /** A connection, one of its databases, or an object in that. */
 export interface Place {
@@ -260,10 +269,13 @@ export function tabPlace(tab: Tab): Place | undefined {
   switch (tab.kind) {
     case "object":
       return { profile: tab.profile, db: tab.key.db, key: tab.key };
+    case "overview":
     case "verify":
       return { profile: tab.profile, db: tab.db };
-    case "changed":
+    case "certificate":
       return { profile: tab.profile };
+    case "attention":
+      return undefined;
     case "connection":
       return tab.profile ? { profile: tab.profile } : undefined;
   }

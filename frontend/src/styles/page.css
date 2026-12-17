@@ -59,6 +59,21 @@
   display: none;
 }
 
+/* Pages that begin with the one thing to know */
+.fact {
+  font: var(--t-fact);
+}
+.lead {
+  max-width: 900px;
+  padding-bottom: 24px;
+}
+.lead p {
+  max-width: 78ch;
+}
+.lead .actions {
+  margin-top: 12px;
+}
+
 /* The rail: what a section is stands at the left, its rows beside it. One look
    down the rail finds the section. */
 .section {

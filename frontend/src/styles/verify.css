@@ -1,12 +1,27 @@
-/* Verify */
+/* Verify (verify.tsx) */
 
-.verify table.grid {
-  margin: var(--space-2) var(--space-5);
+.verify .actions {
+  margin-top: 12px;
 }
-.verify table.grid td:last-child {
-  white-space: normal;
+.checks {
+  width: 100%;
+  max-width: 1120px;
+  margin-top: 16px;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
-.verify table.grid td:nth-child(2) {
-  white-space: normal;
-  max-width: 380px;
+.checks td {
+  padding: 6px 16px 6px 0;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.checks td:first-child {
+  width: 96px;
+}
+.checks td:nth-child(2) {
+  width: 34%;
+}
+.checks [data-row]:focus-visible {
+  outline: none;
+  background: var(--sel);
 }

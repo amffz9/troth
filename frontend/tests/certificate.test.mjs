@@ -31,17 +31,17 @@ describe("A changed server certificate", { skip }, () => {
     assert.deepEqual(await stepsOffered(), ["Review…: restarted-dev"]);
   });
 
-  it("Enter on the row opens the panel with both certificates in full, and sends nothing", async () => {
+  it("Enter on the row opens the page with both certificates in full, and sends nothing", async () => {
     await page.rowKey("restarted-dev", "Enter");
-    await page.waitFor(`document.querySelector('.certificate-panel')`, 3000, "certificate panel");
-    const text = (await page.text(".certificate-panel")).replace(/\s+/g, " ");
-    assert.ok(text.includes("restarted-dev") && text.includes("127.0.0.1:1470"), text);
-    assert.ok(
-      text.includes(
-        "This server presents a different certificate from the one remembered. No login was sent. SQL Server makes a new certificate each time it starts unless it has been given one, so this is expected after a restart. If you did not restart it, something else may be answering at this address.",
-      ),
-      text,
-    );
+    await page.waitFor(`document.querySelector('.certificate')`, 3000, "certificate page");
+    assert.match(await page.text(".place.here"), /restarted-dev/);
+    const text = (await page.text(".certificate")).replace(/\s+/g, " ");
+    for (const part of [
+      "Did you restart the server at 127.0.0.1:1470?",
+      "another certificate than the one that Troth remembers. No login was sent.",
+      "If you did not restart it, something else may be answering at this address.",
+    ])
+      assert.ok(text.includes(part), part);
     // Expect: the remembered one above the presented one, each uncut.
     assert.equal(await page.text("#cert-remembered"), shown.remembered);
     assert.equal(await page.text("#cert-presented"), shown.presented);
@@ -56,16 +56,16 @@ describe("A changed server certificate", { skip }, () => {
     assert.deepEqual([await wire.calls("acceptCertificate"), await wire.calls("connect")], [[], []]);
   });
 
-  it("the command palette reviews it too, and Close leaves everything as it was", async () => {
-    await pressButton(page, ".certificate-panel button", "Close");
-    await page.waitFor(`!document.querySelector('.certificate-panel')`);
+  it("the command palette reviews it too, and Not now leaves everything as it was", async () => {
+    await pressButton(page, ".certificate button", "Not now");
+    await page.waitFor(`!document.querySelector('.certificate')`);
     await command(page, "Review the changed certificate of restarted-dev");
-    await page.waitFor(`document.querySelector('.certificate-panel')`, 3000, "certificate panel");
+    await page.waitFor(`document.querySelector('.certificate')`, 3000, "certificate page");
     assert.equal((await wire.calls("acceptCertificate")).length, 0);
   });
 
-  it("a certificate that changes again behind the panel must be looked at before it can be accepted", async () => {
-    // Act: the server presents a third certificate while the panel is open.
+  it("a certificate that changes again behind the page must be looked at before it can be accepted", async () => {
+    // Act: the server presents a third certificate while the page is open.
     const third = "c".repeat(64);
     await wire.change(
       "connections",
@@ -84,12 +84,12 @@ describe("A changed server certificate", { skip }, () => {
     assert.equal((await wire.calls("acceptCertificate")).length, 0);
 
     // Act: look at the new one and accept that. The demo core never presented it, so it refuses.
-    await pressButton(page, "#look-certificate");
+    await pressButton(page, ".certificate-moved button", "Show the new certificate");
     await page.waitFor(`document.getElementById('cert-presented').textContent === ${JSON.stringify(third)}`);
     await pressButton(page, "#accept-certificate");
     // Expect: exactly the value on screen was sent; the error is shown and nothing connects.
     await page.waitFor(
-      `document.querySelector('.certificate-panel [role=alert]')?.textContent.includes('certificate changed since it was shown')`,
+      `document.querySelector('.panel [role=alert]')?.textContent.includes('certificate changed since it was shown')`,
       3000,
       "refusal shown",
     );
@@ -101,7 +101,7 @@ describe("A changed server certificate", { skip }, () => {
   it("Accept and connect sends the certificate on screen, connects, and still compares the databases", async () => {
     await reloadList(page);
     await page.waitFor(`document.querySelector('.certificate-moved')`);
-    await pressButton(page, "#look-certificate");
+    await pressButton(page, ".certificate-moved button", "Show the new certificate");
     await page.waitFor(
       `document.getElementById('cert-presented').textContent === ${JSON.stringify(shown.presented)}`,
     );
@@ -112,9 +112,9 @@ describe("A changed server certificate", { skip }, () => {
       5000,
       "the changed database of the new container",
     );
-    assert.equal(await page.eval(`!!document.querySelector('.changed-databases')`), false);
+    assert.equal(await page.eval(`!!document.querySelector('.different')`), false);
     await pressButton(page, ".messages button", "Review");
-    await page.waitFor(`document.querySelector('.changed-databases')`);
+    await page.waitFor(`document.querySelector('.different')`);
     assert.deepEqual((await wire.calls("acceptCertificate")).at(-1), {
       profile: "p-restarted",
       presented: shown.presented,
@@ -122,7 +122,8 @@ describe("A changed server certificate", { skip }, () => {
     assert.equal((await wire.calls("connect")).length, 1);
     assert.equal(await rowWords(page, "restarted-dev"), "", "connected");
     assert.equal(await rowWords(page, "Metrics"), "different database");
-    assert.match(await page.text(".changed-databases"), /1 database on this server/);
+    assert.match(await page.text(".different"), /Another database answers to the name Metrics/);
+    assert.ok(!(await page.text(".different")).includes("Accept all"), "there is only one");
     // Expect: Tickets itself did not change.
     const databases = (await page.core("connections")).value.find(
       (c) => c.profile.id === "p-restarted",
@@ -139,7 +140,7 @@ describe("A changed server certificate", { skip }, () => {
     assert.deepEqual(await stepsOffered(), ["Try again: eu-main"]);
     await page.rowKey("eu-main", "Enter");
     await pause(500);
-    assert.equal(await page.eval(`!!document.querySelector('.certificate-panel')`), false);
+    assert.equal(await page.eval(`!!document.querySelector('.certificate')`), false);
     assert.equal(
       (await wire.calls("acceptCertificate")).length,
       2,

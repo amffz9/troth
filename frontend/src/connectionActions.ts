@@ -7,7 +7,7 @@ import { say, sayError } from "./messages";
 import { activate, closeTab, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
-import { openChangedDatabases } from "./databaseActions";
+import { openAttention, openOverview } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
 import { freeSwatch } from "./connectionSwatch";
 import { forgetConnection, refetchConnections, refetchWarnings } from "./heldViews";
@@ -48,13 +48,14 @@ function sayWhatNeedsDeciding(profileId: string) {
     });
   } else if (connection.needsReview) {
     const names = (connection.databases ?? []).filter((database) => database.identity === "changed");
+    const review = () => (names.length === 1 ? openOverview(profileId, names[0].id) : openAttention());
     say(
       `On ${label}, ${names.map((database) => database.name).join(", ")} ${names.length === 1 ? "is not the database" : "are not the databases"} seen before.`,
       {
         tone: "warn",
         about,
         stay: true,
-        action: { label: "Review…", run: () => openChangedDatabases(profileId) },
+        action: { label: "Review…", run: review },
       },
     );
   }
@@ -128,7 +129,6 @@ export function editConnection(profileId: string, focus?: "password") {
   const id = "conn:" + profile.id;
   const open = state.tabs.find((tab) => tab.id === id) as ConnectionTab | undefined;
   if (open) {
-    open.certificate = undefined;
     open.focus = focus;
     activate(id);
     return;

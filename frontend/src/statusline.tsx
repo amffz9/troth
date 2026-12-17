@@ -2,7 +2,9 @@
 // said elsewhere.
 import { Icon } from "./icons";
 import { openMenuUnder } from "./menu";
-import type { State } from "./store";
+import { state, type State } from "./store";
+import { attention, attentionCount } from "./attention";
+import { openAttention } from "./databaseActions";
 import { goToPlace } from "./navigation";
 import { counted } from "./words";
 import { Since } from "./waitview";
@@ -11,10 +13,31 @@ export function StatusLine(props: { appState: State }) {
   const { info } = props.appState;
   return (
     <footer class="status">
+      <LookAt />
       <span class="grow" />
       <Waits appState={props.appState} />
       {info?.demo && <span class="status-part">demo data</span>}
     </footer>
+  );
+}
+
+/** How many things somebody should look at. While nothing is certain any more, it counts nothing. */
+function LookAt() {
+  const count = state.contactLost === undefined ? attentionCount() : 0;
+  if (!count) return null;
+  const { decide, broken } = attention();
+  const isUrgent = decide.length + broken.length > 0;
+  return (
+    <button
+      type="button"
+      id="look-at"
+      class={"status-part" + (isUrgent ? " t-warn" : "")}
+      title="Open what to look at"
+      onClick={openAttention}
+    >
+      {isUrgent && <Icon name="warn" />}
+      {count} to look at
+    </button>
   );
 }
 

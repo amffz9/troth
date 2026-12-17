@@ -7,7 +7,6 @@ import type { ConnectionView, Profile, TLSPolicy } from "./types";
 import { Banner, Btn, Chip, StateWord, T } from "./ui";
 import { connectionWord } from "./words";
 import { connectionsUnconfirmed } from "./heldViews";
-import { CertificatePanel } from "./certificatepanel";
 import { reviewCertificate } from "./certificateActions";
 import { focusSoon } from "./focus";
 import { colourNames, freeSwatch } from "./connectionSwatch";
@@ -19,15 +18,7 @@ import {
   typedDatabaseNames,
 } from "./connectionActions";
 
-export function ConnectionPanel(props: { tab: ConnectionTab }) {
-  return props.tab.certificate ? (
-    <CertificatePanel tab={props.tab} shown={props.tab.certificate} />
-  ) : (
-    <ConnectionForm tab={props.tab} />
-  );
-}
-
-function ConnectionForm(props: { tab: ConnectionTab }) {
+export function ConnectionForm(props: { tab: ConnectionTab }) {
   const tab = props.tab;
   const draftProfile = tab.draft;
   const savedConnection = tab.profile ? conn(tab.profile) : undefined;

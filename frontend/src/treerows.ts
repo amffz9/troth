@@ -220,7 +220,7 @@ export function rowPlace(row: Row): Place {
 }
 
 /** The state of an object as its row can know it. Its names view says whether that is confirmed. */
-export function objectRowState(row: ObjRow) {
+export function objectRowState(row: Pick<ObjRow, "connection" | "database" | "object">) {
   const unconfirmed = isUnconfirmed(namesId(row.connection.profile.id, row.database.id));
   return unitState(row.object, unconfirmed);
 }

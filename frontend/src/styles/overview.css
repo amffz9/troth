@@ -1,0 +1,28 @@
+/* The page of a database, and the two of one name beside each other (overview.tsx, differentdatabase.tsx) */
+
+.contents .number {
+  font-variant-numeric: tabular-nums;
+}
+.compare {
+  width: 100%;
+  margin: 16px 0 12px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.compare :is(th, td) {
+  padding: 6px 16px 6px 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+  vertical-align: top;
+}
+.compare :is(th, td):first-child {
+  width: 120px;
+}
+.compare tbody th {
+  color: var(--muted);
+  font-weight: 400;
+}
+.compare .differs td {
+  color: var(--bad);
+  font-weight: 600;
+}

@@ -1,0 +1,42 @@
+/* What to look at (attentionpage.tsx) */
+
+.to-decide > h2 {
+  color: var(--bad);
+}
+.attention .section-body > .quiet {
+  padding: 3px 0 8px 4px;
+}
+.attention .section-body > .actions {
+  padding: 0 0 8px 4px;
+}
+.concerns td,
+.concerns td.sign {
+  padding-block: 8px;
+}
+.concerns .chip {
+  margin-left: -3px;
+}
+.col-steps {
+  width: 276px;
+}
+.concerns .steps-cell {
+  padding-right: 4px;
+}
+.steps-cell .btn,
+.steps-cell .wait {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 8px auto;
+}
+.from-troth .btn {
+  margin: 4px 0 0 4px;
+}
+
+@container work (max-width: 760px) {
+  .col-steps {
+    width: 34%;
+  }
+  .steps-cell .btn {
+    white-space: normal;
+  }
+}
