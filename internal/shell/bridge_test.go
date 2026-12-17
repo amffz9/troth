@@ -89,6 +89,8 @@ var dispatchCases = map[string]dispatchCase{
 	"endTransaction":     {args: `{"query":"q","commit":true}`, call: "EndTransaction(q, true)", reply: `"databaseName":"EndTransaction"`, fails: true},
 	"allowOnLive":        {args: `{"query":"q"}`, call: "AllowOnLive(q)", reply: `"databaseName":"AllowOnLive"`, fails: true},
 	"dismissNotice":      {args: `{"query":"q"}`, call: "DismissNotice(q)", reply: `"databaseName":"DismissNotice"`, fails: true},
+	"savedQueries":       {args: `null`, call: "SavedQueries()", reply: `"title":"SavedQueries"`, fails: true},
+	"saveQueries":        {args: `{"saved":{"off":true,"queries":[{"title":"Q","text":"SELECT 1"}]}}`, call: "SaveQueries(true, SELECT 1)", fails: true},
 	"completeQuery":      {args: `{"query":"q","wanted":{"text":"SEL","at":3,"fullNames":true}}`, call: "CompleteQuery(q, SEL, 3, true)", reply: `"expected":"CompleteQuery"`, fails: true},
 	"warnings":           {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
 }

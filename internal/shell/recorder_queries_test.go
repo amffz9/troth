@@ -63,3 +63,11 @@ func (r *recorder) DismissNotice(_ context.Context, id api.QueryID) (api.QueryVi
 func (r *recorder) CompleteQuery(_ context.Context, id api.QueryID, wanted api.CompletionWanted) (api.Completion, error) {
 	return api.Completion{Expected: "CompleteQuery"}, r.note("CompleteQuery", id, wanted.Text, wanted.At, wanted.FullNames)
 }
+
+func (r *recorder) SavedQueries(context.Context) (m.SavedQueries, error) {
+	return m.SavedQueries{Queries: []m.SavedQuery{{Title: "SavedQueries"}}}, r.note("SavedQueries")
+}
+
+func (r *recorder) SaveQueries(_ context.Context, saved m.SavedQueries) error {
+	return r.note("SaveQueries", saved.Off, saved.Queries[0].Text)
+}

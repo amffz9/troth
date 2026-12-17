@@ -173,3 +173,11 @@ func (c *Core) queriesEndedLocked(profile *profileState) {
 		c.queueLocked(api.Event{Profile: profile.settings.ID, Query: id})
 	}
 }
+
+func (c *Core) SavedQueries(ctx context.Context) (m.SavedQueries, error) {
+	return c.store.SavedQueries()
+}
+
+func (c *Core) SaveQueries(ctx context.Context, saved m.SavedQueries) error {
+	return c.store.SaveQueries(saved)
+}

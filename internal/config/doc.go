@@ -13,9 +13,11 @@
 //   - The log is append-only. An append cut short leaves an incomplete last
 //     line, which opening moves aside and reports through Warnings; damage
 //     anywhere else is an error.
+//   - The texts of query tabs are in queries.json, unless the user turned that
+//     off; then no file holds any of them. Damage there stops nothing.
 //   - A password is never stored here, and an error about a damaged file never
 //     quotes its content.
 //
 // Reading order: store.go (the Store and the commits), validate.go, log.go,
-// document.go (reading and replacing files), clone.go.
+// queries.go, document.go (reading and replacing files), clone.go.
 package config

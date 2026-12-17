@@ -175,3 +175,16 @@ func (h queryHost) catalog(conn *fakeConnection, own string) complete.Catalog {
 	}
 	return catalog
 }
+
+func (f *Fake) SavedQueries(ctx context.Context) (m.SavedQueries, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saved, nil
+}
+
+func (f *Fake) SaveQueries(ctx context.Context, saved m.SavedQueries) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saved = saved
+	return nil
+}

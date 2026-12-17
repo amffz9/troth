@@ -122,6 +122,9 @@ type (
 		Query api.QueryID    `json:"query"`
 		Rows  api.RowsWanted `json:"rows"`
 	}
+	saveQueriesArgs struct {
+		Saved *m.SavedQueries `json:"saved"`
+	}
 	completeQueryArgs struct {
 		Query  api.QueryID          `json:"query"`
 		Wanted api.CompletionWanted `json:"wanted"`
@@ -257,6 +260,15 @@ var methods = map[string]method{
 	}),
 	"dismissNotice": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
 		return b.core.DismissNotice(ctx, args.Query)
+	}),
+	"savedQueries": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
+		return b.core.SavedQueries(ctx)
+	}),
+	"saveQueries": takes(func(ctx context.Context, b *Bridge, args saveQueriesArgs) (any, error) {
+		if args.Saved == nil {
+			return nil, errors.New("missing query texts")
+		}
+		return nil, b.core.SaveQueries(ctx, *args.Saved)
 	}),
 	"completeQuery": takes(func(ctx context.Context, b *Bridge, args completeQueryArgs) (any, error) {
 		return b.core.CompleteQuery(ctx, args.Query, args.Wanted)

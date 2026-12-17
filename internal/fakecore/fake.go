@@ -16,7 +16,7 @@ import (
 
 // New returns the demo data set.
 func New() *Fake {
-	f := &Fake{subs: map[int]func(api.Event){}, Delay: 250 * time.Millisecond, now: time.Now}
+	f := &Fake{subs: map[int]func(api.Event){}, Delay: 250 * time.Millisecond, now: time.Now, saved: m.SavedQueries{Queries: []m.SavedQuery{}}}
 	f.Engine = query.NewEngine(queryHost{f})
 	build(f)
 	return f
@@ -30,6 +30,7 @@ type Fake struct {
 	subs           map[int]func(api.Event)
 	nextSubscriber int
 	nextID         int
+	saved          m.SavedQueries
 	// Delay is how long a simulated read takes. Tests set it to zero.
 	Delay time.Duration
 	now   func() time.Time

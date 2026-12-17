@@ -285,6 +285,10 @@ type Core interface {
 	Verify(ctx context.Context, id m.ProfileID, db m.DatabaseID) (VerifyView, error)
 
 	Queries // the user's own SQL (query.go)
+	// SavedQueries returns the texts of query tabs from the last time, and
+	// SaveQueries replaces them.
+	SavedQueries(ctx context.Context) (m.SavedQueries, error)
+	SaveQueries(ctx context.Context, saved m.SavedQueries) error
 
 	// Warnings lists problems with the program's own files that the user should
 	// know about, such as a damaged last line in the log.
