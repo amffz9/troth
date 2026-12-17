@@ -32,17 +32,15 @@ import type {
   NumberedEvent,
   ObjectView,
 } from "./types";
+import { dbKey, keyId, kindNode, nodeParts, schemaNode } from "./ids";
 import {
   changed,
   conn,
-  dbKey,
   type Place,
   isOpen,
   isUnconfirmed,
-  keyId,
   type ObjectTab,
   removeTabs,
-  schemaNode,
   state,
   samePlace,
 } from "./store";
@@ -208,11 +206,13 @@ function namesView(profileId: string, db: string): HeldView<NamesView> {
   };
 }
 
-/** Opens the schemas most people want to see: dbo, or all when there are few. */
+/** Opens what most people want to see: the tables of dbo, or of every schema when there are few. */
 function expandFirstSchemas(profileId: string, db: string, names: NamesView) {
   const schemas = new Set(objectsToList(names).map((row) => row.object.schema));
   for (const schema of schemas) {
-    if (schemas.size <= 2 || schema === "dbo") state.expanded.add(schemaNode(profileId, db, schema));
+    if (schemas.size > 2 && schema !== "dbo") continue;
+    state.expanded.add(schemaNode(profileId, db, schema));
+    state.expanded.add(kindNode(profileId, db, schema, "table"));
   }
 }
 
@@ -335,9 +335,9 @@ export function forgetConnection(profileId: string) {
     state.namesBusy.delete(wanted);
   }
   for (const node of [...state.expanded]) {
-    if ((JSON.parse(node) as string[])[1] === profileId) state.expanded.delete(node);
+    if (nodeParts(node).profile === profileId) state.expanded.delete(node);
   }
-  if (state.selected && (JSON.parse(state.selected) as string[])[1] === profileId) state.selected = null;
+  if (state.selected && nodeParts(state.selected).profile === profileId) state.selected = null;
   if (state.details?.target.profile === profileId) state.details = undefined;
   state.conns = state.conns.filter((connection) => connection.profile.id !== profileId);
   changed();

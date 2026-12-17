@@ -1,7 +1,8 @@
 // Explorer actions: expanding a database and loading its names.
 import { invoke } from "./bridge";
 import type { NamesView } from "./types";
-import { changed, conn, dbKey, dbNode, state } from "./store";
+import { dbKey, dbNode, nodeParts } from "./ids";
+import { changed, conn, state } from "./store";
 import { sayError } from "./messages";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
@@ -37,15 +38,16 @@ export async function loadNames(profileId: string, db: string) {
   await refetchNames(profileId, db);
 }
 
+/** Opens or closes a row of the explorer. */
 export function toggle(node: string) {
-  const parts = JSON.parse(node) as string[];
   if (state.expanded.has(node)) {
     state.expanded.delete(node);
     changed();
     return;
   }
-  if (parts[0] === "d") {
-    void expandDb(parts[1], parts[2]);
+  const { what, profile, db } = nodeParts(node);
+  if (what === "database" && db !== undefined) {
+    void expandDb(profile, db);
     return;
   }
   state.expanded.add(node);

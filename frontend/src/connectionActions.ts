@@ -1,7 +1,8 @@
 // Connection actions: connect, disconnect, and the connection form tab.
 import { invoke, type Reply } from "./bridge";
 import type { ConnectionView, Profile } from "./types";
-import { activate, changed, closeTab, conn, type ConnectionTab, connNode, isOpen, state } from "./store";
+import { connNode } from "./ids";
+import { activate, changed, closeTab, conn, type ConnectionTab, isOpen, state } from "./store";
 import { say, sayError } from "./messages";
 import { placeName } from "./places";
 import { waitFor } from "./waits";

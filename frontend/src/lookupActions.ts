@@ -1,7 +1,8 @@
 // Verify, details and search: views opened on request.
 import { invoke, invokeHeld } from "./bridge";
 import type { DbObject, SearchView, VerifyView } from "./types";
-import { activate, changed, connNode, currentTarget, dbKey, dbNode, state, type VerifyTab } from "./store";
+import { connNode, dbKey, dbNode } from "./ids";
+import { activate, changed, currentTarget, state, type VerifyTab } from "./store";
 import { refetchNames, showDetailsOf } from "./heldViews";
 import { say } from "./messages";
 import { placeName } from "./places";

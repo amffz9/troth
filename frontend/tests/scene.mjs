@@ -27,6 +27,33 @@ export async function session() {
 
 export const rowText = (page, name) => page.findRow(name, { exact: true });
 
+const rowNamed = (name) =>
+  `[...document.querySelectorAll('#tree .trow')].find(r => r.querySelector('.name')?.textContent === ${JSON.stringify(name)})`;
+
+/** The words at the end of a row. A row that is in order has none. */
+export async function rowWords(page, name) {
+  await rowText(page, name);
+  return page.eval(
+    `[...${rowNamed(name)}.querySelectorAll('.word')].map(w => w.textContent.trim()).join(' ')`,
+  );
+}
+
+/** Everything a row stands for in words, as its tooltip gives it. */
+export async function rowTitle(page, name) {
+  await rowText(page, name);
+  return page.eval(`${rowNamed(name)}.title`);
+}
+
+/** Selects a row, and returns what the foot of the explorer says about it. */
+export async function footOf(page, name) {
+  await page.rowKey(name, null, { exact: true });
+  await page.waitFor(`${rowNamed(name)}?.classList.contains('sel')`);
+  return page.eval(`document.getElementById('tree-foot')?.textContent ?? ""`);
+}
+
+/** Has the window ask for the connection list again. */
+export const reloadList = (page) => command(page, "Reload the connection list");
+
 /** Opens the search palette and waits for the results of this query, not of an earlier one. */
 export async function openSearch(page, query) {
   await page.press("k", ["Ctrl"]);

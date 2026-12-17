@@ -1,6 +1,7 @@
 // Every action by name, for the command palette (design §7: every action is
 // reachable by keyboard), and the actions the window-wide keys share.
-import { activate, changed, closeTab, currentTarget, cycleTab, dbNode, state, type State } from "./store";
+import { dbNode } from "./ids";
+import { activate, changed, closeTab, currentTarget, cycleTab, state, type State } from "./store";
 import type { Environment } from "./types";
 import { connect, disconnect, editConnection, newConnection, refreshServer } from "./connectionActions";
 import { openDetails, openDetailsOf, openDetailsOfTab, openVerify } from "./lookupActions";
@@ -182,6 +183,13 @@ export function focusTree() {
 
 export function focusPanel() {
   document.getElementById("panel")?.focus();
+}
+
+/** Shows every name again, and goes back to the rows. */
+export function closeFilter() {
+  state.filter = "";
+  changed();
+  focusTree();
 }
 
 export function focusFilter() {

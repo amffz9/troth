@@ -21,6 +21,7 @@ import type { Message } from "./messages";
 import type { Question } from "./questions";
 import type { Wait } from "./waits";
 import { focusSoon } from "./focus";
+import { dbKey, keyFromId, keyId, nodeParts } from "./ids";
 import { defaultSettings, type Settings } from "./settings";
 
 export interface ObjectTab {
@@ -28,6 +29,7 @@ export interface ObjectTab {
   kind: "object";
   profile: string;
   key: ObjectKey;
+  schema: string;
   /** The name now, from the latest detail, and the name the tab was opened under. */
   title: string;
   openedAs: string;
@@ -148,9 +150,9 @@ export const state: State = {
 
 const listeners = new Set<() => void>();
 let queued = false;
-let version = 0;
+let changes = 0;
 export function changed() {
-  version++;
+  changes++;
   if (queued) return;
   queued = true;
   queueMicrotask(() => {
@@ -158,45 +160,23 @@ export function changed() {
     listeners.forEach((l) => l());
   });
 }
+/** Tells two states apart: what is computed from the state stays right while this stays the same. */
+export const changesSoFar = () => changes;
+
 /** Re-renders the caller on every change, including changes made before it subscribed. */
 export function useStore(): State {
   const [, set] = useState(0);
-  const seen = version;
+  const seen = changes;
   useLayoutEffect(() => {
     const listener = () => set((n) => n + 1);
     listeners.add(listener);
-    if (version !== seen) listener();
+    if (changes !== seen) listener();
     return () => {
       listeners.delete(listener);
     };
   }, []);
   return state;
 }
-
-// ---- ids -------------------------------------------------------------------
-// Map keys and tree node ids. JSON arrays, so a name holding any character
-// (a dot, a bracket, a newline) can never make two different places collide.
-
-export const dbKey = (profileId: string, db: string) => JSON.stringify([profileId, db]);
-export const keyId = (key: ObjectKey) =>
-  JSON.stringify([
-    key.db,
-    key.class,
-    key.id ?? "",
-    key.namespace ?? "",
-    key.name ?? "",
-    key.signature ?? "",
-    key.parent ?? "",
-    key.created ?? "",
-  ]);
-export const connNode = (profileId: string) => JSON.stringify(["c", profileId]);
-export const dbNode = (profileId: string, db: string) => JSON.stringify(["d", profileId, db]);
-export const schemaNode = (profileId: string, db: string, schema: string) =>
-  JSON.stringify(["s", profileId, db, schema]);
-/** A line under a database that is not an object, such as a refusal. */
-export const infoNode = (profileId: string, db: string, what: string) =>
-  JSON.stringify(["i", profileId, db, what]);
-export const objNode = (profileId: string, key: ObjectKey) => JSON.stringify(["o", profileId, keyId(key)]);
 
 export function conn(profileId: string): ConnectionView | undefined {
   return state.conns.find((c) => c.profile.id === profileId);
@@ -307,35 +287,12 @@ export function currentTarget(): Place | undefined {
   const tab = activeTab();
   if (state.area === "content" && tab) return tabPlace(tab);
   if (!state.selected) return undefined;
-  const parts = JSON.parse(state.selected) as string[];
-  switch (parts[0]) {
-    case "c":
-      return { profile: parts[1] };
-    case "d":
-    case "s":
-    case "i":
-      return { profile: parts[1], db: parts[2] };
-    case "o": {
-      const key = keyFromId(parts[2]);
-      return { profile: parts[1], db: key.db, key };
-    }
-  }
-  return undefined;
+  const { what, profile, db, rest } = nodeParts(state.selected);
+  if (db === undefined) return { profile };
+  return what === "object" ? { profile, db, key: keyFromId(rest[0]) } : { profile, db };
 }
 
 /** A place as text, to tell whether two are the same. */
 export const placeId = (place: Place | undefined) =>
   place ? JSON.stringify([place.profile, place.db ?? "", place.key ? keyId(place.key) : ""]) : "";
 export const samePlace = (a: Place | undefined, b: Place | undefined) => placeId(a) === placeId(b);
-
-export function keyFromId(id: string): ObjectKey {
-  const [db, cls, oid, ns, name, sig, parent, created] = JSON.parse(id) as string[];
-  const k: ObjectKey = { db, class: cls };
-  if (oid) k.id = oid;
-  if (ns) k.namespace = ns;
-  if (name) k.name = name;
-  if (sig) k.signature = sig;
-  if (parent) k.parent = parent;
-  if (created) k.created = created;
-  return k;
-}

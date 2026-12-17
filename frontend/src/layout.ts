@@ -9,7 +9,7 @@ const ROW_HEIGHT = { compact: 24, roomy: 30 };
 export const rowHeight = () => ROW_HEIGHT[state.settings.density];
 
 /** The explorer's width in pixels: at start, and what the user can choose. */
-const START_WIDTH = 520;
+const START_WIDTH = 300;
 export const MIN_EXPLORER_WIDTH = 220;
 const MAX_EXPLORER_WIDTH = 640;
 

@@ -40,26 +40,6 @@
   padding: 0 var(--space-2);
   border-radius: var(--radius-small);
 }
-/* Tags: an environment, and the glyph of a connection on its colour. */
-.env,
-.chip {
-  font: 600 var(--size-tag) var(--mono);
-  padding: 0 3px;
-  border-radius: var(--radius-small);
-}
-.env {
-  letter-spacing: 0.04em;
-  border: 1px solid var(--line);
-}
-.env.t-warn,
-.env.t-bad {
-  border-color: var(--tone-line);
-}
-.chip {
-  color: var(--on-live);
-  min-width: 20px;
-  text-align: center;
-}
 .chip-wrap {
   display: inline-flex;
   align-items: center;

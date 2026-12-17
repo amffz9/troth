@@ -1,6 +1,7 @@
 // Going to a place: its tab if one is open, and else its row in the explorer.
 import { focusSoon } from "./focus";
-import { activate, changed, connNode, dbNode, type Place, samePlace, state, tabPlace } from "./store";
+import { connNode, dbNode } from "./ids";
+import { activate, changed, type Place, samePlace, state, tabPlace } from "./store";
 
 export function goToPlace(place: Place) {
   const tab = state.tabs.find((open) => samePlace(tabPlace(open), place));

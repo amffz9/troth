@@ -1,13 +1,13 @@
 // Small building blocks. Every database value goes through T, which renders
 // text nodes only and shows special characters as visible escapes.
 import type { ComponentChildren } from "preact";
+import { Icon, type IconName } from "./icons";
 import { colourNames } from "./connectionSwatch";
 import { state } from "./store";
 import { joinNames, qualifiedName, segments, vis } from "./text";
 import type { Definition, Environment, Mark, Profile, Unit } from "./types";
 import {
-  envTitle,
-  envWord,
+  environmentWord,
   retryText,
   unconfirmedReason,
   unitLabel,
@@ -89,12 +89,52 @@ export function UnitWord(props: {
   );
 }
 
+/** The environment. Live, and not set, which is treated as live, stand out everywhere. */
 export function Env(props: { env: Environment }) {
-  const word = envWord(props.env);
   return (
-    <span class={`env t-${word.tone}`} title={envTitle(props.env)}>
-      {word.word}
+    <span class={`env env-${props.env || "unset"}`} title={`Environment: ${environmentWord(props.env)}`}>
+      {props.env || "not set"}
     </span>
+  );
+}
+
+/** The colour and letters of a connection. Its name is always beside it, so this is only decoration. */
+export function Glyph(props: { profile: Pick<Profile, "colour" | "glyph"> }) {
+  const { colour, glyph } = props.profile;
+  return (
+    <span class={`chip c-${colourNames.includes(colour) ? colour : "unknown"}`} aria-hidden="true">
+      <T text={glyph} />
+    </span>
+  );
+}
+
+/** A button that is only an icon; its label is its name and its tooltip. */
+export function IconButton(props: {
+  icon: IconName;
+  label: string;
+  onClick: (event: Event & { currentTarget: HTMLButtonElement }) => void;
+  keys?: string;
+  id?: string;
+  cls?: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  tab?: number;
+}) {
+  const { label, keys } = props;
+  return (
+    <button
+      type="button"
+      id={props.id}
+      class={"icon-button " + (props.cls ?? "")}
+      aria-label={label}
+      title={keys ? `${label} (${keys})` : label}
+      aria-pressed={props.pressed}
+      disabled={props.disabled}
+      tabIndex={props.tab}
+      onClick={props.onClick}
+    >
+      <Icon name={props.icon} />
+    </button>
   );
 }
 

@@ -1,7 +1,8 @@
 // Object tab actions: open an object, read it again, and its source view.
 import { invoke } from "./bridge";
 import type { ObjectKey, ObjectView, SourceView } from "./types";
-import { activate, changed, isOpen, keyId, type ObjectTab, state, tabPlace } from "./store";
+import { keyId } from "./ids";
+import { activate, changed, isOpen, type ObjectTab, state, tabPlace } from "./store";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
 import { refetchObject } from "./heldViews";
@@ -25,6 +26,7 @@ export async function openObject(
     kind: "object",
     profile: profileId,
     key,
+    schema: schema ?? "",
     title,
     openedAs: title,
     sub: "structure",

@@ -4,7 +4,7 @@
 // user has not seen.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { command, pressButton, session, skip } from "./scene.mjs";
+import { command, footOf, pressButton, reloadList, rowWords, session, skip } from "./scene.mjs";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const acceptButton = `document.getElementById('accept-certificate')`;
@@ -21,13 +21,14 @@ describe("A changed server certificate", { skip }, () => {
     await started?.stop();
   });
 
-  it("the row says CERTIFICATE CHANGED with a Review action and no other", async () => {
-    const row = await page.findRow("restarted-dev");
-    assert.match(row, /⚠CERTIFICATE CHANGED/);
-    const buttons = await page.eval(
-      `[...[...document.querySelectorAll('.trow')].find(r => r.textContent.includes('restarted-dev')).querySelectorAll('button')].map(b => b.getAttribute('aria-label'))`,
-    );
-    assert.deepEqual(buttons, ["Review: changed certificate of restarted-dev"]);
+  /** The buttons under the explanation of the selected row. */
+  const stepsOffered = () =>
+    page.eval(`[...document.querySelectorAll('#tree-foot button')].map(b => b.getAttribute('aria-label'))`);
+
+  it("the row says that the certificate changed, and the only step offered is to review it", async () => {
+    assert.equal(await rowWords(page, "restarted-dev"), "certificate changed");
+    assert.match(await footOf(page, "restarted-dev"), /certificate/);
+    assert.deepEqual(await stepsOffered(), ["Review…: restarted-dev"]);
   });
 
   it("Enter on the row opens the panel with both certificates in full, and sends nothing", async () => {
@@ -70,7 +71,7 @@ describe("A changed server certificate", { skip }, () => {
       "connections",
       `(reply) => { const c = reply.value.find(c => c.profile.id === "p-restarted"); if (c.certificateChange) c.certificateChange.presented = ${JSON.stringify(third)}; return reply; }`,
     );
-    await pressButton(page, ".explorer-head button", "Refresh");
+    await reloadList(page);
     // Expect: the old value stays on screen, said to be old, and cannot be sent.
     await page.waitFor(`document.querySelector('.certificate-moved')`, 3000, "notice");
     assert.match(
@@ -98,7 +99,7 @@ describe("A changed server certificate", { skip }, () => {
   });
 
   it("Accept and connect sends the certificate on screen, connects, and still compares the databases", async () => {
-    await pressButton(page, ".explorer-head button", "Refresh");
+    await reloadList(page);
     await page.waitFor(`document.querySelector('.certificate-moved')`);
     await pressButton(page, "#look-certificate");
     await page.waitFor(
@@ -119,7 +120,8 @@ describe("A changed server certificate", { skip }, () => {
       presented: shown.presented,
     });
     assert.equal((await wire.calls("connect")).length, 1);
-    assert.match(await page.findRow("restarted-dev"), /●CONNECTED/);
+    assert.equal(await rowWords(page, "restarted-dev"), "", "connected");
+    assert.equal(await rowWords(page, "Metrics"), "different database");
     assert.match(await page.text(".changed-databases"), /1 database on this server/);
     // Expect: Tickets itself did not change.
     const databases = (await page.core("connections")).value.find(
@@ -131,14 +133,10 @@ describe("A changed server certificate", { skip }, () => {
     );
   });
 
-  it("a remote server whose certificate does not verify shows the reason and Retry, with nothing to accept", async () => {
-    const row = await page.findRow("eu-main");
-    assert.match(row, /⚠CERTIFICATE REFUSED/);
-    assert.match(row, /The certificate is for old\.example\.com/);
-    const buttons = await page.eval(
-      `[...[...document.querySelectorAll('.trow')].find(r => r.textContent.includes('eu-main')).querySelectorAll('button')].map(b => b.getAttribute('aria-label'))`,
-    );
-    assert.deepEqual(buttons, ["Retry: eu-main"]);
+  it("a remote server whose certificate does not verify shows the reason and another try, with nothing to accept", async () => {
+    assert.equal(await rowWords(page, "eu-main"), "certificate refused");
+    assert.match(await footOf(page, "eu-main"), /The certificate is for old\.example\.com/);
+    assert.deepEqual(await stepsOffered(), ["Try again: eu-main"]);
     await page.rowKey("eu-main", "Enter");
     await pause(500);
     assert.equal(await page.eval(`!!document.querySelector('.certificate-panel')`), false);

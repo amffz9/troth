@@ -31,7 +31,6 @@ import { StatusLine } from "./statusline";
 import { DetailsPanel } from "./details";
 import { newConnection } from "./connectionActions";
 import { toggleDetails } from "./commands";
-import { selectedRowText } from "./treerows";
 import { connectionsUnconfirmed, dismissWarnings, showDetailsOf } from "./heldViews";
 import { hhmmss } from "./text";
 
@@ -68,9 +67,6 @@ export function App() {
         </section>
         {appState.detailsOpen && <DetailsPanel appState={appState} />}
       </div>
-      <footer class="row-status-line">
-        <RowStatus appState={appState} />
-      </footer>
       <StatusLine appState={appState} />
       <MessageList appState={appState} />
       <MenuLayer appState={appState} />
@@ -248,19 +244,4 @@ function Welcome(props: { appState: State }) {
       <Btn onClick={newConnection}>New connection</Btn>
     </div>
   );
-}
-
-/**
- * The selected explorer row in full. Row notes are cut to fit the explorer;
- * this shows all of the state text for the row that has keyboard focus.
- */
-function RowStatus(props: { appState: State }) {
-  const text = props.appState.area === "tree" ? selectedRowText(props.appState) : null;
-  if (text)
-    return (
-      <span id="row-status" class="row-status">
-        {text}
-      </span>
-    );
-  return <span class="quiet" />;
 }

@@ -2,7 +2,7 @@
 
 .app {
   display: grid;
-  grid-template-rows: auto auto 1fr auto auto;
+  grid-template-rows: auto auto 1fr auto;
   height: 100vh;
 }
 .warnings {
@@ -38,11 +38,11 @@
 .main {
   position: relative;
   display: grid;
-  grid-template-columns: var(--explorer-width) 5px minmax(0, 1fr);
+  grid-template-columns: var(--explorer-width) minmax(0, 1fr);
   min-height: 0;
 }
 .details-beside-page .main {
-  grid-template-columns: var(--explorer-width) 5px minmax(0, 1fr) var(--details-width);
+  grid-template-columns: var(--explorer-width) minmax(0, 1fr) var(--details-width);
 }
 .details-over-page .details {
   position: absolute;
@@ -50,17 +50,6 @@
   inset: 0 0 0 auto;
   width: var(--details-width);
   box-shadow: -8px 0 24px var(--shade);
-}
-.splitter {
-  cursor: col-resize;
-  background: var(--line);
-  border-left: 2px solid var(--page);
-  border-right: 2px solid var(--nav);
-}
-.splitter:hover,
-.splitter:focus-visible {
-  background: var(--accent);
-  outline: none;
 }
 .ctx {
   display: flex;
@@ -98,11 +87,6 @@
   font-size: var(--size-label);
   text-transform: lowercase;
   margin-left: var(--space-3);
-}
-.row-status {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .status {
   display: flex;

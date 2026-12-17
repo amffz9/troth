@@ -13,7 +13,9 @@ import {
   openSearch,
   panel,
   pressButton,
-  rowText,
+  footOf,
+  reloadList,
+  rowWords,
   session,
   skip,
 } from "./scene.mjs";
@@ -94,15 +96,16 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
   it("a catalog that changes during a read is said so, for names and for source", async () => {
     await wire.change(
       "connections",
-      `(reply) => { reply.value[0].databases.find(d => d.name === "Billing").names.attempt = 2; return reply; }`,
+      `(reply) => { reply.value[0].databases.find(d => d.name === "Billing").names = { state: "loading", attempt: 2, mark: {} }; return reply; }`,
     );
     await wire.change(
       "object",
       `(reply) => { if (reply.value.source) reply.value.source.unit.attempt = 3; return reply; }`,
     );
-    await pressButton(page, ".explorer-head button", "Refresh");
+    await footOf(page, "Billing");
+    await reloadList(page);
     await page.waitFor(
-      `document.getElementById('tree').textContent.includes('catalog changing, retry 1')`,
+      `document.getElementById('tree-foot')?.textContent.includes('catalog changing, retry 1')`,
       3000,
       "names retry",
     );
@@ -202,7 +205,7 @@ describe("The TLS badge and the connection form", { skip }, () => {
   });
 
   it("an unverified certificate is badged on the row, in the context bar and on the chip", async () => {
-    assert.match(await page.findRow("edge-mac"), /⚠TLS UNVERIFIED/);
+    assert.match(await rowWords(page, "edge-mac"), /^not verified/);
     await page.rowKey("edge-mac", null);
     await page.waitFor(`document.querySelector('.ctx .tls-badge')`, 2000, "badge in the context bar");
     await command(page, "Edit connection edge-mac");
@@ -213,7 +216,7 @@ describe("The TLS badge and the connection form", { skip }, () => {
     );
     assert.equal(
       await page.eval(
-        `[...document.querySelectorAll('.trow')].filter(r => r.querySelector('.tls-badge')).length`,
+        `[...document.querySelectorAll('.trow')].filter(r => r.textContent.includes('not verified')).length`,
       ),
       1,
       "only that connection has the badge",
@@ -459,16 +462,17 @@ describe("Names for assistive technology, and the explorer's width", { skip }, (
   it("no two buttons in the explorer or the changed databases share a name", async () => {
     await command(page, "Review the changed databases on billing-dev");
     await page.waitFor(`document.querySelector('.difference')`);
+    await footOf(page, "qa-box");
     for (const place of [".explorer", ".changed-databases"]) {
       const names = await buttonNames(place);
-      assert.ok(names.length > 3);
+      assert.ok(names.length >= 2, place);
       assert.deepEqual(
         names.filter((name, i) => names.indexOf(name) !== i),
         [],
         place,
       );
       assert.deepEqual(
-        names.filter((name) => ["Retry", "Review", "Accept", "Connect", "Load names"].includes(name)),
+        names.filter((name) => ["Try again", "Review…", "Accept", "Connect"].includes(name)),
         [],
         place,
       );
