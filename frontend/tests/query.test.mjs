@@ -3,6 +3,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { command, expandBilling, pressButton, session, skip } from "./scene.mjs";
+import { wireInto } from "./wire.mjs";
 import {
   cells,
   editor,
@@ -220,8 +221,8 @@ describe("A query and its results", { skip }, () => {
 });
 
 describe("Changes", { skip }, () => {
-  let page, wire;
-  eachFresh((started) => ({ page, wire } = started));
+  let page, wire, demo;
+  eachFresh((started) => ({ page, wire, demo } = started));
   const openTransaction = async () => {
     await run(page, "UPDATE dbo.Customers SET Name = 'x' WHERE Id = 1");
     await page.waitFor(`document.querySelector('.query-transaction')`);
@@ -258,11 +259,10 @@ describe("Changes", { skip }, () => {
         isSent = true;
         return { ...reply, events: [...(reply.events ?? []), { seq: reply.seq, event: {}, closing: true }] };
       }; })()`);
-    await page.core("setEnvironment", {
-      profile: "p-billing",
-      database: "p-billing/archive",
-      environment: "dev",
-    }); // ends the wait for events
+    // Any change ends the wait for events. One of these is a change.
+    for (const environment of ["staging", "dev"]) {
+      await page.core("setEnvironment", { profile: "p-billing", database: "p-billing/archive", environment });
+    }
   }
 
   it("are not thrown away by closing the window either", async () => {
@@ -313,6 +313,23 @@ describe("Changes", { skip }, () => {
     await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
     await page.press("Escape");
     await page.waitFor(`!document.querySelector('.question')`);
+  });
+
+  it("are not forgotten when the window is loaded anew", async () => {
+    // Set up: two open transactions. After loading, only the last tab is on show.
+    for (let i = 0; i < 2; i++) {
+      await newQuery(page);
+      await openTransaction();
+    }
+    await page.goto(demo.url);
+    await page.waitFor(`document.querySelector('.query-transaction')`);
+    wire = await wireInto(page);
+
+    // Expect: the question is about both.
+    await requestToClose();
+    await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
+    assert.match(await page.text(".question"), /Query \d+, Query \d+: a transaction is open/);
+    await page.press("Escape");
   });
 });
 

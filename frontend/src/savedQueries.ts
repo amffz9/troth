@@ -15,6 +15,7 @@ const SAVE_AFTER = 600;
 
 let isRestored = false;
 let saveTimer: number | undefined;
+let saving = Promise.resolve();
 
 // ---- saving -----------------------------------------------------------------------
 
@@ -24,14 +25,20 @@ export function saveQueriesSoon() {
   saveTimer = window.setTimeout(() => void saveQueries(), SAVE_AFTER);
 }
 
-/** Saves what is still waiting to be saved. */
+/** Saves what is still waiting to be saved, and returns once everything is. */
 export async function saveQueriesNow() {
-  if (saveTimer !== undefined) await saveQueries();
+  await (saveTimer === undefined ? saving : saveQueries());
 }
 
-async function saveQueries() {
+/** Saves after any save that is under way, so that an older text never comes last. */
+function saveQueries(): Promise<void> {
   window.clearTimeout(saveTimer);
   saveTimer = undefined;
+  saving = saving.then(sendQueries);
+  return saving;
+}
+
+async function sendQueries() {
   if (!isRestored) return; // it would replace texts that nobody has seen yet
   const reply = await invoke("saveQueries", { saved: toSave() });
   if (reply.error && !reply.noAnswer) sayError(reply.error, "saved queries");
@@ -126,13 +133,14 @@ function restore(query: SavedQuery) {
  */
 async function takeUpOpenTransactions() {
   const before = (await invokeHeld<QueryView[]>("queries")).value ?? [];
-  for (const { id, profile, database, transaction } of before) {
+  for (const held of before) {
+    const { id, profile, database, transaction } = held;
     if (!transaction.open) {
       void invoke("closeQuery", { query: id, discard: false });
       continue;
     }
     const tab = makeQueryTab({ profile, db: database }, freeTitle(), "");
-    tab.query = id;
+    Object.assign(tab, { query: id, held }); // closing the window looks at what is held
     state.tabs.push(tab);
   }
 }
