@@ -262,6 +262,15 @@ describe("Search and the keys of the window", { skip }, () => {
     );
   });
 
+  // For a moment after a tab opens, nothing has the focus. The keys must not be dead afterwards.
+  it("Escape puts the focus somewhere, also when nothing had it before", async () => {
+    await page.eval(`document.activeElement.blur()`);
+    await page.press("F1");
+    await page.waitFor(`document.activeElement?.id === 'palette-input'`, 2000, "the list of actions");
+    await page.press("Escape");
+    await page.waitFor(`document.activeElement?.closest('#tree, #panel')`, 2000, "the focus in the window");
+  });
+
   it("F6 goes round the parts of the window", async () => {
     await page.eval(`document.getElementById('tree').focus()`);
     const at = () =>
