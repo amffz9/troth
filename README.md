@@ -1,10 +1,10 @@
 # Troth
 
-A desktop browser for database structure. It shows what is known, what is
-stale and what is missing.
+A desktop browser for database structure, with a query editor. It shows what is
+known, what is stale and what is missing.
 
-This is an early version. It reads the structure of SQL Server databases and
-changes nothing in them: it has no editor and runs no SQL of yours.
+This is an early version, for SQL Server. Reading the structure changes nothing
+in a database. Your own SQL runs only when you press Run.
 
 ## Download
 
@@ -78,6 +78,33 @@ Settings live in `%AppData%\Troth` (Windows), `~/Library/Application Support/Tro
 `~/Library/Logs/Troth` or `$XDG_STATE_HOME/troth/logs`. Both folders are
 readable only by you.
 
+## Queries
+
+Ctrl+Q in the explorer opens a query for the database, or for the table under the
+cursor. Alt+Enter on a table shows its first rows. Ctrl+Enter runs the text, or
+only what is selected.
+
+- **Suggestions** come from the structure Troth has read; nothing is sent for
+  them. `Database.schema.Table` works across the databases of a connection, and
+  an alias counts with or without `AS`. Where Troth is not certain it offers less
+  and says why; Ctrl+I shows the reasons.
+- **Rows:** a run returns the first 500 rows of each result and says whether more
+  exist. "Run again" raises the limit.
+- **Changes** open a transaction, which you commit or roll back. Closing the tab
+  asks first. Closing Troth, or losing the connection, rolls it back. You can
+  also choose to keep each change at once, or to open a transaction before every
+  statement, also one that reads.
+- **On a live database**, or one whose environment is not set, only statements
+  that read are sent. If the login itself could change something, you must allow
+  queries first, until you disconnect. Troth cannot see what a function or a
+  trigger does, so the safe way is a login that can only read.
+- **Text is kept** in `queries.json` in the settings folder, also of closed tabs,
+  so do not write secrets into a query, or turn this off in Settings. Results are
+  never written to disk.
+
+While a query tab or the explorer is connected, others cannot rename, drop or
+restore that database. Disconnect first.
+
 ## When the window warns you
 
 What is in order has no word beside it. A word beside a name in the explorer is
@@ -123,6 +150,17 @@ Ctrl+Shift+P lists every action.
 | Ctrl+N | New connection |
 | Ctrl+, | Settings |
 
+In a query:
+
+| Key | Action |
+|---|---|
+| Ctrl+Enter or F5 | Run the text, or what is selected |
+| Ctrl+Space | Suggest |
+| Tab or Enter | Take the marked suggestion |
+| Escape, then Tab | Leave the text. Tab alone indents. |
+| Ctrl+Shift+Enter / Ctrl+Shift+Backspace | Commit / roll back |
+| Ctrl+2 | Back to the text |
+
 In the explorer:
 
 | Key | Action |
@@ -131,7 +169,8 @@ In the explorer:
 | Enter | Open. The next object takes the same tab. |
 | Ctrl+Enter | Open in a tab that stays, or a database's overview |
 | Shift+Enter | Open the generated DDL or the definition |
-| Alt+Enter | Settings of the connection |
+| Alt+Enter | First rows of a table, or settings of a connection |
+| Ctrl+Q | New query here |
 | Ctrl+C | Copy the name (with Shift: the qualified name) |
 | Menu key or Shift+F10 | Everything that can be done with it |
 | Left / Right on its border | Make it narrower or wider (Shift for bigger steps, Home and End for the limits). You can also drag the border. The width is kept. |
@@ -247,14 +286,17 @@ powershell -File build/window-screenshot.ps1 -ProcessId <pid> -Out window.png
 | `internal/model` | What a database structure is: the types every other part uses |
 | `internal/adapter/mssql` | Reads SQL Server's catalog. The only code that talks to a server. |
 | `internal/core` | Decides what may be shown and what it is called: identity checks, staleness |
-| `internal/config` | Saved connections, what is remembered of databases, and the log |
+| `internal/query` | Runs the user's SQL: query tabs, what may be sent where, results, transactions |
+| `internal/sqltext` | Reads T-SQL text, for that gate and for suggestions |
+| `internal/complete` | Suggestions while a query is written |
+| `internal/config` | Saved connections, what is remembered of databases, the texts of queries, and the log |
 | `internal/dialect/tsql` | Writes CREATE TABLE statements from the structure that was read |
 | `internal/api` | What the core offers the window |
 | `internal/shell` | Connects the core to the window; serves the embedded files |
 | `internal/platform` | Credential store, private folders, single instance, shortcut key. All system-specific code. |
 | `internal/fakecore` | Made-up core for `--demo` and tests |
 | `internal/testkit`, `internal/endtoend` | Throwaway SQL Server containers, and the tests that use the parts together |
-| `frontend` | The window: TypeScript, Preact, Vite. Read `frontend/src/README.md` first. |
+| `frontend` | The window: TypeScript, Preact, CodeMirror, Vite. Read `frontend/src/README.md` first. |
 
 Packages with a `doc.go` (for example `internal/shell`, `internal/platform` and
 `internal/fakecore`) give an overview and list their files in reading order.

@@ -66,6 +66,23 @@ Actions, one subject each:
 - `nameActions.ts` and `objectActions.ts`: reading names, objects and sources.
 - `lookupActions.ts`: Verify, details and search.
 
+Queries. The text is kept in the window; the session, the results and the
+transaction are in the program:
+
+- `queryActions.ts`: open a query, run and stop it, end its transaction.
+- `savedQueries.ts`: keeps every text on disk, also of closed tabs.
+- `querypage.tsx` with `querybar.tsx`, `allowquestion.tsx`, `queryoutput.tsx` and
+  `resultgrid.tsx`: the page. `resultrows.ts` fetches rows in pages, as they are
+  needed.
+- `sqleditor.ts`: the text field, which is CodeMirror. It stands in a shadow root,
+  because the window's content policy refuses the style element CodeMirror adds
+  to a page; inside one it needs none. `editortheme.ts` is how it looks, and
+  `sqlmarks.ts` colours the SQL and marks errors.
+- `suggestions.tsx`: asks the program what can stand at the cursor and draws it;
+  `suggestionwhy.tsx` is the panel that says why.
+- `placepalette.tsx`: chooses a database for a query.
+- `sqltext.ts` and `sqlnames.ts`: the words of a SQL text, and names written for one.
+
 Words and text safety:
 
 - `text.ts`: shows control and direction characters as visible escapes, and
@@ -82,7 +99,7 @@ What can be done:
 
 - `menu.ts` and `menuview.tsx`: what a menu is, and how it is drawn.
 - `connectionmenu.ts`, `databasemenu.ts`, `objectmenu.ts`, `partmenus.ts`,
-  `explorermenu.ts`, `tabmenu.ts`, `sourcemenu.ts`, `trothmenu.ts`: what can be
+  `explorermenu.ts`, `tabmenu.ts`, `sourcemenu.ts`, `querymenu.ts`, `trothmenu.ts`: what can be
   done with each thing. An entry that cannot run now says why.
 - `commands.ts` makes the list of actions from those menus, so add an action to
   a menu and nowhere else. `palettebox.tsx` draws that list

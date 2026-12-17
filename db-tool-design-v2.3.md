@@ -1,6 +1,6 @@
 # Troth: design v2.3
 
-Date: 2026-12-16. Status: stage 1 is built. The later stages are not.
+Date: 2026-12-16. Status: stage 1 is built, and of stage 2 the query editor for SQL Server (§10.2). The rest is not.
 
 ## How to read this document
 
@@ -602,6 +602,15 @@ All 39 findings have a place. Items marked **stage 1** are specified above. The 
 | X38 | Public release | The shipped binary's components are listed with licences and source access; network use is documented per feature |
 
 ### 10.2 Stage 2: queries, completion, other engines
+
+**Built for SQL Server:** running queries, results, transactions, completion and the kept texts. Its packages are `internal/query` (what may run, and running it), `internal/sqltext` (reading the text) and `internal/complete`. Decided while building it:
+
+- **A session per tab**, opened at the first run. After a run the tab follows the database its session is in.
+- **Transactions** [E]: on dev and staging a statement that changes something opens one, and the user commits it or rolls it back. Two other choices per tab: keep each change at once, or open a transaction before every statement. A cancelled statement does not roll back by itself; the tab says what state the transaction is in.
+- **Rows:** 500 per result unless more are asked for, at most 100,000, and 64 MB per run. A value over 64 KB is cut and marked.
+- **On live** only statements known to read are sent. `EXEC` is always refused, since what a procedure does cannot be seen. The rights of the login are read before the first run.
+- **The text of every tab is kept on disk**, also after closing it, unless that is turned off. Results and errors are not kept.
+- **Not built:** parameters (X33), following a foreign key from a row, editing a row, exporting a result, and the other engines.
 
 **Running SQL**
 
