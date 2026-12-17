@@ -11,6 +11,7 @@ import {
   type ObjectTab,
   refusingOne,
   type Tab,
+  viewOf,
 } from "./store";
 import { vis } from "./text";
 import type { DatabaseView } from "./types";
@@ -55,12 +56,12 @@ function placeText(tab: Tab): string {
 /** The database of an open object, as far as the window may trust either view of it. */
 export function databaseOf(tab: ObjectTab): DatabaseView | undefined {
   const listed = dbView(tab.profile, tab.key.db);
-  return listed ? refusingOne(listed, tab.view?.database) : tab.view?.database;
+  return listed ? refusingOne(listed, viewOf(tab)?.database) : viewOf(tab)?.database;
 }
 
 /** The state a tab carries beside its name. */
 export function tabState(tab: Tab): ItemState | undefined {
-  if (tab.kind === "object") return openObjectState(tab.view, databaseOf(tab), isUnconfirmed(tab.id));
+  if (tab.kind === "object") return openObjectState(viewOf(tab), databaseOf(tab), isUnconfirmed(tab.id));
   if (tab.kind !== "verify") return undefined;
   const connection = conn(tab.profile);
   const database = dbView(tab.profile, tab.db);

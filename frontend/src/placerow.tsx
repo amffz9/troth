@@ -20,6 +20,7 @@ import {
   type Place,
   type State,
   tabPlace,
+  viewOf,
 } from "./store";
 import { hhmm, hhmmss, vis } from "./text";
 import type { Environment } from "./types";
@@ -151,9 +152,9 @@ function PlaceTab(props: { id: string; isHere: boolean }) {
 function ReadAt(props: { tab: ObjectTab }) {
   const { tab } = props;
   const database = databaseOf(tab);
-  const readAt = tab.view?.unit.mark.at;
-  const state = openObjectState(tab.view, database, isUnconfirmed(tab.id));
-  if (!readAt || state?.old || tab.busy || tab.view?.unit.state !== "read") return null;
+  const readAt = viewOf(tab)?.unit.mark.at;
+  const state = openObjectState(viewOf(tab), database, isUnconfirmed(tab.id));
+  if (!readAt || state?.old || tab.busy || viewOf(tab)?.unit.state !== "read") return null;
   const refusal = database && !database.read.allow ? database.read.reason : undefined;
   return (
     <button

@@ -76,7 +76,7 @@ func (f *Fake) dbView(conn *fakeConnection, db *fakeDatabase) api.DatabaseView {
 		}
 	}
 	return api.DatabaseView{
-		ID: db.id, Name: db.name, Environment: environmentOf(conn, db), OwnEnvironment: db.ownEnvironment, Identity: db.identity, Difference: differenceOf(conn, db),
+		ID: db.id, Name: db.name, Generation: db.generation, Environment: environmentOf(conn, db), OwnEnvironment: db.ownEnvironment, Identity: db.identity, Difference: differenceOf(conn, db),
 		Availability: db.availability, EngineState: db.engineState, Coverage: db.coverage,
 		Names: names, Counts: counts(db), Show: show, Read: read, Search: search,
 	}
@@ -90,7 +90,7 @@ func counts(db *fakeDatabase) string {
 	}
 	perClass := map[m.Class]int{}
 	for _, object := range db.objects {
-		if object.state == api.UnitDropped || object.state == api.UnitNoLongerListed {
+		if object.unlisted {
 			continue
 		}
 		perClass[object.obj.Key.Class]++
@@ -114,22 +114,14 @@ func plural(n int, w string) string {
 // namesMark is read, or partial when something is known to be missing.
 func namesMark(db *fakeDatabase, at time.Time) api.Mark {
 	var reasons []string
-	hiddenEnds, gone := 0, 0
+	hiddenEnds := 0
 	for _, edge := range db.edges {
 		if edge.To.State == m.EndNotAccessible {
 			hiddenEnds++
 		}
 	}
-	for _, obj := range db.objects {
-		if obj.state == api.UnitNoLongerListed {
-			gone++
-		}
-	}
 	if hiddenEnds > 0 {
 		reasons = append(reasons, plural(hiddenEnds, "foreign key end")+" point to a table this login cannot see.")
-	}
-	if gone > 0 {
-		reasons = append(reasons, plural(gone, "object")+" no longer listed.")
 	}
 	if len(reasons) > 0 {
 		return api.Mark{Kind: api.MarkPartial, At: &at, Reasons: reasons}

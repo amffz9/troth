@@ -2,7 +2,7 @@
 import { invoke } from "./bridge";
 import type { NamesView } from "./types";
 import { dbKey, dbNode, nodeParts } from "./ids";
-import { changed, conn, state } from "./store";
+import { changed, conn, heldNames, state } from "./store";
 import { sayError } from "./messages";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
@@ -13,7 +13,7 @@ export async function expandDb(profileId: string, db: string) {
   state.expanded.add(dbNode(profileId, db));
   changed();
   await refetchNames(profileId, db);
-  const names = state.names.get(dbKey(profileId, db));
+  const names = heldNames(profileId, db);
   if (!names) return; // the explorer says why, or the connection is gone
   if (names.database.names.state === "not-loaded" && names.database.read.allow)
     await loadNames(profileId, db);

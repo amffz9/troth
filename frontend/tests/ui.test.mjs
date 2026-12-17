@@ -293,7 +293,11 @@ describe(
       const before = await page.eval(`document.querySelectorAll('.tabs .tab').length`);
       await started.wire.change(
         "search",
-        `(reply) => { for (const hit of reply.value.hits) { hit.object.key.parent = ""; hit.object.key.id = "1"; } return reply; }`,
+        `(reply) => { for (const hit of reply.value.hits) hit.object.key.parent = ""; return reply; }`,
+      );
+      await started.wire.change(
+        "names",
+        `(reply) => { for (const row of reply.value.objects) row.object.key.parent &&= ""; return reply; }`,
       );
       await openSearch(page, "PK_Discounts");
       await page.press("Enter");
@@ -303,6 +307,28 @@ describe(
         "the message",
       );
       assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), before);
+      await started.wire.unchange("search");
+      await started.wire.unchange("names");
+      await page.press("Escape");
+    });
+
+    it("a constraint that is gone from the list opens nothing, also when its table's number is in use again", async () => {
+      const before = await page.text(".tab.on .tab-name");
+      const { objects } = (await page.core("names", { profile: "p-billing", database: "p-billing/billing" }))
+        .value;
+      const other = objects.find((row) => row.object.name === "Orders" && row.object.schema === "dbo").object;
+      await started.wire.change(
+        "search",
+        `(reply) => { for (const hit of reply.value.hits) Object.assign(hit.object.key, { id: "1", parent: "${other.key.id}" }); return reply; }`,
+      );
+      await openSearch(page, "PK_Discounts");
+      await page.press("Enter");
+      await page.waitFor(
+        `document.querySelector('.messages').textContent.includes('PK_Discounts is no longer there')`,
+        3000,
+        "the message",
+      );
+      assert.equal(await page.text(".tab.on .tab-name"), before);
       await started.wire.unchange("search");
       await page.press("Escape");
     });
@@ -336,10 +362,27 @@ describe(
       await page.waitFor(`!document.querySelector('.trow.sel .word')`);
     });
 
-    it("unit states failed, loading, dropped and no longer listed have their words", async () => {
+    it("unit states failed and loading have their words, on the row", async () => {
       assert.equal(await rowWords(page, "Payments"), "read failed");
       assert.match(await rowWords(page, "Products"), /^reading…/);
-      assert.equal(await rowWords(page, "Shipments"), "dropped");
+    });
+
+    it("a table found dropped when it is opened leaves the explorer, and its page says so", async () => {
+      await page.rowKey("Shipments", "Enter", { exact: true });
+      await page.waitFor(`document.querySelector('.tab.on .word')?.textContent === 'dropped'`, 6000);
+      assert.match(await panel(page), /Dropped: absent from a read with full coverage/);
+      assert.ok(await page.eval(`!!document.querySelector('.structure')`), "the earlier read is kept");
+      assert.ok(!(await page.eval(isRead)));
+      await page.waitFor(
+        `![...document.querySelectorAll('.trow .name')].some(name => name.textContent === 'Shipments')`,
+        3000,
+        "the row gone",
+      );
+    });
+
+    it("a table this login cannot see any more keeps its row, with the word", async () => {
+      await page.rowKey("OldSales", "Enter", { exact: true });
+      await page.waitFor(`document.querySelector('.tab.on .word')?.textContent === 'no longer listed'`, 6000);
       assert.equal(await rowWords(page, "OldSales"), "no longer listed");
     });
 
@@ -605,18 +648,21 @@ describe("Layout: places are named in full and nothing that tells two things apa
   });
 
   it("the foot of the explorer gives the state of the selected row in full", async () => {
-    // Act: move to OldSales by keyboard.
-    await page.rowKey("Reporting", "ArrowRight", { exact: true });
-    await page.waitFor(`document.getElementById('tree').textContent.includes('OldSales')`);
-    await page.rowKey("OldSales", null, { exact: true });
-    await page.press("ArrowDown");
+    // Act: find the view of Reporting with the filter, and move to it by keyboard.
+    await page.eval(`document.getElementById('filter').focus()`);
+    await page.type("vRevenue");
+    await page.rowKey("vRevenue", null, { exact: true });
     await page.press("ArrowUp");
+    await page.press("ArrowDown");
     // Expect: every reason the core gave, uncut.
     const names = (await page.core("names", { profile: "p-live", database: "p-live/reporting" })).value;
-    const oldSales = names.objects.find((o) => o.object.name === "OldSales");
-    assert.equal(await rowWords(page, "OldSales"), "no longer listed");
+    const revenue = names.objects.find((o) => o.object.name === "vRevenue");
+    assert.equal(await rowWords(page, "vRevenue"), "partial");
+    assert.ok(revenue.mark.reasons.length > 0);
     const foot = await page.text("#tree-foot");
-    for (const reason of oldSales.mark.reasons) assert.ok(foot.includes(reason), "missing: " + reason);
+    for (const reason of revenue.mark.reasons) assert.ok(foot.includes(reason), "missing: " + reason);
+    await page.eval(`document.getElementById('filter').focus()`);
+    await page.press("Escape");
   });
 
   it("the explorer width changes by keyboard", async () => {

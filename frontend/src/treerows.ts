@@ -2,7 +2,7 @@
 // flat list is what lets 15,000 tables scroll smoothly (design §7): only the
 // rows in view are drawn.
 import { connNode, dbKey, dbNode, infoNode, kindNode, objNode, schemaNode } from "./ids";
-import { isUnconfirmed, type Place, refusingOne, type State } from "./store";
+import { isUnconfirmed, type Place, refusingOne, type State, heldNames } from "./store";
 import type { ConnectionView, DatabaseView, ObjectRow } from "./types";
 import { classGroups } from "./words";
 import { namesId } from "./heldViews";
@@ -84,7 +84,7 @@ function addConnection(list: RowList, appState: State, connection: ConnectionVie
   const node = connNode(profileId);
   const found = (connection.databases ?? [])
     .map((listed) => {
-      const names = appState.names.get(dbKey(profileId, listed.id));
+      const names = heldNames(profileId, listed.id);
       const objects = objectsToList(names);
       const matches = filter ? objects.filter((row) => fullName(row).includes(filter)) : objects;
       return { database: refusingOne(listed, names?.database), names, matches };
@@ -99,7 +99,19 @@ function addConnection(list: RowList, appState: State, connection: ConnectionVie
     const databaseNode = dbNode(profileId, database.id);
     const databaseIsOpen = appState.expanded.has(databaseNode) || (!!filter && matches.length > 0);
     list.add({ kind: "db", node: databaseNode, depth: 1, isOpen: databaseIsOpen, connection, database });
-    if (!databaseIsOpen || !names) continue;
+    if (!databaseIsOpen) continue;
+    if (!names) {
+      if (!filter && appState.names.has(dbKey(profileId, database.id)))
+        list.add({
+          kind: "note",
+          node: infoNode(profileId, database.id, "other-generation"),
+          depth: 2,
+          connection,
+          database,
+          text: "The names are being read.",
+        });
+      continue;
+    }
     if (!filter) addNotes(list, appState, connection, database, names.history);
     // What may not be shown now is not shown, unless the core sends it as history.
     if (database.show.allow || names.history)

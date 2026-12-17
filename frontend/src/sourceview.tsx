@@ -11,7 +11,7 @@ import { readSource } from "./objectActions";
 import { EmptyPage } from "./page";
 import { sqlLines } from "./sqltext";
 import { type ItemState, unitState } from "./states";
-import { isUnconfirmed, objectTitle, type ObjectTab, state, tabPlace } from "./store";
+import { isUnconfirmed, objectTitle, type ObjectTab, state, tabPlace, viewOf } from "./store";
 import { hasSpecial, hhmmss } from "./text";
 import type { SourceView } from "./types";
 import { Btn, copyText, T } from "./ui";
@@ -21,7 +21,7 @@ import { WaitView } from "./waitview";
 /** objectState is what the page says about the object already; the source does not repeat it. */
 export function Source(props: { tab: ObjectTab; objectState: ItemState | undefined }) {
   const { tab, objectState } = props;
-  const source = tab.view?.source;
+  const source = viewOf(tab)?.source;
   const own = source && unitState(source.unit, isUnconfirmed(tab.id));
   const saysMore = !!own && own.word !== objectState?.word;
   return (

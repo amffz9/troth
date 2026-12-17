@@ -23,7 +23,7 @@ func (f *Fake) OpenObject(ctx context.Context, id m.ProfileID, key m.ObjectKey) 
 	}
 	obj.open = true
 	_, read, _ := decide(conn, db)
-	if !read.Allow || db.history || obj.state == api.UnitDropped || obj.state == api.UnitNoLongerListed {
+	if !read.Allow || db.history || obj.isGone() {
 		view := f.objectView(conn, db, obj)
 		if !read.Allow {
 			view.Unit.Error = read.Reason
@@ -68,6 +68,10 @@ func (f *Fake) OpenObject(ctx context.Context, id m.ProfileID, key m.ObjectKey) 
 	case "inconsistent":
 		*obj = prev
 		obj.open = true
+	case "dropped", "no-longer-listed":
+		*obj = prev
+		obj.open = true
+		obj.foundGone(db)
 	default:
 		obj.state, obj.attempt, obj.err = api.UnitRead, 0, ""
 		obj.shown = true
@@ -81,6 +85,31 @@ func (f *Fake) OpenObject(ctx context.Context, id m.ProfileID, key m.ObjectKey) 
 	}
 	f.emit(api.Event{Profile: id, Database: key.DB, Key: &key})
 	return f.objectView(conn, db, obj), nil
+}
+
+func (o *fakeObject) isGone() bool {
+	return o.state == api.UnitDropped || o.state == api.UnitNoLongerListed
+}
+
+// foundGone marks an object that the server no longer has for this login. What
+// was read before stays on its page. Only full coverage proves that it was
+// dropped, and only then does it leave the names, with its parts.
+func (o *fakeObject) foundGone(db *fakeDatabase) {
+	if db.coverage != m.CoverageFull {
+		o.state = api.UnitNoLongerListed
+		o.err = "No longer listed. It may have been dropped, or this login may have lost access; coverage is not proven, so it is not called dropped."
+		o.mark = staleSince(o.mark, "No longer listed by the server for this login.")
+		return
+	}
+	o.state = api.UnitDropped
+	o.err = "Dropped: absent from a read with full coverage."
+	o.mark = staleSince(o.mark, "Dropped: absent from the last read, which had full coverage.")
+	o.unlisted = true
+	for _, part := range db.objects {
+		if part.obj.Key.Parent == o.obj.Key.ID {
+			part.unlisted = true
+		}
+	}
 }
 
 func (f *Fake) Object(ctx context.Context, id m.ProfileID, key m.ObjectKey) (api.ObjectView, error) {

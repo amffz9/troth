@@ -543,3 +543,42 @@ describe("Held views: a database expanded before its names are there", { skip },
     await page.waitFor(treeIncludes("Customers"), 5000, "the tables of dbo listed");
   });
 });
+
+describe("The names and objects of a database that another one replaced", { skip }, () => {
+  let page, wire;
+  eachFresh((s) => ({ page, wire } = s));
+
+  /** As the core does it when everything held for a database is thrown away. */
+  const replaceBilling = (method, find) =>
+    wire.change(
+      method,
+      `(reply) => { const database = ${find}; if (database) database.generation = 7; return reply; }`,
+    );
+  const listed = `reply.value[0].databases.find(d => d.name === "Billing")`;
+
+  it("are not shown under the new one before its own arrive", async () => {
+    await expandBilling(page);
+    await openRow(page, "Customers");
+    // Act: the connection list tells of the new one, and the answers about its content are late.
+    await wire.hold("names");
+    await wire.hold("object");
+    await replaceBilling("connections", listed);
+    await reloadList(page);
+    // Expect: no table of the earlier one in the explorer, and nothing of it on the open page.
+    await page.waitFor(`!${treeIncludes("OrderLines")}`, 3000, "the earlier tables gone");
+    assert.ok(await page.eval(treeIncludes("The names are being read")));
+    assert.ok(await page.eval(`!document.querySelector('.structure')`), "the earlier structure is shown");
+    assert.ok(!(await page.eval(isRead)));
+  });
+
+  it("appear when both agree", async () => {
+    await replaceBilling("names", "reply.value.database.id === 'p-billing/billing' && reply.value.database");
+    await replaceBilling("object", "reply.value.database");
+    await page.core("loadNames", BILLING); // an event, so the window asks for both
+    await pause(300);
+    await wire.release("names");
+    await wire.release("object");
+    await page.waitFor(treeIncludes("OrderLines"), 5000, "the tables of the new one");
+    await page.waitFor(`document.querySelector('.structure')`, 5000, "the structure from the new one");
+  });
+});

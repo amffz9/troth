@@ -69,6 +69,11 @@ func TestCoversEveryState(t *testing.T) {
 			}
 		}
 	}
+	// What was removed shows only on a page that is open.
+	for _, gone := range []struct{ profile, name string }{{"p-billing", "Shipments"}, {"p-live", "OldSales"}} {
+		view := openByName(t, fake, m.ProfileID(gone.profile), gone.name)
+		mark("unit:" + string(view.Unit.State))
+	}
 	// Ends and hidden definitions are in object views.
 	for _, held := range fake.conns {
 		for _, heldDB := range held.dbs {
@@ -120,6 +125,41 @@ func TestCoversEveryState(t *testing.T) {
 		if !seen[state] {
 			t.Errorf("demo data never shows %s", state)
 		}
+	}
+}
+
+// openByName opens the first object that search finds by its name.
+func openByName(t *testing.T, fake *Fake, profile m.ProfileID, name string) api.ObjectView {
+	t.Helper()
+	for _, hit := range fake.Search(context.Background(), name, 10).Hits {
+		if hit.Profile == profile && hit.Object.Name == name {
+			view, err := fake.OpenObject(context.Background(), profile, hit.Object.Key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return view
+		}
+	}
+	t.Fatalf("no object %s on %s", name, profile)
+	return api.ObjectView{}
+}
+
+// A dropped table is in no list any more, and neither are its constraints. The
+// page that found it gone still shows it.
+func TestDroppedTableLeavesTheNames(t *testing.T) {
+	fake := newFake()
+	opened := openByName(t, fake, "p-billing", "Shipments")
+	names, err := fake.Names(context.Background(), "p-billing", opened.Key.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range names.Objects {
+		if row.Object.Key.ID == opened.Key.ID || row.Object.Key.Parent == opened.Key.ID {
+			t.Errorf("still listed: %s", row.Object.Name)
+		}
+	}
+	if held, err := fake.Object(context.Background(), "p-billing", opened.Key); err != nil || held.Unit.State != api.UnitDropped {
+		t.Errorf("the open page: %v %v", held.Unit, err)
 	}
 }
 

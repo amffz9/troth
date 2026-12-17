@@ -2,7 +2,16 @@
 import { invoke } from "./bridge";
 import type { ObjectKey, ObjectView, SourceView } from "./types";
 import { keyId } from "./ids";
-import { changed, isOpen, objectTitle, type ObjectTab, type ObjectViewName, state, tabPlace } from "./store";
+import {
+  changed,
+  isOpen,
+  objectTitle,
+  type ObjectTab,
+  type ObjectViewName,
+  state,
+  tabPlace,
+  viewOf,
+} from "./store";
 import { activate, keepTab, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
@@ -70,14 +79,14 @@ export async function readObject(tab: ObjectTab) {
   if (!isOpen(tab)) return; // closed meanwhile: ask for nothing more
   await refetchObject(tab);
   // Generated DDL came with the object; stored text is read separately.
-  if (isOpen(tab) && tab.sub === "source" && !tab.view?.source?.generated) await readSource(tab);
+  if (isOpen(tab) && tab.sub === "source" && !viewOf(tab)?.source?.generated) await readSource(tab);
 }
 
 /** Shows a view of an object. Its source is read if none is held yet. */
 export async function showView(tab: ObjectTab, view: ObjectViewName) {
   tab.sub = view;
   changed();
-  if (view === "source" && !tab.view?.source && !tab.sourceBusy && !tab.busy) await readSource(tab);
+  if (view === "source" && !viewOf(tab)?.source && !tab.sourceBusy && !tab.busy) await readSource(tab);
 }
 
 /** Reads the source from the database again. Only ever at the user's request. */
@@ -93,10 +102,10 @@ export async function readSource(tab: ObjectTab) {
   if (isOpen(tab)) await refetchObject(tab); // the core now holds the source with the object
   tab.sourceBusy = false;
   // A read the core refused leaves nothing held, so its reason is only in the reply.
-  tab.sourceError = reply.error ?? (tab.view?.source ? undefined : reply.value?.unit.error);
+  tab.sourceError = reply.error ?? (viewOf(tab)?.source ? undefined : reply.value?.unit.error);
   changed();
 }
 
 /** Whether the server stores no text of this object, so that Troth writes the statement itself. */
 export const isGenerated = (tab: ObjectTab) =>
-  tab.view?.source?.generated ?? ["table", "synonym", "sequence"].includes(tab.key.class);
+  viewOf(tab)?.source?.generated ?? ["table", "synonym", "sequence"].includes(tab.key.class);

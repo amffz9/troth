@@ -37,7 +37,8 @@ export interface ObjectTab {
   schema: string;
   name: string;
   openedAs: string;
-  view?: ObjectView;
+  /** As last fetched. Read it through viewOf, which knows whether it may be shown. */
+  held?: ObjectView;
   error?: string;
   busy: boolean;
   sub: ObjectViewName;
@@ -200,7 +201,30 @@ export function conn(profileId: string): ConnectionView | undefined {
 /** A database as the window may show it now, wherever it is shown. */
 export function dbView(profileId: string, db: string): DatabaseView | undefined {
   const listed = conn(profileId)?.databases?.find((d) => d.id === db);
-  return listed && refusingOne(listed, state.names.get(dbKey(profileId, db))?.database);
+  return listed && refusingOne(listed, heldNames(profileId, db)?.database);
+}
+
+/**
+ * The connection list, the names and the open objects are fetched at different
+ * moments, and share only the id of their database. Once the core throws away
+ * everything it held for that id, because another database took its place,
+ * views from before and after must not be shown together. So the content of a
+ * database counts as not there until it is of the generation that is listed.
+ */
+function isOfListedGeneration(profileId: string, held: DatabaseView): boolean {
+  const listed = conn(profileId)?.databases?.find((database) => database.id === held.id);
+  return !listed || listed.generation === held.generation;
+}
+
+/** The names held for a database, as far as they belong to what the connection list shows. */
+export function heldNames(profileId: string, db: string): NamesView | undefined {
+  const names = state.names.get(dbKey(profileId, db));
+  return names && isOfListedGeneration(profileId, names.database) ? names : undefined;
+}
+
+/** What is held of an open object, under the same condition. */
+export function viewOf(tab: ObjectTab): ObjectView | undefined {
+  return tab.held && isOfListedGeneration(tab.profile, tab.held.database) ? tab.held : undefined;
 }
 
 /**

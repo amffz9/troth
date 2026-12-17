@@ -128,8 +128,9 @@ func billing(fake *Fake, conn *fakeConnection, readTime, knownSince time.Time) {
 }
 
 // billingDatabase is matching and online (design §6.2 row 6). Its
-// objects show each unit state and mark: read, stale, failed, loading,
-// dropped and inconsistent (§6.3), plus foreign keys within and outside it.
+// objects show each unit state and mark: read, stale, failed, loading and
+// inconsistent (§6.3), plus foreign keys within and outside it. Shipments turns
+// out to be dropped when it is opened.
 func billingDatabase(conn *fakeConnection, readTime, knownSince time.Time) {
 	billingDB := conn.addDB("billing", "Billing", m.CoverageFull, knownSince)
 	billingDB.notRead = []m.UnreadKind{{Kind: "user-defined types", Count: 2}, {Kind: "XML schema collections", Count: 1}}
@@ -187,10 +188,7 @@ func billingDatabase(conn *fakeConnection, readTime, knownSince time.Time) {
 	products.outcome = "loading"
 	products.mark = api.Mark{Kind: api.MarkPartial, Reasons: []string{"Catalog changing, retrying (attempt 2 of 3)."}}
 
-	ship := billingDB.add("dbo", "Shipments", m.ClassTable)
-	ship.state = api.UnitDropped
-	ship.err = "Dropped: absent from a read with full coverage."
-	ship.mark = api.Mark{Kind: api.MarkStale, At: timeAt(readTime), Reasons: []string{"Dropped: absent from the last read, which had full coverage."}}
+	billingDB.add("dbo", "Shipments", m.ClassTable).read(billingDB, readTime).outcome = "dropped"
 
 	disc := billingDB.add("dbo", "Discounts", m.ClassTable).read(billingDB, readTime)
 	disc.outcome = "inconsistent"
@@ -286,8 +284,8 @@ func otherIdentities(conn *fakeConnection, readTime, knownSince time.Time) {
 
 // reporting fills live-main's Reporting database, read by a restricted login:
 // coverage is unproven (counts say "visible to this login"), one definition
-// is hidden, one foreign key end is not accessible and one object is no
-// longer listed, so several objects are partial (design §6.3).
+// is hidden and one foreign key end is not accessible, so several objects are
+// partial (design §6.3). OldSales is no longer listed once it is opened.
 func reporting(fake *Fake, conn *fakeConnection, readTime, knownSince time.Time) {
 	reportingDB := conn.addDB("reporting", "Reporting", m.CoverageUnproven, knownSince)
 	reportingDB.strength = "medium: name and creation date (GUID not visible to this login)"
@@ -328,10 +326,7 @@ func reporting(fake *Fake, conn *fakeConnection, readTime, knownSince time.Time)
 	rev.setDetail(columnsOf(rev, columnSpec{name: "Day", typ: "date"}, columnSpec{name: "Revenue", typ: "decimal(18,2)", null: true}), nil, nil, nil)
 	rev.read(reportingDB, readTime)
 
-	gone := reportingDB.add("dbo", "OldSales", m.ClassTable)
-	gone.state = api.UnitNoLongerListed
-	gone.err = "No longer listed. It may have been dropped, or this login may have lost access; coverage is not proven, so it is not called dropped."
-	gone.mark = api.Mark{Kind: api.MarkStale, At: timeAt(readTime.Add(-1 * time.Hour)), Reasons: []string{"No longer listed by the server for this login."}}
+	reportingDB.add("dbo", "OldSales", m.ClassTable).outcome = "no-longer-listed"
 
 	for i := 1; i <= 90; i++ {
 		reportingDB.add("rpt", fmt.Sprintf("Fact_%02d", i), m.ClassTable)

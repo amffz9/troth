@@ -1,8 +1,8 @@
 // Verify, details and search: views opened on request.
 import { invoke, invokeHeld } from "./bridge";
 import type { DbObject, SearchView, VerifyView } from "./types";
-import { connNode, dbKey, dbNode } from "./ids";
-import { changed, currentTarget, state, type VerifyTab } from "./store";
+import { connNode, dbKey, dbNode, keyId } from "./ids";
+import { changed, currentTarget, heldNames, state, type VerifyTab, viewOf } from "./store";
 import { refetchNames, showDetailsOf } from "./heldViews";
 import { say } from "./messages";
 import { activate, openTab } from "./opentabs";
@@ -65,12 +65,20 @@ export async function openFound(profileId: string, found: DbObject, options?: Op
   const { key } = found;
   if (!opensItsTable(key)) return openObject(profileId, key, found.schema, found.name, options);
   await refetchNames(profileId, key.db); // the list that knows the table's name
+  const names = heldNames(profileId, key.db);
+  // Its table is known by a number, which the server gives to another table once the first is
+  // gone. So the number counts only while the part itself is still there.
+  if (names && !names.objects?.some((row) => keyId(row.object.key) === keyId(key)))
+    return say(
+      `${qualifiedName(found.schema, found.name)} is no longer there. It was dropped, renamed or made anew since it was found.`,
+      { tone: "warn" },
+    );
   const edges = state.tabs.flatMap((tab) =>
     tab.kind === "object" && tab.profile === profileId
-      ? [...(tab.view?.foreignKeys ?? []), ...(tab.view?.referencedBy ?? [])]
+      ? [...(viewOf(tab)?.foreignKeys ?? []), ...(viewOf(tab)?.referencedBy ?? [])]
       : [],
   );
-  const table = tableOf(key, state.names.get(dbKey(profileId, key.db)), edges);
+  const table = tableOf(key, names, edges);
   if (table) return openObject(profileId, table.key, table.schema, table.name, options);
   say(
     `${qualifiedName(found.schema, found.name)} is a ${key.class} and is shown on its table's page, but which table that is could not be determined.`,

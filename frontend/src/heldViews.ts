@@ -33,7 +33,17 @@ import type {
 } from "./types";
 import { removeTabs } from "./opentabs";
 import { dbKey, keyId, kindNode, nodeParts, schemaNode } from "./ids";
-import { changed, conn, type Place, isOpen, isUnconfirmed, type ObjectTab, state, samePlace } from "./store";
+import {
+  changed,
+  conn,
+  heldNames,
+  type Place,
+  isOpen,
+  isUnconfirmed,
+  type ObjectTab,
+  state,
+  samePlace,
+} from "./store";
 
 // ---- fetching one view -------------------------------------------------------
 
@@ -189,7 +199,7 @@ function namesView(profileId: string, db: string): HeldView<NamesView> {
     wanted: () => namesWanted.has(key),
     ask: () => invokeHeld<NamesView>("names", { profile: profileId, database: db }),
     accept: (names) => {
-      const isFirstList = !objectsToList(state.names.get(key)).length;
+      const isFirstList = !objectsToList(heldNames(profileId, db)).length;
       state.names.set(key, names);
       if (isFirstList) expandFirstSchemas(profileId, db, names);
     },
@@ -213,7 +223,7 @@ function objectView(tab: ObjectTab): HeldView<ObjectView> {
     wanted: () => isOpen(tab),
     ask: () => invokeHeld<ObjectView>("object", { profile: tab.profile, key: tab.key }),
     accept: (view) => {
-      tab.view = view;
+      tab.held = view;
       const object = view.detail?.object;
       if (object) Object.assign(tab, { schema: object.schema, name: object.name });
     },

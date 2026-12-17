@@ -3,7 +3,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "./icons";
-import { changed, type ObjectTab } from "./store";
+import { changed, type ObjectTab, viewOf } from "./store";
 import { IconButton } from "./ui";
 
 export function FindBar(props: { tab: ObjectTab; text: RefObject<HTMLElement | null> }) {
@@ -14,7 +14,7 @@ export function FindBar(props: { tab: ObjectTab; text: RefObject<HTMLElement | n
   useEffect(() => {
     setFound(text.current ? findIn(text.current, query) : []);
     setAt(0);
-  }, [query, tab.view?.source?.definition.text]);
+  }, [query, viewOf(tab)?.source?.definition.text]);
   useEffect(() => {
     highlight(found, at);
     return () => highlight([], 0);

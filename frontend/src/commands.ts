@@ -2,7 +2,7 @@
 // reachable by keyboard), and the actions the window-wide keys share.
 import { dbNode } from "./ids";
 import { activate, closeTab, goToNextTab, keepTab } from "./opentabs";
-import { activeTab, changed, currentTarget, objectTitle, state, type State } from "./store";
+import { activeTab, changed, currentTarget, objectTitle, state, type State, viewOf } from "./store";
 import { goStep, reopenClosed } from "./reopen";
 import { tabInFull } from "./tabtext";
 import type { Environment } from "./types";
@@ -63,7 +63,7 @@ export function commands(appState: State): Command[] {
       { id: "o-details", title: `Details of ${title}`, run: () => openDetailsOfTab() },
     );
     if (tab.isPreview) out.push({ id: "o-keep", title: "Keep this tab", run: () => keepTab(tab) });
-    for (const fk of tab.view?.foreignKeys ?? []) {
+    for (const fk of viewOf(tab)?.foreignKeys ?? []) {
       if (fk.to.state === "resolved") {
         out.push({
           id: "fk-" + fk.key.id,
@@ -72,7 +72,7 @@ export function commands(appState: State): Command[] {
         });
       }
     }
-    for (const fk of tab.view?.referencedBy ?? []) {
+    for (const fk of viewOf(tab)?.referencedBy ?? []) {
       if (fk.from.state === "resolved") {
         out.push({
           id: "rb-" + fk.key.id,

@@ -41,6 +41,7 @@ func (f *Fake) AcceptDatabases(ctx context.Context, id m.ProfileID, items []api.
 		db.knownSince = f.now()
 		db.availability, db.engineState = api.AvailOnline, "ONLINE"
 		// Nothing read from the other database is carried over.
+		db.generation++
 		db.history, db.loaded, db.objects, db.edges, db.schemas = false, false, nil, nil, nil
 		db.names = api.Unit{State: api.UnitNotLoaded}
 		f.emit(api.Event{Profile: id, Database: db.id})

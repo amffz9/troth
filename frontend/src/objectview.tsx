@@ -7,7 +7,7 @@ import { readObject } from "./objectActions";
 import { EmptyPage } from "./page";
 import { Source } from "./sourceview";
 import { type ItemState, openObjectState } from "./states";
-import { conn, isUnconfirmed, objectTitle, type ObjectTab, state, tabPlace } from "./store";
+import { conn, isUnconfirmed, objectTitle, type ObjectTab, state, tabPlace, viewOf } from "./store";
 import { Structure } from "./structure";
 import { databaseOf } from "./tabtext";
 import { hhmm, hhmmss } from "./text";
@@ -18,8 +18,9 @@ import { WaitView } from "./waitview";
 export function ObjectPage(props: { tab: ObjectTab }) {
   const { tab } = props;
   const database = databaseOf(tab);
-  const itemState = openObjectState(tab.view, database, isUnconfirmed(tab.id));
-  const isRefused = !!database && !database.show.allow && !tab.view?.history;
+  const view = viewOf(tab);
+  const itemState = openObjectState(view, database, isUnconfirmed(tab.id));
+  const isRefused = !!database && !database.show.allow && !view?.history;
   return (
     <div class="object-page">
       <OutdatedBand view={tab.id} />
@@ -31,7 +32,7 @@ export function ObjectPage(props: { tab: ObjectTab }) {
 
 function Bands(props: { tab: ObjectTab; itemState: ItemState | undefined; isRefused: boolean }) {
   const { tab, itemState, isRefused } = props;
-  const unit = tab.view?.unit;
+  const unit = viewOf(tab)?.unit;
   const title = objectTitle(tab);
   // That the program does not answer is said above the window, once for everything.
   const isSaidAbove = state.contactLost !== undefined && itemState?.word === "unconfirmed";
@@ -75,9 +76,10 @@ function nextStep(tab: ObjectTab): Step | undefined {
 /** Over what is held from before, while it is read again. Without that, the page itself waits. */
 function ReadingBand(props: { tab: ObjectTab; why?: string }) {
   const { tab, why } = props;
+  const view = viewOf(tab);
   const wait = shownWait(tabPlace(tab)!);
-  if (!tab.view?.detail || (!wait && tab.view.unit.state !== "loading")) return null;
-  const readAt = tab.view.unit.mark.at;
+  if (!view?.detail || (!wait && view.unit.state !== "loading")) return null;
+  const readAt = view.unit.mark.at;
   return (
     <Band tone="info">
       {wait ? <WaitView wait={wait} /> : "It is being read now."}{" "}
@@ -90,9 +92,10 @@ function ReadingBand(props: { tab: ObjectTab; why?: string }) {
 
 function Content(props: { tab: ObjectTab; itemState: ItemState | undefined }) {
   const { tab } = props;
+  const view = viewOf(tab);
   if (tab.sub === "source") return <Source tab={tab} objectState={props.itemState} />;
-  if (!tab.view?.detail) return <NothingHeld tab={tab} isExplained={!!props.itemState} />;
-  return tab.sub === "neighbours" ? <Neighbours view={tab.view} /> : <Structure view={tab.view} />;
+  if (!view?.detail) return <NothingHeld tab={tab} isExplained={!!props.itemState} />;
+  return tab.sub === "neighbours" ? <Neighbours view={view} /> : <Structure view={view} />;
 }
 
 /**
@@ -101,7 +104,7 @@ function Content(props: { tab: ObjectTab; itemState: ItemState | undefined }) {
  */
 function NothingHeld(props: { tab: ObjectTab; isExplained: boolean }) {
   const { tab } = props;
-  const readState = tab.view?.unit.state;
+  const readState = viewOf(tab)?.unit.state;
   const wait = shownWait(tabPlace(tab)!);
   if (wait)
     return (
@@ -111,13 +114,15 @@ function NothingHeld(props: { tab: ObjectTab; isExplained: boolean }) {
       </EmptyPage>
     );
   if (tab.busy) return null; // for a moment, so that nothing flickers
-  if (readState === "loading")
+  const hasFailed = !!tab.error || state.outdated.has(tab.id);
+  const awaitsNew = !!tab.held && !viewOf(tab); // another database took the place of the one it was read from
+  if (readState === "loading" || (awaitsNew && !hasFailed))
     return (
       <EmptyPage title="Being read now">
         <p>Only its name is known so far.</p>
       </EmptyPage>
     );
-  if (props.isExplained || tab.error)
+  if (props.isExplained || hasFailed)
     return (
       <EmptyPage title="Nothing to show">
         <p>Nothing that was read before is held. Troth does not show what it guesses.</p>
