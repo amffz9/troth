@@ -2,6 +2,7 @@ package sqltext
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -73,7 +74,7 @@ func notReading(statement Statement) (Finding, bool) {
 		case word == "":
 		case neverOnLive[word] && !isMemberName(statement.Tokens, i):
 			return at(token, "%s is not sent to a live database. Troth sends only statements that read.", word), true
-		case locksOthersOut[word] && inBrackets(statement.Tokens, i):
+		case locksOthersOut[word] && standsInBrackets(statement.Tokens, i):
 			return at(token, "The hint %s can hold up other people's work, so it is not sent to a live database.", word), true
 		case word == "NEXT" && i+1 < len(statement.Tokens) && statement.Tokens[i+1].Is("VALUE"):
 			return at(token, "NEXT VALUE FOR moves a sequence on, so it is not sent to a live database."), true
@@ -92,7 +93,7 @@ func notReading(statement Statement) (Finding, bool) {
 // that was typed without its quotes; the server refuses that by itself.
 func isMemberName(tokens []Token, i int) bool { return i > 0 && tokens[i-1].IsOp(".") }
 
-func inBrackets(tokens []Token, i int) bool {
+func standsInBrackets(tokens []Token, i int) bool {
 	depth := 0
 	for _, token := range tokens[:i] {
 		if token.IsOp("(") {
@@ -127,15 +128,8 @@ func (s Statement) MayChange() bool {
 	return s.Has(changing...) || !starters[s.First] // a procedure can be called without EXEC
 }
 
-// ManagesTransactions reports a batch that begins a transaction itself.
-func (b Batch) ManagesTransactions() bool {
-	for _, statement := range b.Statements {
-		if statement.First == "BEGIN" && statement.Has("TRAN", "TRANSACTION") {
-			return true
-		}
-	}
-	return false
-}
+// MayChange reports a batch with a statement that changes something, or may.
+func (b Batch) MayChange() bool { return slices.ContainsFunc(b.Statements, Statement.MayChange) }
 
 // RunsHiddenCode reports a statement whose effect the text does not show.
 func (s Statement) RunsHiddenCode() bool {
@@ -169,10 +163,12 @@ func DatabaseNames(text string) []DatabaseName {
 				read[chain.tail(0, 2)] = true
 			}
 		}
+		aliases := aliasesIn(statement.Tokens, chains)
 		for _, chain := range chains {
 			count := len(chain.parts)
 			isColumn := chain.position == namesValue && read[chain.tail(count-1, 2)]
-			if count < 3 || isColumn {
+			isMethod := chain.position == namesValue && aliases[strings.ToLower(chain.parts[0])] // o.Place.STArea()
+			if count < 3 || isColumn || isMethod {
 				continue
 			}
 			server := count > 3 && !(chain.position == namesValue && count == 4 && read[chain.tail(3, 2)])
@@ -194,7 +190,33 @@ const (
 type nameChain struct {
 	parts    []string
 	first    Token
+	last     int // index of its last token in the statement
 	position chainPosition
+}
+
+// aliasesIn returns the names, in lower case, that a statement gives to the
+// tables and queries it reads.
+func aliasesIn(tokens []Token, chains []nameChain) map[string]bool {
+	aliases := map[string]bool{}
+	after := func(i int) {
+		if i < len(tokens) && tokens[i].Is("AS") {
+			i++
+		}
+		if i < len(tokens) && tokens[i].IsName() && !nextIsDot(tokens, i) {
+			aliases[strings.ToLower(tokens[i].Name)] = true
+		}
+	}
+	for _, chain := range chains {
+		if chain.position == namesObject {
+			after(chain.last + 1)
+		}
+	}
+	for i, token := range tokens {
+		if token.IsOp(")") {
+			after(i + 1)
+		}
+	}
+	return aliases
 }
 
 // tail joins count parts that end at part end (0 means the last one), in lower
@@ -241,6 +263,7 @@ func chainsOf(tokens []Token) []nameChain {
 				chain.parts = append(chain.parts, "")
 			}
 		}
+		chain.last = i
 		chains = append(chains, chain)
 	}
 	return chains

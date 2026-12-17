@@ -176,6 +176,7 @@ func TestDatabaseNames(t *testing.T) {
 		"SELECT * FROM srv.Audit.dbo.T":                                       "srv(server)",
 		"DELETE FROM t WHERE EXISTS (SELECT 1 FROM HR.dbo.People)":            "HR",
 		"TRUNCATE TABLE HR.dbo.People":                                        "HR",
+		"SELECT o.Place.STArea(), x.Doc.value('a', 'int') FROM dbo.Orders AS o CROSS JOIN (SELECT Doc FROM dbo.D) x": "",
 	}
 	for text, want := range cases {
 		var got []string
@@ -203,7 +204,7 @@ func TestMayChange(t *testing.T) {
 			t.Errorf("%s: %v", text, got)
 		}
 	}
-	if !Batches("BEGIN TRAN; DELETE t; COMMIT")[0].ManagesTransactions() || Batches("BEGIN SELECT 1 END")[0].ManagesTransactions() {
-		t.Error("ManagesTransactions")
+	if !Batches("SELECT 1; DELETE t")[0].MayChange() || Batches("BEGIN SELECT 1 END")[0].MayChange() {
+		t.Error("MayChange of a batch")
 	}
 }
