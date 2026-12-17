@@ -105,11 +105,15 @@ describe("A changed server certificate", { skip }, () => {
       `document.getElementById('cert-presented').textContent === ${JSON.stringify(shown.presented)}`,
     );
     await pressButton(page, "#accept-certificate");
+    // Expect: the answer opens no page by itself. It says what there is to decide, and leads there.
     await page.waitFor(
-      `document.querySelector('.changed-databases')?.textContent.includes('Metrics')`,
+      `document.querySelector('.messages').textContent.includes('Metrics is not the database seen before')`,
       5000,
       "the changed database of the new container",
     );
+    assert.equal(await page.eval(`!!document.querySelector('.changed-databases')`), false);
+    await pressButton(page, ".messages button", "Review");
+    await page.waitFor(`document.querySelector('.changed-databases')`);
     assert.deepEqual((await wire.calls("acceptCertificate")).at(-1), {
       profile: "p-restarted",
       presented: shown.presented,

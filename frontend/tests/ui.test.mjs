@@ -298,9 +298,9 @@ describe(
       await openSearch(page, "PK_Discounts");
       await page.press("Enter");
       await page.waitFor(
-        `document.querySelector('.status').textContent.includes('which table that is could not be determined')`,
+        `document.querySelector('.messages').textContent.includes('which table that is could not be determined')`,
         3000,
-        "notice",
+        "the message",
       );
       assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), before);
       await started.wire.unchange("search");

@@ -8,6 +8,8 @@ import { invoke } from "./bridge";
 import type { ConnectionView } from "./types";
 import { changed, closeTab, conn, type ConnectionTab, isOpen, state } from "./store";
 import { connectFromTab, editConnection } from "./connectionActions";
+import { placeName } from "./places";
+import { waitFor } from "./waits";
 import { refetchConnections, refetchWarnings } from "./heldViews";
 
 /** Opens the certificate panel in the connection's tab, or shows its newest content. */
@@ -34,10 +36,12 @@ export async function acceptCertificate(tab: ConnectionTab) {
   tab.busy = true;
   tab.error = undefined;
   changed();
-  const reply = await invoke<ConnectionView>("acceptCertificate", {
-    profile: tab.profile,
-    presented: shown.presented,
-  });
+  const place = { profile: tab.profile };
+  const reply = await waitFor(
+    `Accepting the certificate of ${placeName(place)}`,
+    place,
+    invoke<ConnectionView>("acceptCertificate", { profile: tab.profile, presented: shown.presented }),
+  );
   // Accepting writes the log; a failed write shows only as a warning.
   await Promise.all([refetchConnections(), refetchWarnings()]);
   tab.busy = false;

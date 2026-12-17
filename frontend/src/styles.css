@@ -4,6 +4,9 @@
 
 @import "./styles/theme.css";
 @import "./styles/base.css";
+@import "./styles/controls.css";
+@import "./styles/menu.css";
+@import "./styles/messages.css";
 @import "./styles/shared.css";
 @import "./styles/layout.css";
 @import "./styles/explorer.css";

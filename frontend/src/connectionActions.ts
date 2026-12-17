@@ -1,17 +1,10 @@
 // Connection actions: connect, disconnect, and the connection form tab.
 import { invoke, type Reply } from "./bridge";
 import type { ConnectionView, Profile } from "./types";
-import {
-  activate,
-  changed,
-  closeTab,
-  conn,
-  type ConnectionTab,
-  connNode,
-  isOpen,
-  notify,
-  state,
-} from "./store";
+import { activate, changed, closeTab, conn, type ConnectionTab, connNode, isOpen, state } from "./store";
+import { say, sayError } from "./messages";
+import { placeName } from "./places";
+import { waitFor } from "./waits";
 import { openChangedDatabases } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
 import { freeSwatch } from "./connectionSwatch";
@@ -23,22 +16,57 @@ export async function connect(profileId: string, password = ""): Promise<Reply<C
     editConnection(profileId, "password");
     return undefined;
   }
-  state.notice = null;
-  const reply = await invoke<ConnectionView>("connect", { profile: profileId, password });
+  const place = { profile: profileId };
+  const reply = await waitFor(
+    `Connecting to ${placeName(place)}`,
+    place,
+    invoke<ConnectionView>("connect", { profile: profileId, password }),
+  );
   await refetchConnections();
   if (!conn(profileId)) return reply; // deleted meanwhile
-  if (reply.error) notify(reply.error);
+  if (reply.error) sayError(reply.error, `connect:${profileId}`);
   if (reply.value) state.expanded.add(connNode(profileId));
   changed();
-  if (conn(profileId)?.certificateChange) reviewCertificate(profileId);
-  else if (reply.value?.needsReview) openChangedDatabases(profileId);
+  sayWhatNeedsDeciding(profileId);
   return reply;
+}
+
+/** An answer never opens a page by itself: the user may be at work in another one by now. */
+function sayWhatNeedsDeciding(profileId: string) {
+  const connection = conn(profileId);
+  if (!connection) return;
+  const { label } = connection.profile;
+  const about = `decide:${profileId}`;
+  if (connection.certificateChange) {
+    say(`${label} presents another certificate than the one remembered. No login was sent.`, {
+      tone: "warn",
+      about,
+      stay: true,
+      action: { label: "Review…", run: () => reviewCertificate(profileId) },
+    });
+  } else if (connection.needsReview) {
+    const names = (connection.databases ?? []).filter((database) => database.identity === "changed");
+    say(
+      `On ${label}, ${names.map((database) => database.name).join(", ")} ${names.length === 1 ? "is not the database" : "are not the databases"} seen before.`,
+      {
+        tone: "warn",
+        about,
+        stay: true,
+        action: { label: "Review…", run: () => openChangedDatabases(profileId) },
+      },
+    );
+  }
 }
 
 export async function disconnect(profileId: string) {
   clearPassword(profileId);
-  const reply = await invoke("disconnect", { profile: profileId });
-  if (reply.error) notify(reply.error);
+  const place = { profile: profileId };
+  const reply = await waitFor(
+    `Disconnecting ${placeName(place)}`,
+    place,
+    invoke("disconnect", { profile: profileId }),
+  );
+  if (reply.error) sayError(reply.error, `connect:${profileId}`);
   await refetchConnections();
 }
 
@@ -50,8 +78,13 @@ function clearPassword(profileId: string) {
 
 /** Reads the server's properties and its database list again. */
 export async function refreshServer(profileId: string) {
-  const reply = await invoke<ConnectionView>("refreshServer", { profile: profileId });
-  if (reply.error) notify(reply.error);
+  const place = { profile: profileId };
+  const reply = await waitFor(
+    `Reading the server list of ${placeName(place)}`,
+    place,
+    invoke<ConnectionView>("refreshServer", { profile: profileId }),
+  );
+  if (reply.error) sayError(reply.error, `connect:${profileId}`);
   await refetchConnections();
 }
 
@@ -207,5 +240,5 @@ export async function deleteConnection(tab: ConnectionTab) {
   } else forgetConnection(tab.profile);
   await Promise.all([refetchConnections(), refetchWarnings()]);
   // Deleted, but with a problem: the form that would show it is gone.
-  if (reply.error && !isOpen(tab)) notify(reply.error);
+  if (reply.error && !isOpen(tab)) sayError(reply.error);
 }

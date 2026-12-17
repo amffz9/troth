@@ -1,0 +1,58 @@
+/* Messages at the lower right, and the question above the page */
+
+.messages {
+  position: fixed;
+  z-index: 45;
+  right: 12px;
+  bottom: 38px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(440px, calc(100vw - 24px));
+  pointer-events: none;
+}
+.message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--float);
+  box-shadow:
+    inset 3px 0 currentColor,
+    0 8px 24px var(--shade);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.message p {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 4px 4px 0;
+  color: var(--ink);
+}
+
+.question {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  padding: 12px 16px 16px;
+  background: var(--warn-field);
+  box-shadow: inset 4px 0 var(--warn);
+}
+.question > .icon {
+  margin-top: 2px;
+  color: var(--warn);
+}
+.question > div {
+  min-width: 0;
+  max-width: 92ch;
+}
+#question-title {
+  font: var(--t-head);
+}
+#question-text {
+  margin-top: 4px;
+}
+.question .actions {
+  margin-top: 12px;
+}

@@ -2,6 +2,7 @@
 // the command palette lists every action by name.
 import { closePalette, openPalette } from "./palettes";
 import { changed, closeTab, cycleTab, state } from "./store";
+import { closeNewestMessage } from "./messages";
 import { newConnection } from "./connectionActions";
 import { focusFilter, focusPanel, focusTree, refreshCurrent, toggleDetails } from "./commands";
 
@@ -19,10 +20,7 @@ export function handleKey(event: KeyboardEvent) {
       done();
       return;
     }
-    if (state.notice) {
-      state.notice = null;
-      changed();
-    }
+    if (closeNewestMessage()) done();
     return;
   }
   if (event.key === "F1" || (mod && event.shiftKey && pressedKey === "p")) {

@@ -1,18 +1,11 @@
 // Verify, details and search: views opened on request.
 import { invoke, invokeHeld } from "./bridge";
 import type { DbObject, SearchView, VerifyView } from "./types";
-import {
-  activate,
-  changed,
-  connNode,
-  currentTarget,
-  dbKey,
-  dbNode,
-  notify,
-  state,
-  type VerifyTab,
-} from "./store";
+import { activate, changed, connNode, currentTarget, dbKey, dbNode, state, type VerifyTab } from "./store";
 import { refetchNames, showDetailsOf } from "./heldViews";
+import { say } from "./messages";
+import { placeName } from "./places";
+import { waitFor } from "./waits";
 import { openObject } from "./objectActions";
 import { opensItsTable, tableOf } from "./tableParts";
 import { qualifiedName } from "./text";
@@ -29,7 +22,12 @@ export async function openVerify(profileId: string, db: string) {
   tab.busy = true;
   tab.error = undefined;
   changed();
-  const reply = await invoke<VerifyView>("verify", { profile: profileId, database: db });
+  const place = { profile: profileId, db };
+  const reply = await waitFor(
+    `Verifying ${placeName(place)}`,
+    place,
+    invoke<VerifyView>("verify", { profile: profileId, database: db }),
+  );
   if (run !== tab.run) return;
   tab.busy = false;
   tab.error = reply.error;
@@ -72,9 +70,9 @@ export async function openFound(profileId: string, found: DbObject) {
   );
   const table = tableOf(key, state.names.get(dbKey(profileId, key.db)), edges);
   if (table) return openObject(profileId, table.key, table.schema, table.name);
-  notify(
+  say(
     `${qualifiedName(found.schema, found.name)} is a ${key.class} and is shown on its table's page, but which table that is could not be determined.`,
-    "warn",
+    { tone: "warn" },
   );
 }
 

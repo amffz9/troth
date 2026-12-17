@@ -2,7 +2,10 @@
 // and setting an environment.
 import { invoke } from "./bridge";
 import type { ConnectionView, DatabaseView, Environment } from "./types";
-import { activate, changed, type ChangedDatabasesTab, notify, state } from "./store";
+import { activate, changed, type ChangedDatabasesTab, state } from "./store";
+import { sayError } from "./messages";
+import { placeName } from "./places";
+import { waitFor } from "./waits";
 import { refetchConnections, refetchWarnings } from "./heldViews";
 
 /** Opens the page that shows which databases of a connection are not the ones seen before. */
@@ -21,10 +24,15 @@ export async function acceptDatabases(tab: ChangedDatabasesTab, shown: DatabaseV
   tab.busy = true;
   tab.error = undefined;
   changed();
-  const reply = await invoke<ConnectionView>("acceptDatabases", {
-    profile: tab.profile,
-    items: shown.map((database) => ({ id: database.id, token: database.difference!.token })),
-  });
+  const place = { profile: tab.profile };
+  const reply = await waitFor(
+    `Accepting ${shown.map((database) => database.name).join(", ")} on ${placeName(place)}`,
+    place,
+    invoke<ConnectionView>("acceptDatabases", {
+      profile: tab.profile,
+      items: shown.map((database) => ({ id: database.id, token: database.difference!.token })),
+    }),
+  );
   tab.busy = false;
   tab.error = reply.error;
   changed();
@@ -34,6 +42,6 @@ export async function acceptDatabases(tab: ChangedDatabasesTab, shown: DatabaseV
 /** Sets a database's own environment; an empty one makes it follow its connection again. */
 export async function setEnvironment(profileId: string, db: string, env: Environment) {
   const reply = await invoke("setEnvironment", { profile: profileId, database: db, environment: env });
-  if (reply.error) notify(reply.error);
+  if (reply.error) sayError(reply.error);
   await Promise.all([refetchConnections(), refetchWarnings()]);
 }

@@ -16,7 +16,10 @@ import type {
   Profile,
   VerifyView,
 } from "./types";
-import type { Tone } from "./words";
+import type { OpenMenu } from "./menu";
+import type { Message } from "./messages";
+import type { Question } from "./questions";
+import type { Wait } from "./waits";
 import { focusSoon } from "./focus";
 import { defaultSettings, type Settings } from "./settings";
 
@@ -77,7 +80,8 @@ export interface VerifyTab {
 }
 export type Tab = ObjectTab | ChangedDatabasesTab | ConnectionTab | VerifyTab;
 
-export interface DetailsTarget {
+/** A connection, one of its databases, or an object in that. */
+export interface Place {
   profile: string;
   db?: string;
   key?: ObjectKey;
@@ -98,10 +102,15 @@ export interface State {
   settings: Settings;
   /** The explorer width the user chose, in pixels; see layout.ts. */
   explorerWidth: number;
-  details?: { target: DetailsTarget; view?: DetailsView };
+  details?: { target: Place; view?: DetailsView };
   palette: null | "search" | "command";
   filter: string;
-  notice: { text: string; tone: Tone } | null;
+  messages: Message[];
+  /** What the window asks before it does something, above the page. */
+  question: Question | null;
+  menu: OpenMenu | null;
+  /** Calls to the program that have no answer yet. */
+  waits: Wait[];
   /** Problems with the program's own files (api.Core.Warnings), until dismissed. */
   warnings: string[];
   /** Since when the program has not answered, or undefined while it does. See contact.ts. */
@@ -128,7 +137,10 @@ export const state: State = {
   explorerWidth: 0, // main.tsx sets it before the first drawing
   palette: null,
   filter: "",
-  notice: null,
+  messages: [],
+  question: null,
+  menu: null,
+  waits: [],
   warnings: [],
   outdated: new Map(),
   awaited: new Set(),
@@ -218,11 +230,6 @@ export function isUnconfirmed(viewId: string): boolean {
   return state.contactLost !== undefined || state.outdated.has(viewId) || state.awaited.has(viewId);
 }
 
-export function notify(text: string, tone: Tone = "bad") {
-  state.notice = { text, tone };
-  changed();
-}
-
 // ---- tabs ------------------------------------------------------------------
 
 export function activate(id: string) {
@@ -281,21 +288,24 @@ export function activeTab(): Tab | undefined {
   return state.tabs.find((t) => t.id === state.active);
 }
 
-/** What the context bar and the details panel are about. */
-export function currentTarget(): DetailsTarget | undefined {
-  const tab = activeTab();
-  if (state.area === "content" && tab) {
-    switch (tab.kind) {
-      case "object":
-        return { profile: tab.profile, db: tab.key.db, key: tab.key };
-      case "verify":
-        return { profile: tab.profile, db: tab.db };
-      case "changed":
-        return { profile: tab.profile };
-      case "connection":
-        return tab.profile ? { profile: tab.profile } : undefined;
-    }
+/** What a tab is about. Undefined for one that belongs to no connection yet. */
+export function tabPlace(tab: Tab): Place | undefined {
+  switch (tab.kind) {
+    case "object":
+      return { profile: tab.profile, db: tab.key.db, key: tab.key };
+    case "verify":
+      return { profile: tab.profile, db: tab.db };
+    case "changed":
+      return { profile: tab.profile };
+    case "connection":
+      return tab.profile ? { profile: tab.profile } : undefined;
   }
+}
+
+/** What the context bar and the details panel are about. */
+export function currentTarget(): Place | undefined {
+  const tab = activeTab();
+  if (state.area === "content" && tab) return tabPlace(tab);
   if (!state.selected) return undefined;
   const parts = JSON.parse(state.selected) as string[];
   switch (parts[0]) {
@@ -313,9 +323,10 @@ export function currentTarget(): DetailsTarget | undefined {
   return undefined;
 }
 
-/** A details target as text, to tell whether two are about the same thing. */
-export const targetId = (target: DetailsTarget | undefined) =>
-  target ? JSON.stringify([target.profile, target.db ?? "", target.key ? keyId(target.key) : ""]) : "";
+/** A place as text, to tell whether two are the same. */
+export const placeId = (place: Place | undefined) =>
+  place ? JSON.stringify([place.profile, place.db ?? "", place.key ? keyId(place.key) : ""]) : "";
+export const samePlace = (a: Place | undefined, b: Place | undefined) => placeId(a) === placeId(b);
 
 export function keyFromId(id: string): ObjectKey {
   const [db, cls, oid, ns, name, sig, parent, created] = JSON.parse(id) as string[];

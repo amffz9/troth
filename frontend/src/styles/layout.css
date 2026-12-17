@@ -2,7 +2,7 @@
 
 .app {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto auto 1fr auto auto;
   height: 100vh;
 }
 .warnings {
@@ -113,4 +113,14 @@
   background: var(--page);
   min-height: 24px;
   font-size: var(--size-small);
+}
+.status .status-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  line-height: 26px;
+}
+button.status-part:hover {
+  background: var(--hover);
 }

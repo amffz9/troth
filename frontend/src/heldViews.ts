@@ -36,7 +36,7 @@ import {
   changed,
   conn,
   dbKey,
-  type DetailsTarget,
+  type Place,
   isOpen,
   isUnconfirmed,
   keyId,
@@ -44,7 +44,7 @@ import {
   removeTabs,
   schemaNode,
   state,
-  targetId,
+  samePlace,
 } from "./store";
 
 // ---- fetching one view -------------------------------------------------------
@@ -230,7 +230,7 @@ function objectView(tab: ObjectTab): HeldView<ObjectView> {
   };
 }
 
-function detailsView(target: DetailsTarget): HeldView<DetailsView> {
+function detailsView(target: Place): HeldView<DetailsView> {
   return {
     id: DETAILS,
     holder: target,
@@ -269,9 +269,9 @@ export function refetchNames(profileId: string, db: string): Promise<void> {
 }
 
 /** Makes the details panel show a target. Details of the one before are gone at once. */
-export function showDetailsOf(target: DetailsTarget | undefined) {
+export function showDetailsOf(target: Place | undefined) {
   if (!target) state.details = undefined;
-  else if (targetId(target) !== targetId(state.details?.target)) state.details = { target };
+  else if (!samePlace(target, state.details?.target)) state.details = { target };
   changed();
   if (state.details) void refetch(detailsView(state.details.target));
 }

@@ -1,7 +1,9 @@
 // Object tab actions: open an object, read it again, and its source view.
 import { invoke } from "./bridge";
 import type { ObjectKey, ObjectView, SourceView } from "./types";
-import { activate, changed, isOpen, keyId, type ObjectTab, state } from "./store";
+import { activate, changed, isOpen, keyId, type ObjectTab, state, tabPlace } from "./store";
+import { placeName } from "./places";
+import { waitFor } from "./waits";
 import { refetchObject } from "./heldViews";
 import { qualifiedName } from "./text";
 
@@ -38,7 +40,11 @@ export async function readObject(tab: ObjectTab) {
   tab.busy = true;
   tab.error = undefined;
   changed();
-  const reply = await invoke<ObjectView>("openObject", { profile: tab.profile, key: tab.key });
+  const reply = await waitFor(
+    `Reading ${tab.title}, ${placeName(tabPlace(tab)!)}`,
+    tabPlace(tab),
+    invoke<ObjectView>("openObject", { profile: tab.profile, key: tab.key }),
+  );
   tab.busy = false;
   tab.error = reply.error;
   changed();
@@ -60,7 +66,11 @@ export async function readSource(tab: ObjectTab) {
   tab.sourceBusy = true;
   tab.sourceError = undefined;
   changed();
-  const reply = await invoke<SourceView>("source", { profile: tab.profile, key: tab.key });
+  const reply = await waitFor(
+    `Reading the definition of ${tab.title}, ${placeName(tabPlace(tab)!)}`,
+    tabPlace(tab),
+    invoke<SourceView>("source", { profile: tab.profile, key: tab.key }),
+  );
   if (isOpen(tab)) await refetchObject(tab); // the core now holds the source with the object
   tab.sourceBusy = false;
   // A read the core refused leaves nothing held, so its reason is only in the reply.

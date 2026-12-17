@@ -13,7 +13,7 @@ import {
   currentTarget,
   dbView,
   state,
-  targetId,
+  placeId,
   useStore,
   type State,
 } from "./store";
@@ -24,6 +24,10 @@ import { Explorer } from "./tree";
 import { Btn, Chip, Env, Id, StateWord, T } from "./ui";
 import { availabilityWord, connectionWord, identityWord } from "./words";
 import { handleKey } from "./keys";
+import { MenuLayer } from "./menuview";
+import { MessageList } from "./messagelist";
+import { QuestionBar } from "./questionbar";
+import { StatusLine } from "./statusline";
 import { DetailsPanel } from "./details";
 import { newConnection } from "./connectionActions";
 import { toggleDetails } from "./commands";
@@ -43,7 +47,7 @@ export function App() {
     return () => window.removeEventListener("resize", changed);
   }, []);
   // An open details panel follows what the user is looking at.
-  const detailsTarget = appState.detailsOpen ? targetId(currentTarget()) : null;
+  const detailsTarget = appState.detailsOpen ? placeId(currentTarget()) : null;
   useEffect(() => {
     if (state.detailsOpen) showDetailsOf(currentTarget());
   }, [detailsTarget]);
@@ -59,11 +63,17 @@ export function App() {
         <Splitter />
         <section class="work" aria-label="Open tabs">
           <Tabs appState={appState} />
+          <QuestionBar appState={appState} />
           <Panel appState={appState} />
         </section>
         {appState.detailsOpen && <DetailsPanel appState={appState} />}
       </div>
+      <footer class="row-status-line">
+        <RowStatus appState={appState} />
+      </footer>
       <StatusLine appState={appState} />
+      <MessageList appState={appState} />
+      <MenuLayer appState={appState} />
       {appState.palette === "search" && <SearchPalette appState={appState} />}
       {appState.palette === "command" && <CommandPalette appState={appState} />}
     </div>
@@ -123,7 +133,7 @@ function ContextBar(props: { appState: State }) {
   const modifierKey = appState.info?.platform.modifier ?? "Ctrl";
   return (
     <header class="ctx" aria-label="Current connection">
-      <span class="brand">Troth{appState.info?.demo && <span class="demo">DEMO DATA</span>}</span>
+      <span class="brand">Troth</span>
       {targetConnection ? (
         <span class="where">
           <span class="lbl">connection</span>
@@ -252,38 +262,5 @@ function RowStatus(props: { appState: State }) {
         {text}
       </span>
     );
-  return (
-    <span class="quiet">
-      {props.appState.info ? `${props.appState.info.platform.os}/${props.appState.info.platform.arch}` : ""}
-    </span>
-  );
-}
-
-function StatusLine(props: { appState: State }) {
-  const currentNotice = props.appState.notice;
-  return (
-    <footer class="status">
-      <div class="status-msg" role="status" aria-live="polite">
-        {currentNotice ? (
-          <>
-            <span class={`st t-${currentNotice.tone}`}>
-              <T text={currentNotice.text} />
-            </span>
-            <Btn
-              cls="small"
-              about="message"
-              onClick={() => {
-                state.notice = null;
-                changed();
-              }}
-            >
-              Dismiss
-            </Btn>
-          </>
-        ) : (
-          <RowStatus appState={props.appState} />
-        )}
-      </div>
-    </footer>
-  );
+  return <span class="quiet" />;
 }

@@ -1,7 +1,10 @@
 // Explorer actions: expanding a database and loading its names.
 import { invoke } from "./bridge";
 import type { NamesView } from "./types";
-import { changed, conn, dbKey, dbNode, notify, state } from "./store";
+import { changed, conn, dbKey, dbNode, state } from "./store";
+import { sayError } from "./messages";
+import { placeName } from "./places";
+import { waitFor } from "./waits";
 import { refetchNames } from "./heldViews";
 
 /** Shows the names held for a database, and reads them if there are none yet. */
@@ -21,11 +24,16 @@ export async function loadNames(profileId: string, db: string) {
   state.namesBusy.add(key);
   state.expanded.add(dbNode(profileId, db));
   changed();
-  const reply = await invoke<NamesView>("loadNames", { profile: profileId, database: db });
+  const place = { profile: profileId, db };
+  const reply = await waitFor(
+    `Reading the names of ${placeName(place)}`,
+    place,
+    invoke<NamesView>("loadNames", { profile: profileId, database: db }),
+  );
   state.namesBusy.delete(key);
   changed();
   if (!conn(profileId)) return; // deleted meanwhile
-  if (reply.error) notify(reply.error);
+  if (reply.error) sayError(reply.error, `names:${key}`);
   await refetchNames(profileId, db);
 }
 
