@@ -161,6 +161,16 @@ only what is selected.
   keeping them, after saying how many; other connections' texts stay. A tab
   with a running statement or an open transaction stays open.
 
+A statement you run that changes structure (`CREATE`, `ALTER`, `DROP`,
+`sp_rename`, MySQL's `RENAME TABLE`) updates the tree, open object pages and
+suggestions without a refresh: once it has run without error, and inside a
+transaction only after you commit (a rollback changes nothing). Troth reads
+again the names of that database and the objects the statement names that it
+holds or shows, nothing else. On SQL Server any other `EXEC` reads the
+names again. What a procedure, a function or dynamic SQL changes inside a
+table, and changes made by other programs, still need Refresh, or come back
+with the window when the catalog refreshes on focus.
+
 Troth reuses a catalog connection per database and releases it after about
 ten idle minutes. Each query tab reuses its own session to preserve temporary
 tables and transactions. Catalog cleanup leaves query tabs alone. Open

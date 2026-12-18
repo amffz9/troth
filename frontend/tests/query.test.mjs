@@ -337,6 +337,21 @@ describe("Changes", { skip }, () => {
   });
 });
 
+describe("A change of structure made in a query", { skip }, () => {
+  let page;
+  eachFresh((started) => ({ page } = started));
+
+  it("is offered in suggestions once committed, without a refresh", async () => {
+    await newQuery(page);
+    await run(page, "ALTER TABLE dbo.Customers ADD Nickname nvarchar(50)");
+    await page.waitFor(`document.querySelector('.query-transaction')`);
+    await pressButton(page, "#query-commit");
+    await page.waitFor(`!document.querySelector('.query-transaction')`);
+    await write(page, "SELECT * FROM dbo.Customers AS c WHERE c.");
+    await waitForSuggestion(page, "Nickname");
+  });
+});
+
 describe("Unreadable query history", { skip }, () => {
   let page, demo;
   eachFresh((started) => ({ page, demo } = started));

@@ -72,3 +72,13 @@ func (postgresDialect) ServerReadOnly() bool { return true }
 func (postgresDialect) Opened() string {
 	return " In PostgreSQL an error leaves the transaction able only to roll back."
 }
+
+// Structure: CREATE, ALTER, DROP and SELECT INTO. Names without quotes are
+// folded to lower case, as the server does; one without a schema is in
+// public. What a DO block, a function or CALL does is not seen.
+func (postgresDialect) Structure(statement sqltext.Statement, database string) []ChangedObject {
+	if found := postgresNaming.structureOf(statement, database); found != nil {
+		return found
+	}
+	return postgresNaming.selectInto(statement, database)
+}

@@ -96,3 +96,9 @@ func (tsqlDialect) NotInTransaction(message m.QueryMessage) bool { return messag
 func (tsqlDialect) ServerReadOnly() bool { return false }
 
 func (tsqlDialect) Opened() string { return "" }
+
+// Structure: CREATE, ALTER, DROP, SELECT INTO and sp_rename. Any other
+// procedure, and dynamic SQL, may have changed something.
+func (tsqlDialect) Structure(statement sqltext.Statement, database string) []ChangedObject {
+	return tsqlStructure(statement, database)
+}

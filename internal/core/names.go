@@ -90,6 +90,7 @@ const (
 	byUser origin = iota + 1
 	automatic
 	afterConnecting
+	afterStatement // the user's own statement changed structure (structure.go)
 )
 
 // readAllowedLocked says whether a read may go ahead now. A user's read may
@@ -98,7 +99,7 @@ func (c *Core) readAllowedLocked(ctx context.Context, profile *profileState, dat
 	switch from {
 	case automatic:
 		return automaticReadAllowedLocked(profile, database)
-	case afterConnecting:
+	case afterConnecting, afterStatement:
 		row, _ := classify(profile, database)
 		return row == rowOK
 	}

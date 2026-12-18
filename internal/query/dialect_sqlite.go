@@ -87,3 +87,9 @@ func (sqliteDialect) NotInTransaction(message m.QueryMessage) bool {
 func (sqliteDialect) ServerReadOnly() bool { return true }
 
 func (sqliteDialect) Opened() string { return " While it is open, nobody else can write to this file." }
+
+// Structure: CREATE, ALTER and DROP. main.t is the file's own table; one in
+// temp is no change of it, and another first part is an attached file.
+func (sqliteDialect) Structure(statement sqltext.Statement, database string) []ChangedObject {
+	return sqliteNaming.structureOf(statement, database)
+}

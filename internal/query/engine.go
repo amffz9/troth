@@ -33,6 +33,10 @@ type Host interface {
 	SessionLost(target Target)
 	// QueryChanged says that a tab's view has changed.
 	QueryChanged(id m.ProfileID, query api.QueryID)
+	// StructureChanged says that statements run from target have changed
+	// these objects, and that the change can be seen from other sessions now
+	// (structure.go). It returns at once; what is read again is the host's.
+	StructureChanged(target Target, objects []ChangedObject)
 	Now() time.Time
 }
 
@@ -117,6 +121,9 @@ type tab struct {
 	run         *run
 	runs        int
 	notice      *api.QueryNotice
+	// released are changes of structure that can be seen now and that the
+	// host has not been told of yet (structure.go).
+	released []pendingStructure
 }
 
 type busyWith int

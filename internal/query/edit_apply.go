@@ -276,6 +276,7 @@ func (e *Engine) finishEdit(tab *tab, on *run) {
 	}
 	e.mu.Unlock()
 	e.changed(tab)
+	e.tellReleased(tab) // a transaction that ended meanwhile
 }
 
 func (e *Engine) addToRun(on *run, message api.RunMessage) {

@@ -25,6 +25,7 @@
 //	exportfile.go   writing that to the file the user chose
 //	plans.go        plans of structure changes: kept once, run once, and how they ended
 //	changeview.go   what the window sees of them, for the core and the demo
+//	structure.go    what a text that ran changed of structure, and when the host is told
 //
 // Locks: Engine.mu guards every tab. It is never held while calling Host or a
 // session, so the host may hold its own lock when it calls the engine.

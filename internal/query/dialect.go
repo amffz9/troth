@@ -55,6 +55,10 @@ type Dialect interface {
 	// Opened is said after Troth opens a transaction: what it means on this
 	// engine, beginning with a space, or "".
 	Opened() string
+	// Structure says which objects a statement changes the structure of, run
+	// in database (structure.go): nil for one that changes none, an object
+	// without a name where the text does not show which.
+	Structure(statement sqltext.Statement, database string) []ChangedObject
 }
 
 // rowChange is a change of one row, written out, for Counted.

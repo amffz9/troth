@@ -136,6 +136,9 @@ func (h queryHost) OpenSession(ctx context.Context, target query.Target, _ m.Que
 	session := &madeup.Session{
 		Stamp: func(name string) (m.Stamp, bool) { return h.stamp(conn, name) },
 		Reply: func(database string, statement sqltext.Statement, text string, receive m.QueryReceiver) *m.QueryMessage {
+			if schema, table, column, ok := addedColumn(statement); ok {
+				return h.addColumn(conn, database, schema, table, column, changes)
+			}
 			return reply(h.catalog(conn, database), statement, receive, changes)
 		},
 		Before: func(ctx context.Context, text string) error {

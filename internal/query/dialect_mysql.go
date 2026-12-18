@@ -103,3 +103,9 @@ func (mysqlDialect) NotInTransaction(m.QueryMessage) bool { return false }
 func (mysqlDialect) ServerReadOnly() bool { return true }
 
 func (mysqlDialect) Opened() string { return "" }
+
+// Structure: CREATE, ALTER, DROP and RENAME TABLE. db.name is a table of
+// another database. What CALL or a prepared statement does is not seen.
+func (mysqlDialect) Structure(statement sqltext.Statement, database string) []ChangedObject {
+	return mysqlNaming.structureOf(statement, database)
+}

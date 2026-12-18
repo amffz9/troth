@@ -52,6 +52,11 @@ type receiver struct {
 	results   int // given by the batch so far
 	errorSeen bool
 	held      map[m.DatabaseID]Held
+
+	// For what the batch changed of structure (structure.go): whether it was
+	// sent, and the line of its first error, -1 if that has no place in it.
+	reached   bool
+	errorLine int
 }
 
 var _ m.QueryReceiver = (*receiver)(nil)
@@ -185,6 +190,12 @@ func (r *receiver) Database(name string) {
 func (r *receiver) Message(message m.QueryMessage) {
 	r.end()
 	r.errorSeen = r.errorSeen || message.Error
+	if message.Error && r.errorLine == 0 {
+		r.errorLine = -1
+		if message.Line > 0 && message.Procedure == "" {
+			r.errorLine = message.Line
+		}
+	}
 	said := api.RunMessage{Text: message.Text, Error: message.Error}
 	if message.Procedure != "" {
 		said.Text += " (in " + message.Procedure + ")"

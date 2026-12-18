@@ -38,6 +38,11 @@ type run struct {
 	// Whether COMMIT, ROLLBACK and a CATCH stand in what was sent since the
 	// server was last asked about the transaction.
 	commits, rollsBack, catches bool
+
+	// What the statements that ran changed of structure, and where
+	// (structure.go).
+	target    Target
+	structure []ChangedObject
 }
 
 // chosenText is what the user runs: a text, or the selected part of it.
@@ -102,6 +107,7 @@ func (e *Engine) RunQuery(ctx context.Context, id api.QueryID, input api.QueryIn
 		defer cancel()
 		state := e.execute(runCtx, tab, started, chosen, sent)
 		e.finish(tab, started, state)
+		e.structureAfterRun(tab, started, state)
 	})
 	return tab.view(e, target), nil
 }
@@ -191,6 +197,9 @@ func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenTe
 	if e.refused(tab, on, target, chosen, sent) {
 		return api.RunFailed
 	}
+	e.mu.Lock()
+	on.target = target
+	e.mu.Unlock()
 	e.waitFor(tab, on, "Opening a session in %s", target.Ref.Name)
 	session, err := e.acquire(ctx, tab, target)
 	if err == nil && session.place.Stamp.Evidence.Name != target.Ref.Name {
@@ -225,6 +234,7 @@ func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenTe
 			last = &sentBatch
 			receiver := &receiver{engine: e, tab: tab, run: on, batch: batch, sent: sentBatch, parameters: sent.batches[i], chosen: chosen, database: database, target: target}
 			err = e.send(ctx, session, receiver)
+			e.noteStructure(on, target.dialect(), ranInBatch(sentBatch, receiver.reached, err, receiver.errorLine), database)
 			database = receiver.database
 			if err != nil || e.hasFailed(on) {
 				break
@@ -305,6 +315,7 @@ func (e *Engine) send(ctx context.Context, session *openSession, receiver *recei
 		receiver.enough = func() { stopBatch(errEnoughRows) }
 	}
 	err := session.runBatch(batchCtx, m.QueryBatch{Text: receiver.sent.Text, Parameters: receiver.parameters}, receiver)
+	receiver.reached = err != errNoParameters
 	receiver.end()
 	if context.Cause(batchCtx) == errEnoughRows && !isLost(err) {
 		return nil

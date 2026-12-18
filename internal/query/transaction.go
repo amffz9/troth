@@ -23,6 +23,9 @@ type transaction struct {
 	untold bool
 	ending string // commit | rollback
 	look   string // SQL that shows what the last change touched
+	// pending are changes of structure made in it, which others see once it
+	// is committed (structure.go).
+	pending []pendingStructure
 }
 
 func (e *Engine) SetTransactionMode(ctx context.Context, id api.QueryID, mode api.TransactionMode) (api.QueryView, error) {
@@ -98,6 +101,8 @@ func (e *Engine) adopt(tab *tab, on *run, session *openSession, place m.QueryPla
 	switch {
 	case place.Transactions == 0 && held != nil:
 		tab.transaction = nil
+		// The text committed it or rolled it back; reading again is harmless.
+		tab.released = append(tab.released, held.pending...)
 		if !held.untold {
 			on.add(api.RunMessage{Text: e.howItEnded(on, held)})
 		}
@@ -209,10 +214,17 @@ func (e *Engine) end(ctx context.Context, tab *tab, session *openSession, open *
 		e.host.SessionLost(session.target)
 	}
 
+	// Changes of structure in the transaction are told of once it is
+	// committed, or when that is not known; reading again is harmless.
+	var committed []pendingStructure
+	defer func() { e.tellStructure(committed) }() // after e.mu is let go
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if tab.busy == endingTransaction {
 		tab.busy, tab.cancel = idle, nil
+	}
+	if !answered && commit {
+		committed = open.pending
 	}
 	if !answered || tab.transaction != open {
 		return
@@ -229,6 +241,9 @@ func (e *Engine) end(ctx context.Context, tab *tab, session *openSession, open *
 		return
 	}
 	tab.transaction = nil
+	if commit && (err == nil || ctx.Err() != nil) {
+		committed = open.pending
+	}
 	if err != nil && commit && ctx.Err() != nil {
 		tab.notice = &api.QueryNotice{Bad: true, Title: "Not known whether the changes were kept", Look: open.look,
 			Text: "You stopped waiting for the commit. The transaction has ended, and the server does not say how. Look at the data before you run this again."}

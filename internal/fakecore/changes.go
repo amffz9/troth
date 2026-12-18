@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"troth/internal/change"
 	m "troth/internal/model"
 	"troth/internal/sqltext"
 )
@@ -18,12 +19,13 @@ import (
 var remembered sync.Map // *fakeConnection → *keptChanges
 
 type keptChanges struct {
-	mu   sync.Mutex
-	rows map[string]map[string]m.QueryValue // row → column, in lower case → value
+	mu      sync.Mutex
+	rows    map[string]map[string]m.QueryValue // row → column, in lower case → value
+	columns map[string][]change.Column         // columns added to a table (structure.go), not read yet
 }
 
 func keptFor(conn *fakeConnection) *keptChanges {
-	kept, _ := remembered.LoadOrStore(conn, &keptChanges{rows: map[string]map[string]m.QueryValue{}})
+	kept, _ := remembered.LoadOrStore(conn, &keptChanges{rows: map[string]map[string]m.QueryValue{}, columns: map[string][]change.Column{}})
 	return kept.(*keptChanges)
 }
 
@@ -33,26 +35,58 @@ type sessionChanges struct {
 	mu      sync.Mutex
 	open    bool
 	pending map[string]map[string]m.QueryValue
+	columns map[string][]change.Column
 }
 
 func newSessionChanges(conn *fakeConnection) *sessionChanges {
-	return &sessionChanges{kept: keptFor(conn), pending: map[string]map[string]m.QueryValue{}}
+	return &sessionChanges{kept: keptFor(conn), pending: map[string]map[string]m.QueryValue{}, columns: map[string][]change.Column{}}
 }
 
 // heard follows the session's own transactions: Begin, Commit and Rollback.
 func (s *sessionChanges) heard(text string) {
 	s.mu.Lock()
-	pending := s.pending
+	pending, columns := s.pending, s.columns
 	switch text {
 	case "begin":
 		s.open = true
 	case "commit", "rollback":
-		s.open, s.pending = false, map[string]map[string]m.QueryValue{}
+		s.open, s.pending, s.columns = false, map[string]map[string]m.QueryValue{}, map[string][]change.Column{}
 	}
 	s.mu.Unlock()
 	if text == "commit" {
 		s.kept.merge(pending)
+		s.kept.addColumns(columns)
 	}
+}
+
+// addColumn remembers a column added to a table.
+func (s *sessionChanges) addColumn(table string, column change.Column) {
+	s.mu.Lock()
+	open := s.open
+	if open {
+		s.columns[table] = append(s.columns[table], column)
+	}
+	s.mu.Unlock()
+	if !open {
+		s.kept.addColumns(map[string][]change.Column{table: {column}})
+	}
+}
+
+func (k *keptChanges) addColumns(columns map[string][]change.Column) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for table, added := range columns {
+		k.columns[table] = append(k.columns[table], added...)
+	}
+}
+
+// takeColumns returns the columns added to a table since it was last read.
+func (k *keptChanges) takeColumns(table string) []change.Column {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	columns := k.columns[table]
+	delete(k.columns, table)
+	return columns
 }
 
 func (k *keptChanges) merge(changes map[string]map[string]m.QueryValue) {

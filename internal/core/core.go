@@ -45,6 +45,9 @@ type Core struct {
 	nextSubscriber int
 	pending        []api.Event
 	warnings       []string // problems with the program's own files, found after opening
+	// structure is what the user's statements changed and is waiting to be
+	// read again, by database (structure.go).
+	structure map[structureKey]*structureWork
 
 	// Events are delivered by one dispatcher goroutine (review 26), outside
 	// every lock, so a subscriber may call the core from its callback; it must
@@ -80,6 +83,7 @@ func New(adapter m.Adapter, creds Credentials, store *config.Store, clock Clock,
 		stop:        stop,
 		profiles:    map[m.ProfileID]*profileState{},
 		subscribers: map[int]func(api.Event){},
+		structure:   map[structureKey]*structureWork{},
 		loadsNames:  true,
 
 		wake:         make(chan struct{}, 1),

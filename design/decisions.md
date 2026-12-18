@@ -54,6 +54,8 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 ## Queries on the other engines
 
+**A query that changes structure is followed by a targeted read, not a reload.** The text that ran is read per engine for `CREATE`, `ALTER`, `DROP`, `SELECT INTO`, `sp_rename` and `RENAME TABLE` (only statements before the first error count); the core then reads the names of each database they changed once and the detail and source of the named objects it holds or shows, through the usual gates, coalescing a script into one read per object. It happens at once in autocommit and on MySQL, after Commit inside a transaction, never after a rollback, and after a run whose end is unknown. Another `EXEC` on SQL Server reads the names only; dynamic SQL, procedures, functions, triggers, `DO` and `CALL` that change a table, and changes made by other programs are not detected: Refresh and refresh-on-focus cover those.
+
 **MySQL row edits write literals, not parameters.** The MySQL adapter sends parameters as user variables, which carry the session's collation and fail (1267) against columns of another; literals compare by the column's own. Parameters the user writes still go as user variables; a text value takes the character set and collation of the session's database, so it compares with that database's columns, and only a column given another collation can still meet the error.
 
 **MySQL counts changed rows, not matched ones.** An update is counted first with `SELECT COUNT(*) … FOR UPDATE` in the same transaction, so that writing a value a row already holds still counts as one row.

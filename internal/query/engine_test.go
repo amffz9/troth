@@ -39,6 +39,7 @@ type world struct {
 	lastSession *madeup.Session
 	lostNotice  int
 	now         time.Time
+	structure   [][]ChangedObject // what StructureChanged was told, call by call
 
 	// For results that come from a table (source_test.go): what is held of
 	// Sales, and how statements are answered.
@@ -173,6 +174,13 @@ func (w *world) SessionLost(Target) {
 	w.lostNotice++
 }
 func (w *world) QueryChanged(m.ProfileID, api.QueryID) {}
+
+// StructureChanged records what the host is told, one entry for each call.
+func (w *world) StructureChanged(target Target, objects []ChangedObject) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.structure = append(w.structure, slices.Clone(objects))
+}
 func (w *world) Now() time.Time {
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -147,7 +147,8 @@ func (c *Core) readDetail(ctx context.Context, profileID m.ProfileID, key m.Obje
 		database.details[key] = unit
 	}
 	unit.lastUsed = c.clock.Now()
-	inFlight := c.startReadLocked(profile, database, unit, false)
+	// After a change, a read that began before it is not joined.
+	inFlight := c.startReadLocked(profile, database, unit, from == afterStatement)
 	c.mu.Unlock()
 	result := c.wait(ctx, inFlight)
 
@@ -279,6 +280,12 @@ func (c *Core) Source(ctx context.Context, profileID m.ProfileID, key m.ObjectKe
 	if sourceIsGenerated(c.engineOf(profileID), key.Class) {
 		return c.generatedSource(ctx, profileID, key)
 	}
+	return c.readSource(ctx, profileID, key, byUser)
+}
+
+// readSource reads the text an object is kept as. A user's read may retry
+// readiness, as for a detail.
+func (c *Core) readSource(ctx context.Context, profileID m.ProfileID, key m.ObjectKey, from origin) (api.SourceView, error) {
 	if err := c.enter(); err != nil {
 		return api.SourceView{}, err
 	}
@@ -292,7 +299,7 @@ func (c *Core) Source(ctx context.Context, profileID m.ProfileID, key m.ObjectKe
 		c.mu.Unlock()
 		return api.SourceView{}, err
 	}
-	if !c.readyForReadLocked(ctx, profile, database) {
+	if !c.readAllowedLocked(ctx, profile, database, from) {
 		view := c.sourceViewLocked(profile, database, key)
 		c.mu.Unlock()
 		return view, nil
@@ -312,7 +319,7 @@ func (c *Core) Source(ctx context.Context, profileID m.ProfileID, key m.ObjectKe
 		database.sources[key] = unit
 	}
 	unit.lastUsed = c.clock.Now()
-	inFlight := c.startReadLocked(profile, database, unit, false)
+	inFlight := c.startReadLocked(profile, database, unit, from == afterStatement)
 	c.mu.Unlock()
 	result := c.wait(ctx, inFlight)
 
