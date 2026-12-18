@@ -1,0 +1,88 @@
+# Troth for VS Code
+
+Names from the database a folder is bound to in Troth: completion, hover and go to definition for `.sql` files and for SQL inside ordinary PHP strings. The extension is a thin client. Troth holds the catalog, the approvals and every rule; the extension never connects to a database, never sends anything over the network, and writes nothing into your workspace.
+
+## Install
+
+1. Install Troth (the desktop app) and start it. The extension looks for `troth.exe` in `%LOCALAPPDATA%\Programs\Troth` and `%ProgramFiles%\Troth`, then on `PATH` (macOS: `/Applications/Troth.app`; Linux: `troth` on `PATH`). To use another copy, set `troth.path` in your **user** settings. Workspace and folder settings are never read for this: a repository cannot choose the program that runs.
+2. Install the `.vsix`: `code --install-extension troth-vscode.vsix`.
+3. Trust the workspace. In Restricted Mode the extension is off and starts nothing.
+
+### Remote and WSL windows
+
+The extension is a *workspace* extension (`extensionKind: ["workspace"]`) and must run where the files are, because Troth places folders by their paths.
+
+- **WSL**: open the folder in WSL, then in the Extensions view choose **Install in WSL: <distribution>**. The extension runs inside the distribution, starts the Windows `troth.exe` through WSL interop (it looks in `/mnt/c/.../AppData/Local/Programs/Troth` and `/mnt/c/Program Files/Troth`, then `PATH`; or set `troth.path` to a `/mnt/c/...` path) and adds `WSL_DISTRO_NAME/u` to `WSLENV` so Troth knows the distribution. The working folder is also given as the workspace folder, which tells the proxy the distribution as well. If neither is known, the status says **Connect workspace** and no names are given.
+- Do **not** install it as a UI (local) extension for a WSL window: documents then arrive as `vscode-remote:` addresses, which Troth does not accept (only `file:` paths are placed).
+- SSH, containers and other remote hosts are not supported; the status item says so.
+- Virtual workspaces are not supported.
+
+## Bind a folder
+
+1. Open a `.sql` or `.php` file. The status bar shows `Troth · Not bound`.
+2. Click it and choose **Bind this folder...** (or run **Troth: Bind this folder...**).
+3. In Troth, approve the request: choose the connection and database for the folder. Nothing is approved from the editor.
+4. The status bar becomes, for example, `Troth · Local SQL / Billing · Read-only`.
+
+A shared `.troth/scope.toml` in the folder can map paths to targets; the extension sends its content to Troth when it opens and whenever it changes. Changed rules must be reviewed in Troth before they take effect.
+
+## What the status bar says
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `Troth · <connection> / <database> [· Read-only] [· Stale / Partial / Not read yet]` | Bound; names come from that database | Nothing |
+| `Troth · Troth is not running` | The desktop app is closed | Click, then **Start Troth** |
+| `Troth · Not bound` | The folder has no approved target | **Bind this folder...** |
+| `Troth · Approve in Troth` | A request is waiting | Approve it in Troth (requests expire after 15 minutes) |
+| `Troth · Reading rules` | Troth is waiting for `.troth/scope.toml`; it is sent again | Nothing |
+| `Troth · Rule file problem` | `.troth/scope.toml` cannot be read | Click, **Open the rule file**; the tooltip has the reason |
+| `Troth · Rules changed: review in Troth` | The rule file changed since approval | Review the change in Troth |
+| `Troth · Rule needs a target in Troth` | A rule names an alias that has no target yet | Choose one in Troth |
+| `Troth · Unavailable` | The connection is not open, or another database answers to the name | See the tooltip; open Troth |
+| `Troth · Connect workspace` | Troth cannot place the folder (path or WSL distribution unknown) | See the tooltip |
+| `Troth · No names for this file` | Not a SQL or PHP file Troth reads | Nothing |
+| `Troth · Restart needed` | Troth started after VS Code asked | **Troth: Restart the language server** |
+| `Troth · Not found` | `troth.exe` was not found | Install Troth or set `troth.path` |
+
+Untitled documents get nothing until they are saved as a file.
+
+## Commands
+
+All are in the Command Palette under **Troth**, and in the Quick Pick that opens when you click the status bar item:
+
+- **Explain target for this file** (writes to the *Troth* output channel: every rule that matched and why one won)
+- **Bind this folder...** and **Bind this file...** (ask Troth to approve; a target for one file is chosen in Troth)
+- **Open object in Troth** (the name at the cursor)
+- **Preview statement in Troth** (the selection, or the one statement at the cursor; nothing is run)
+- **Disconnect this folder** (explains where: Troth holds the approval)
+- **Complete here** (asks Troth alone and offers its names in a list; use it where another SQL extension owns suggestions)
+- **Start Troth**, **Restart the language server**
+
+Go to Definition on a table name opens a read-only `troth:` document with its columns and keys.
+
+## Settings
+
+All are user-level (application scope).
+
+| Setting | Default | |
+|---|---|---|
+| `troth.path` | empty | Full path of the Troth program |
+| `troth.suggestions.sql` | `false` | Offer Troth names automatically in `.sql` files. Off so another SQL extension can own suggestions; **Complete here** still works |
+| `troth.suggestions.php` | `true` | Offer Troth names automatically in SQL strings of PHP files |
+| `troth.builders` | `[]` | Query builder methods whose argument holds SQL: `{ "method": "where", "argument": 0, "kind": "condition" }`; `kind` is `table`, `columns`, `condition` or `raw`. Nothing is assumed to take SQL unless listed |
+| `troth.demo` | `false` | Development: reach `troth --demo` |
+
+## Privacy
+
+No telemetry, no network. Open document text goes to the local Troth program only, over standard input and output, and is held in memory there for the open document. The extension never logs document text.
+
+## Development
+
+```
+npm install
+npm run build        # esbuild bundle to out/extension.js
+npm run lint         # tsc --noEmit
+npm test             # unit tests (node's test runner)
+npm run test:integration   # builds the Go program, starts `troth --demo`, runs VS Code
+npm run package      # package/troth-vscode.vsix
+```

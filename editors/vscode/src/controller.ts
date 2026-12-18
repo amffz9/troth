@@ -1,0 +1,617 @@
+// The extension proper: starts `troth editor`, keeps rules and options sent,
+// shows the status bar item and the actions. All rules live in Troth; this
+// file only relays. It never logs document text and writes nothing into the
+// workspace.
+
+import { execFile, spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as vscode from 'vscode';
+import { LanguageClient, State as ClientState } from 'vscode-languageclient/node';
+import type { CompletionItem, CompletionList, ProvideCompletionItemsSignature } from 'vscode-languageclient/node';
+import { findExecutable, isWsl, proxyEnv, type Found } from './discovery.ts';
+import {
+  ERROR_CONTENT_MODIFIED,
+  ERROR_NOT_RUNNING,
+  type BindingResult,
+  type Builder,
+  type Explain,
+  type PreviewResult,
+  type Status,
+  type StatusChanged,
+} from './protocol.ts';
+import { RulesSync } from './rules.ts';
+import { advice, describe, describeLink, type Shown } from './status.ts';
+import { TROTH_SCHEME, partsFromWire, wireUriFrom } from './uris.ts';
+
+const LANGUAGES = ['sql', 'php'] as const;
+// The protocol takes file: URIs only (internal/editor/lsp/uri.go placeOf), so
+// vscode-remote documents are not selected; WSL windows run this extension in
+// the distribution, where documents are file: too.
+export const SELECTOR = LANGUAGES.map((language) => ({ scheme: 'file', language }));
+
+type Off = 'untrusted' | 'remote' | 'no-folder' | 'no-exe' | undefined;
+
+export class Troth implements vscode.Disposable {
+  private client: LanguageClient | undefined;
+  private starting: Promise<void> | undefined;
+  private off: Off;
+  private badSetting: string | undefined;
+  private found: Found | undefined;
+  private linkState: 'running' | 'not-running' | 'restart-needed' = 'running';
+  private linkMessage = '';
+  private shown: Shown | undefined;
+  private lastStatus: Status | undefined;
+  private refreshTimer: NodeJS.Timeout | undefined;
+  private refreshSeq = 0;
+  private readonly watchers = new Map<string, vscode.FileSystemWatcher>();
+  private readonly subs: vscode.Disposable[] = [];
+  private readonly item: vscode.StatusBarItem;
+  private readonly out: vscode.OutputChannel;
+  private readonly rules: RulesSync;
+
+  constructor() {
+    this.out = vscode.window.createOutputChannel('Troth');
+    this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
+    this.item.name = 'Troth';
+    this.item.command = 'troth.showActions';
+    this.rules = new RulesSync({
+      read: async (rootUri) => {
+        try {
+          return await vscode.workspace.fs.readFile(vscode.Uri.joinPath(vscode.Uri.parse(rootUri), '.troth', 'scope.toml'));
+        } catch (e) {
+          if (e instanceof vscode.FileSystemError && e.code === 'FileNotFound') return null;
+          throw e;
+        }
+      },
+      send: (rootUri, text) => {
+        void this.client?.sendNotification('troth/rules', { rootUri, text });
+      },
+    });
+  }
+
+  // ---- lifecycle -------------------------------------------------------
+
+  register(context: vscode.ExtensionContext): void {
+    const reg = (id: string, fn: () => unknown) => this.subs.push(vscode.commands.registerCommand(id, fn));
+    reg('troth.showActions', () => this.showActions());
+    reg('troth.explainTarget', () => this.explainTarget());
+    reg('troth.bindFolder', () => this.bind('folder'));
+    reg('troth.bindFile', () => this.bind('file'));
+    reg('troth.openObject', () => this.openObject());
+    reg('troth.previewStatement', () => this.previewStatement());
+    reg('troth.disconnectFolder', () => this.disconnectFolder());
+    reg('troth.completeHere', () => this.completeHere());
+    reg('troth.startTroth', () => this.startTroth());
+    reg('troth.restart', () => this.restart());
+
+    this.subs.push(
+      vscode.workspace.registerTextDocumentContentProvider(TROTH_SCHEME, { provideTextDocumentContent: (uri) => this.objectText(uri) }),
+      vscode.window.onDidChangeActiveTextEditor(() => this.scheduleRefresh()),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('troth.path') || e.affectsConfiguration('troth.demo')) void this.restart();
+        else if (e.affectsConfiguration('troth.builders')) void this.configure();
+      }),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => void this.start()),
+      vscode.workspace.onDidChangeWorkspaceFolders((e) => void this.foldersChanged(e)),
+      this.item,
+      this.out,
+    );
+    context.subscriptions.push(this);
+    void this.start();
+  }
+
+  dispose(): void {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    for (const w of this.watchers.values()) w.dispose();
+    this.watchers.clear();
+    for (const s of this.subs) s.dispose();
+    void this.client?.stop().catch(() => undefined);
+  }
+
+  private settings(): vscode.WorkspaceConfiguration {
+    return vscode.workspace.getConfiguration('troth');
+  }
+
+  /** Builders from the user's own settings; the workspace level is never read. */
+  private builders(): Builder[] {
+    const v = this.settings().inspect<unknown>('builders')?.globalValue;
+    if (!Array.isArray(v)) return [];
+    return v.filter(
+      (b): b is Builder =>
+        typeof b === 'object' && b !== null && typeof (b as Builder).method === 'string' && Number.isInteger((b as Builder).argument) && ['table', 'columns', 'condition', 'raw'].includes((b as Builder).kind),
+    );
+  }
+
+  private demo(): boolean {
+    return this.settings().inspect<boolean>('demo')?.globalValue === true;
+  }
+
+  private suggestions(language: string): boolean {
+    const key = language === 'php' ? 'php' : 'sql';
+    const v = this.settings().inspect<boolean>('suggestions.' + key);
+    return v?.globalValue ?? v?.defaultValue ?? key === 'php';
+  }
+
+  private async wslWindowsPaths(): Promise<{ wslWindowsLocalAppData?: string; wslWindowsProgramFiles?: string }> {
+    const ask = (name: string) =>
+      new Promise<string | undefined>((resolve) => {
+        execFile('cmd.exe', ['/c', `echo %${name}%`], { cwd: '/mnt/c', timeout: 4000, windowsHide: true }, (err, stdout) => {
+          const v = stdout?.toString().trim();
+          if (err || !v || v.includes('%')) return resolve(undefined);
+          execFile('wslpath', ['-u', v], { timeout: 4000 }, (e2, out2) => resolve(e2 ? undefined : out2.toString().trim() || undefined));
+        });
+      });
+    return { wslWindowsLocalAppData: await ask('LOCALAPPDATA'), wslWindowsProgramFiles: await ask('ProgramFiles') };
+  }
+
+  start(): Promise<void> {
+    this.starting ??= this.doStart().finally(() => {
+      this.starting = undefined;
+    });
+    return this.starting;
+  }
+
+  private async doStart(): Promise<void> {
+    if (this.client) return;
+    this.off = undefined;
+    this.found = undefined;
+    this.badSetting = undefined;
+    if (!vscode.workspace.isTrusted) {
+      this.off = 'untrusted';
+    } else if (vscode.env.remoteName !== undefined && vscode.env.remoteName !== 'wsl') {
+      this.off = 'remote';
+    } else if (!vscode.workspace.workspaceFolders?.length) {
+      this.off = 'no-folder';
+    }
+    if (this.off) return this.refresh();
+
+    const env = { platform: process.platform, env: process.env as Record<string, string | undefined> };
+    const userSet = !!this.settings().inspect<string>('path')?.globalValue;
+    const extra = isWsl(env) && !userSet ? await this.wslWindowsPaths() : undefined;
+    const result = findExecutable(this.settings(), env, { exists: (f) => fs.existsSync(f) }, extra);
+    if (!result.path) {
+      this.off = 'no-exe';
+      this.badSetting = 'badSetting' in result ? result.badSetting : undefined;
+      return this.refresh();
+    }
+    this.found = result;
+
+    const args = ['editor'];
+    if (this.demo()) args.push('--demo');
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    const client = new LanguageClient(
+      'troth',
+      'Troth',
+      {
+        command: result.path,
+        args,
+        // In WSL the proxy reads the distribution from its working folder too.
+        options: { env: proxyEnv(env), cwd: isWsl(env) ? folders[0]?.uri.fsPath : undefined },
+      },
+      {
+        documentSelector: SELECTOR,
+        initializationOptions: { builders: this.builders() },
+        outputChannel: this.out,
+        uriConverters: {
+          code2Protocol: (uri) => (uri.scheme === TROTH_SCHEME ? (wireUriFrom(uri) ?? uri.toString()) : uri.toString()),
+          protocol2Code: (value) => {
+            const p = partsFromWire(value);
+            return p ? vscode.Uri.from(p) : vscode.Uri.parse(value);
+          },
+        },
+        middleware: {
+          provideCompletionItem: (document, position, context, token, next) => this.provideCompletion(document, position, context, token, next),
+        },
+      },
+    );
+    client.onNotification('troth/statusChanged', (p: StatusChanged) => this.statusChanged(p));
+    client.onDidChangeState((e) => {
+      if (e.newState === ClientState.Running) {
+        this.rules.reset();
+        void this.syncRules(true).then(() => this.scheduleRefresh());
+      } else {
+        this.scheduleRefresh();
+      }
+    });
+    this.client = client;
+    try {
+      await client.start();
+    } catch {
+      this.out.appendLine('Troth: the language server could not be started.');
+      this.client = undefined;
+      this.off = 'no-exe';
+      this.badSetting = result.path;
+      return this.refresh();
+    }
+    this.watchFolders();
+    this.scheduleRefresh();
+  }
+
+  async restart(): Promise<void> {
+    const old = this.client;
+    this.client = undefined;
+    this.linkState = 'running';
+    for (const w of this.watchers.values()) w.dispose();
+    this.watchers.clear();
+    try {
+      await old?.stop();
+    } catch {
+      /* already stopped */
+    }
+    this.rules.reset();
+    await this.start();
+  }
+
+  private async foldersChanged(e: vscode.WorkspaceFoldersChangeEvent): Promise<void> {
+    if (!this.client) {
+      await this.start();
+      return;
+    }
+    for (const f of e.removed) {
+      this.watchers.get(f.uri.toString())?.dispose();
+      this.watchers.delete(f.uri.toString());
+      this.rules.forget(this.rootUri(f));
+    }
+    this.watchFolders();
+    for (const f of e.added) await this.rules.sync(this.rootUri(f), true);
+    this.scheduleRefresh();
+  }
+
+  private rootUri(f: vscode.WorkspaceFolder): string {
+    return this.client ? this.client.code2ProtocolConverter.asUri(f.uri) : f.uri.toString();
+  }
+
+  private watchFolders(): void {
+    for (const f of vscode.workspace.workspaceFolders ?? []) {
+      const key = f.uri.toString();
+      if (this.watchers.has(key)) continue;
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(f, '.troth/scope.toml'));
+      const again = () => void this.rules.sync(this.rootUri(f)).then(() => this.scheduleRefresh());
+      w.onDidChange(again);
+      w.onDidCreate(again);
+      w.onDidDelete(again);
+      this.watchers.set(key, w);
+    }
+  }
+
+  private async syncRules(force: boolean): Promise<void> {
+    const roots = (vscode.workspace.workspaceFolders ?? []).map((f) => this.rootUri(f));
+    await this.rules.syncAll(roots, force);
+  }
+
+  private async configure(): Promise<void> {
+    if (!this.client || this.client.state !== ClientState.Running) return;
+    try {
+      await this.client.sendRequest('troth/configure', { builders: this.builders() });
+    } catch {
+      this.out.appendLine('Troth: the builder settings could not be sent.');
+    }
+  }
+
+  // ---- completion ------------------------------------------------------
+
+  private async provideCompletion(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    context: vscode.CompletionContext,
+    token: vscode.CancellationToken,
+    next: ProvideCompletionItemsSignature,
+  ): Promise<vscode.CompletionItem[] | vscode.CompletionList | null | undefined> {
+    if (!this.suggestions(document.languageId)) return undefined; // then only "Troth: Complete here" asks
+    return next(document, position, context, token);
+  }
+
+  /** Asks Troth alone for names at the cursor and offers them in a Quick Pick. */
+  async completeHere(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || !this.applicable(editor.document)) return void vscode.window.showInformationMessage('Open a SQL or PHP file on disk to ask Troth for names.');
+    const client = this.client;
+    if (!client || client.state !== ClientState.Running) return this.notReady();
+    const doc = editor.document;
+    const pos = editor.selection.active;
+    let result: CompletionList | CompletionItem[] | null;
+    try {
+      const params = {
+        textDocument: { uri: client.code2ProtocolConverter.asUri(doc.uri) },
+        position: client.code2ProtocolConverter.asPosition(pos),
+        context: { triggerKind: 1 },
+      };
+      result = await client.sendRequest<CompletionList | CompletionItem[] | null>('textDocument/completion', params);
+    } catch (e) {
+      return void this.showError(e);
+    }
+    const items: CompletionItem[] = Array.isArray(result) ? result : (result?.items ?? []);
+    if (items.length === 0) {
+      const why = this.lastStatus ? advice(this.lastStatus.state, this.lastStatus.action, this.lastStatus.reason) : '';
+      return void vscode.window.showInformationMessage(('Troth has no names here. ' + why).trim());
+    }
+    const picked = await vscode.window.showQuickPick(
+      items.map((it) => ({ label: it.label, description: it.detail ?? '', item: it })),
+      { placeHolder: 'Names from Troth', matchOnDescription: true },
+    );
+    if (!picked) return;
+    const it = picked.item;
+    const conv = client.protocol2CodeConverter;
+    const te = it.textEdit;
+    let range: vscode.Range;
+    let text: string;
+    if (te && 'range' in te) {
+      range = conv.asRange(te.range);
+      text = te.newText;
+    } else if (te && 'replace' in te) {
+      range = conv.asRange(te.replace);
+      text = te.newText;
+    } else {
+      range = doc.getWordRangeAtPosition(pos) ?? new vscode.Range(pos, pos);
+      text = it.insertText ?? it.label;
+    }
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(doc.uri, range, text);
+    for (const extra of it.additionalTextEdits ?? []) edit.replace(doc.uri, conv.asRange(extra.range), extra.newText);
+    await vscode.workspace.applyEdit(edit);
+  }
+
+  // ---- status ----------------------------------------------------------
+
+  private applicable(doc: vscode.TextDocument | undefined): doc is vscode.TextDocument {
+    return !!doc && doc.uri.scheme === 'file' && (LANGUAGES as readonly string[]).includes(doc.languageId);
+  }
+
+  private statusChanged(p: StatusChanged): void {
+    if (p.state) {
+      this.linkState = p.state;
+      this.linkMessage = p.message ?? '';
+      if (p.state === 'restart-needed') {
+        void vscode.window.showInformationMessage('Troth is running now. Restart the language server to get names.', 'Restart').then((c) => c && this.restart());
+      }
+    }
+    this.scheduleRefresh();
+  }
+
+  scheduleRefresh(): void {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(() => void this.refresh(), 80);
+  }
+
+  async statusOf(doc: vscode.TextDocument): Promise<Status | undefined> {
+    const client = this.client;
+    if (!client || client.state !== ClientState.Running) return undefined;
+    const params = { textDocument: { uri: client.code2ProtocolConverter.asUri(doc.uri) } };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await client.sendRequest<Status>('troth/status', params);
+      } catch (e) {
+        const code = (e as { code?: number }).code;
+        if (code === ERROR_CONTENT_MODIFIED) continue;
+        if (code === ERROR_NOT_RUNNING) return { state: 'not-running', reason: '', action: 'start-troth' };
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+
+  private async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
+    const doc = vscode.window.activeTextEditor?.document;
+    if (!this.applicable(doc) || this.off === 'untrusted' || this.off === 'no-folder') return this.show(undefined);
+    if (this.off === 'remote') return this.show({ text: 'Troth \u00b7 Not available in this remote window', tooltip: 'Troth reaches the desktop app on this PC, from a local or WSL window only.', severity: 'normal', action: 'none' });
+    if (this.off === 'no-exe') {
+      const tip = this.badSetting ? `troth.path names a program that is not there: ${this.badSetting}` : 'Troth was not found. Install it, or set troth.path in your user settings.';
+      return this.show({ text: 'Troth \u00b7 Not found', tooltip: tip, severity: 'warning', action: 'none' });
+    }
+    if (!this.client || this.client.state !== ClientState.Running) return this.show({ text: 'Troth \u00b7 Starting', tooltip: '', severity: 'normal', action: 'none' });
+    const status = await this.statusOf(doc);
+    if (seq !== this.refreshSeq) return;
+    this.lastStatus = status;
+    if (!status) return this.show({ text: 'Troth \u00b7 No answer', tooltip: 'Troth did not answer; it will be asked again on the next change.', severity: 'warning', action: 'none' });
+    if (status.action === 'send-rules') void this.syncRules(true);
+    const link = this.linkState !== 'running' ? describeLink(this.linkState, this.linkMessage) : undefined;
+    this.show(link && (status.state === 'not-running' || this.linkState === 'restart-needed') ? link : describe(status));
+  }
+
+  private show(s: Shown | undefined): void {
+    this.shown = s;
+    if (!s) return this.item.hide();
+    this.item.text = s.text;
+    this.item.tooltip = s.tooltip;
+    this.item.backgroundColor = s.severity === 'error' ? new vscode.ThemeColor('statusBarItem.errorBackground') : s.severity === 'warning' ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+    this.item.show();
+  }
+
+  /** For the integration test: read-only views of what the extension holds. */
+  api() {
+    return {
+      statusText: () => (this.shown ? this.shown.text : ''),
+      clientState: () => (this.client ? ClientState[this.client.state] : 'none'),
+      off: () => this.off ?? '',
+      status: async (uri: vscode.Uri) => this.statusOf(await vscode.workspace.openTextDocument(uri)),
+      refresh: () => this.refresh(),
+      request: (method: string, params: unknown): Promise<unknown> => (this.client ? this.client.sendRequest(method, params) : Promise.reject(new Error('not started'))),
+      uriOf: (uri: vscode.Uri): string => (this.client ? this.client.code2ProtocolConverter.asUri(uri) : uri.toString()),
+    };
+  }
+
+  // ---- actions ---------------------------------------------------------
+
+  private notReady(): void {
+    const why =
+      this.off === 'no-exe'
+        ? this.badSetting
+          ? `troth.path names a program that is not there: ${this.badSetting}`
+          : 'Troth was not found. Install it or set troth.path in your user settings.'
+        : this.off === 'untrusted'
+          ? 'This workspace is not trusted, so Troth is off.'
+          : this.off === 'remote'
+            ? 'Troth works in local and WSL windows only.'
+            : 'Troth is not started.';
+    void vscode.window.showWarningMessage(why, ...(this.off === 'no-exe' ? ['Open settings'] : [])).then((c) => c && vscode.commands.executeCommand('workbench.action.openSettings', 'troth.path'));
+  }
+
+  private showError(e: unknown): void {
+    void vscode.window.showErrorMessage((e as { message?: string }).message ?? 'Troth could not do that.');
+  }
+
+  private current(): { client: LanguageClient; editor: vscode.TextEditor } | undefined {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || !this.applicable(editor.document)) {
+      void vscode.window.showInformationMessage('Open a SQL or PHP file on disk first.');
+      return undefined;
+    }
+    if (!this.client || this.client.state !== ClientState.Running) {
+      this.notReady();
+      return undefined;
+    }
+    return { client: this.client, editor };
+  }
+
+  private async showActions(): Promise<void> {
+    const cur = vscode.window.activeTextEditor;
+    if (!cur || !this.applicable(cur.document)) return;
+    if (!this.client || this.client.state !== ClientState.Running) return this.notReady();
+    const status = await this.statusOf(cur.document);
+    const file = vscode.workspace.asRelativePath(cur.document.uri, false).split('/').pop();
+    type Pick = vscode.QuickPickItem & { run?: () => unknown };
+    const items: Pick[] = [];
+    const action = status?.action ?? 'none';
+    if (action === 'start-troth') items.push({ label: 'Start Troth', description: 'Troth is not running', run: () => this.startTroth() });
+    if (action === 'fix-rules') items.push({ label: 'Open the rule file', description: status?.reason ?? '', run: () => this.openRuleFile(cur.document.uri) });
+    if (status && ['connect-workspace', 'wait', 'review-in-troth', 'bind-alias-in-troth', 'open-troth'].includes(action)) {
+      const text = advice(status.state, status.action, status.reason);
+      items.push({ label: text, run: () => void vscode.window.showInformationMessage(text) });
+    }
+    items.push(
+      { label: `Explain target for ${file}`, run: () => this.explainTarget() },
+      { label: 'Bind this folder...', description: 'Ask Troth to approve it', run: () => this.bind('folder') },
+      { label: 'Bind this file...', description: 'Overrides folder scope; chosen in Troth', run: () => this.bind('file') },
+      { label: 'Open object in Troth', description: 'The name at the cursor', run: () => this.openObject() },
+      { label: 'Preview statement in Troth', description: 'No execution', run: () => this.previewStatement() },
+      { label: 'Disconnect this folder', run: () => this.disconnectFolder() },
+    );
+    const picked = await vscode.window.showQuickPick(items, { placeHolder: this.shown?.text ?? 'Troth' });
+    await picked?.run?.();
+  }
+
+  private async openRuleFile(from: vscode.Uri): Promise<void> {
+    const folder = vscode.workspace.getWorkspaceFolder(from);
+    if (!folder) return;
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.joinPath(folder.uri, '.troth', 'scope.toml'));
+    } catch {
+      void vscode.window.showWarningMessage('The rule file could not be opened.');
+    }
+  }
+
+  async startTroth(): Promise<void> {
+    if (!this.found) return this.notReady();
+    try {
+      const child = spawn(this.found.path, this.demo() ? ['--demo'] : [], { detached: true, stdio: 'ignore' });
+      child.on('error', () => undefined);
+      child.unref();
+    } catch {
+      void vscode.window.showWarningMessage('Troth could not be started.');
+    }
+  }
+
+  async explainTarget(): Promise<void> {
+    const cur = this.current();
+    if (!cur) return;
+    let res: Explain;
+    try {
+      res = await cur.client.sendRequest<Explain>('troth/explainTarget', { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } });
+    } catch (e) {
+      return this.showError(e);
+    }
+    const o = this.out;
+    o.appendLine('');
+    o.appendLine(`Explain target for ${res.file ?? vscode.workspace.asRelativePath(cur.editor.document.uri)}`);
+    o.appendLine(`  State: ${res.state}. ${res.reason}`);
+    if (res.rootLabel) o.appendLine(`  Folder: ${res.rootLabel}`);
+    if (res.target) o.appendLine(`  Target: ${res.target.connection ?? ''} / ${res.target.databaseName ?? ''}${res.target.readOnly ? ' (read-only)' : ''}`);
+    if (res.catalog) o.appendLine(`  Catalog: ${res.catalog.freshness}${res.catalog.notes.length ? ' - ' + res.catalog.notes.join(' ') : ''}`);
+    for (const c of res.candidates) {
+      const where = [c.source, c.pattern, c.line ? `line ${c.line}` : ''].filter(Boolean).join(', ');
+      const to = c.target ? ` -> ${c.target.connection ?? ''} / ${c.target.databaseName ?? ''}` : '';
+      o.appendLine(`  ${c.won ? '*' : '-'} ${c.alias ?? 'folder default'} (${where})${to}: ${c.reason}`);
+    }
+    if (res.rules) {
+      o.appendLine(`  Rule file: ${res.rules.missing ? 'none' : res.rules.reviewed ? 'reviewed' : 'not reviewed'}${res.rules.problem ? '. ' + res.rules.problem : ''}`);
+      if (res.rules.paths.length || res.rules.aliases.length) o.appendLine(`  Changed: ${[...res.rules.paths, ...res.rules.aliases].join(', ')}`);
+    }
+    o.show(true);
+  }
+
+  async bind(what: 'folder' | 'file'): Promise<void> {
+    const cur = this.current();
+    if (!cur) return;
+    let res: BindingResult;
+    try {
+      res = await cur.client.sendRequest<BindingResult>('troth/requestBinding', { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } });
+    } catch (e) {
+      return this.showError(e);
+    }
+    this.scheduleRefresh();
+    const tail = what === 'file' ? ' A target for this one file is chosen in Troth once the folder is approved.' : '';
+    switch (res.state) {
+      case 'pending':
+        void vscode.window.showInformationMessage('Troth is waiting for you. Approve this folder in Troth.' + tail, 'Start Troth').then((c) => c && this.startTroth());
+        break;
+      case 'bound':
+        void vscode.window.showInformationMessage((res.reason || 'This folder is approved in Troth.') + tail);
+        break;
+      default:
+        void vscode.window.showWarningMessage(res.reason || 'Troth could not take the request.');
+    }
+  }
+
+  async openObject(): Promise<void> {
+    const cur = this.current();
+    if (!cur) return;
+    const conv = cur.client.code2ProtocolConverter;
+    try {
+      const r = await cur.client.sendRequest<{ delivered: boolean }>('troth/openInTroth', {
+        textDocument: { uri: conv.asUri(cur.editor.document.uri) },
+        position: conv.asPosition(cur.editor.selection.active),
+      });
+      if (!r.delivered) void vscode.window.showInformationMessage("Troth's window is not open. Start Troth and try again.", 'Start Troth').then((c) => c && this.startTroth());
+    } catch (e) {
+      this.showError(e);
+    }
+  }
+
+  async previewStatement(): Promise<void> {
+    const cur = this.current();
+    if (!cur) return;
+    const conv = cur.client.code2ProtocolConverter;
+    const sel = cur.editor.selection;
+    const params: Record<string, unknown> = { textDocument: { uri: conv.asUri(cur.editor.document.uri) }, show: true };
+    if (sel.isEmpty) params['position'] = conv.asPosition(sel.active);
+    else params['range'] = conv.asRange(sel);
+    try {
+      const r = await cur.client.sendRequest<PreviewResult>('troth/previewStatement', params);
+      const why = r.reasons.filter((x) => x !== '').join(' ');
+      void vscode.window.showInformationMessage(r.shown ? 'Shown in Troth. Nothing was run.' : `Troth's window is not open, so the preview was not shown. Nothing was run. ${why}`.trim());
+    } catch (e) {
+      this.showError(e);
+    }
+  }
+
+  async disconnectFolder(): Promise<void> {
+    // The editor link has no request that revokes a folder: Server.RevokeEditorGrant
+    // (internal/editor/lsp/server.go) is reachable from Troth's own window only.
+    void vscode.window.showInformationMessage('Disconnecting a folder is done in Troth, which holds the approval. Remove the folder there; names stop at once.', 'Start Troth').then((c) => c && this.startTroth());
+  }
+
+  // ---- troth: documents ------------------------------------------------
+
+  private async objectText(uri: vscode.Uri): Promise<string> {
+    const wire = wireUriFrom(uri);
+    if (!wire) return '-- Troth cannot read this object address.\n';
+    if (!this.client || this.client.state !== ClientState.Running) return '-- Troth is not connected.\n';
+    try {
+      const r = await this.client.sendRequest<{ text: string }>('troth/objectText', { uri: wire });
+      return r.text;
+    } catch (e) {
+      return `-- ${(e as { message?: string }).message ?? 'Troth could not show this object.'}\n`;
+    }
+  }
+}

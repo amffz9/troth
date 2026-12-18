@@ -1,0 +1,192 @@
+// Runs inside the extension host. Folder `unbound` is not approved; folder
+// `bound` is approved (the grants file was prepared by runTest.ts) for the
+// demo's billing-dev / Billing.
+
+import * as assert from 'node:assert/strict';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+
+interface Api {
+  statusText(): string;
+  clientState(): string;
+  off(): string;
+  status(uri: vscode.Uri): Promise<{ state: string; action: string; request?: string; target?: { connection?: string; databaseName?: string } } | undefined>;
+  request(method: string, params: unknown): Promise<any>;
+  uriOf(uri: vscode.Uri): string;
+  refresh(): Promise<void>;
+}
+
+async function until<T>(what: string, fn: () => Promise<T | undefined | false> | T | undefined | false, ms = 30000): Promise<T> {
+  const end = Date.now() + ms;
+  let last: unknown;
+  while (Date.now() < end) {
+    try {
+      const v = await fn();
+      if (v) return v;
+      last = 'last value ' + JSON.stringify(v);
+    } catch (e) {
+      last = e;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`timed out waiting for ${what}${last ? ': ' + String(last) : ''}`);
+}
+
+const tests: [string, (api: Api, unbound: vscode.Uri, bound: vscode.Uri) => Promise<void>][] = [];
+const test = (name: string, fn: (api: Api, unbound: vscode.Uri, bound: vscode.Uri) => Promise<void>) => tests.push([name, fn]);
+
+function php(dir: vscode.Uri) {
+  return vscode.Uri.joinPath(dir, 'src', 'Orders.php');
+}
+function sql(dir: vscode.Uri) {
+  return vscode.Uri.joinPath(dir, 'query.sql');
+}
+async function open(uri: vscode.Uri): Promise<vscode.TextEditor> {
+  const doc = await vscode.workspace.openTextDocument(uri);
+  return vscode.window.showTextDocument(doc);
+}
+function afterDot(doc: vscode.TextDocument, needle: string): vscode.Position {
+  const text = doc.getText();
+  return doc.positionAt(text.indexOf(needle) + needle.length);
+}
+async function complete(uri: vscode.Uri, pos: vscode.Position): Promise<string[]> {
+  const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', uri, pos);
+  return list.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+}
+
+test('starts the real proxy and reaches the demo app', async (api) => {
+  await until('client running', () => api.clientState() === 'Running');
+  assert.equal(api.off(), '');
+});
+
+test('unbound folder: status is unbound with action bind-folder, status bar says so', async (api, unbound) => {
+  const editor = await open(php(unbound));
+  const s = await until('unbound status', async () => {
+    const st = await api.status(editor.document.uri);
+    return st && st.state === 'unbound' ? st : undefined;
+  });
+  assert.equal(s.action, 'bind-folder');
+  await api.refresh();
+  assert.match(api.statusText(), /^Troth \u00b7 Not bound/);
+});
+
+test('unbound folder: completion in a PHP string returns no names', async (api, unbound) => {
+  const editor = await open(php(unbound));
+  const labels = await complete(editor.document.uri, afterDot(editor.document, 'SELECT o.'));
+  for (const column of ['Id', 'Number', 'CustomerId', 'CreatedAt', 'Total', 'ArchiveId']) assert.ok(!labels.includes(column), 'unexpected name ' + column);
+});
+
+test('bind this folder: request is pending, status says approve in Troth', async (api, unbound) => {
+  const editor = await open(php(unbound));
+  await vscode.commands.executeCommand('troth.bindFolder');
+  const s = await until('pending status', async () => {
+    const st = await api.status(editor.document.uri);
+    return st && st.state === 'pending' ? st : undefined;
+  });
+  assert.equal(s.action, 'wait');
+  assert.ok(s.request);
+  await api.refresh();
+  assert.match(api.statusText(), /^Troth \u00b7 Approve in Troth/);
+});
+
+test('bound folder: status bar shows the target', async (api, _u, bound) => {
+  const editor = await open(php(bound));
+  const s = await until('bound status', async () => {
+    const st = await api.status(editor.document.uri);
+    if (st?.state !== 'bound') throw new Error('status ' + JSON.stringify(st));
+    return st;
+  });
+  assert.equal(s.target?.databaseName, 'Billing');
+  await until('status bar text', async () => {
+    await api.refresh();
+    return api.statusText().startsWith('Troth \u00b7 billing-dev / Billing');
+  });
+});
+
+test('regression: PHP string, `o.` completes the columns of Billing.dbo.Orders only', async (api, _u, bound) => {
+  const editor = await open(php(bound));
+  const pos = afterDot(editor.document, 'SELECT o.');
+  const labels = await until('Billing columns', async () => {
+    const l = await complete(editor.document.uri, pos);
+    return l.includes('CustomerId') ? l : undefined;
+  });
+  for (const c of ['Id', 'Number', 'CustomerId', 'CreatedAt', 'Total']) assert.ok(labels.includes(c), 'missing ' + c);
+  for (const c of ['ArchiveId', 'OrderId', 'ArchivedAt']) assert.ok(!labels.includes(c), 'Archive column offered: ' + c);
+});
+
+test('SQL file: automatic suggestions are off by default, Troth answers when asked directly', async (api, _u, bound) => {
+  const editor = await open(sql(bound));
+  const pos = afterDot(editor.document, 'SELECT o.');
+  const labels = await complete(editor.document.uri, pos);
+  assert.ok(!labels.includes('CustomerId'), 'Troth suggested automatically in sql');
+  const res = await until('explicit completion', async () => {
+    const r = await api.request('textDocument/completion', { textDocument: { uri: api.uriOf(editor.document.uri) }, position: { line: pos.line, character: pos.character }, context: { triggerKind: 1 } });
+    const items = Array.isArray(r) ? r : (r?.items ?? []);
+    return items.length ? items : undefined;
+  });
+  assert.ok(res.some((i: { label: string }) => i.label === 'CustomerId'));
+});
+
+test('go to definition opens a read-only troth: document with the object text', async (api, _u, bound) => {
+  const editor = await open(php(bound));
+  const pos = afterDot(editor.document, 'Billing.dbo.Ord');
+  const locations = await until('definition', async () => {
+    const l = await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>('vscode.executeDefinitionProvider', editor.document.uri, pos);
+    return l && l.length ? l : undefined;
+  });
+  const first = locations[0]!;
+  const uri = 'targetUri' in first ? first.targetUri : first.uri;
+  assert.equal(uri.scheme, 'troth');
+  const doc = await vscode.workspace.openTextDocument(uri);
+  assert.match(doc.getText(), /CustomerId/);
+});
+
+test('troth: documents are not served for addresses the server does not know', async () => {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse('troth://object/p-nope/none/dbo/Nothing'));
+  assert.match(doc.getText(), /^-- /);
+});
+
+test('rule file: saved in an approved folder, sent, and the server suspends the grant until reviewed', async (api, _u, bound) => {
+  const editor = await open(php(bound));
+  const explain = () => api.request('troth/explainTarget', { textDocument: { uri: api.uriOf(editor.document.uri) } });
+  await until('rules known as missing', async () => (await explain()).rules?.missing === true);
+  const file = vscode.Uri.joinPath(bound, '.troth', 'scope.toml');
+  await vscode.workspace.fs.writeFile(file, new TextEncoder().encode('[[rule]]\npath = "src/**/*.php"\ntarget = "billing"\n'));
+  const s = await until('suspended after the rule file changed', async () => {
+    const st = await api.status(editor.document.uri);
+    return st?.state === 'suspended' ? st : undefined;
+  });
+  assert.equal(s.action, 'review-in-troth');
+  await api.refresh();
+  assert.match(api.statusText(), /review in Troth/);
+  await vscode.workspace.fs.delete(file);
+  await until('bound again after the file is deleted', async () => (await api.status(editor.document.uri))?.state === 'bound');
+  await vscode.workspace.fs.delete(vscode.Uri.joinPath(bound, '.troth'), { recursive: true });
+});
+
+test('untitled documents get no status', async (api) => {
+  const doc = await vscode.workspace.openTextDocument({ language: 'sql', content: 'SELECT 1' });
+  await vscode.window.showTextDocument(doc);
+  await api.refresh();
+  assert.equal(api.statusText(), '');
+});
+
+export async function run(): Promise<void> {
+  const ext = vscode.extensions.getExtension('troth.troth');
+  assert.ok(ext, 'extension not found');
+  const api = (await ext.activate()) as Api ?? (ext.exports as Api);
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const byName = (n: string) => folders.find((f) => path.basename(f.uri.fsPath) === n)!.uri;
+  assert.equal(folders.length, 2, 'multi-root fixture expected');
+  let failed = 0;
+  for (const [name, fn] of tests) {
+    try {
+      await fn(api, byName('unbound'), byName('bound'));
+      console.log('  ok   ', name);
+    } catch (e) {
+      failed++;
+      console.log('  FAIL ', name, '\n       ', (e as Error).message);
+    }
+  }
+  if (failed) throw new Error(`${failed} of ${tests.length} integration tests failed`);
+}

@@ -1,0 +1,168 @@
+{
+  "name": "troth",
+  "displayName": "Troth",
+  "description": "Names from the database a folder is bound to in Troth: completion, hover and definition for SQL files and SQL in PHP strings.",
+  "version": "0.1.0",
+  "publisher": "troth",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:sql",
+    "onLanguage:php"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Troth starts a program and sends open files to it. It does neither in a workspace you have not trusted."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Troth reads files on disk and cannot place a virtual workspace."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "troth.showActions",
+        "title": "Show actions",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.explainTarget",
+        "title": "Explain target for this file",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.bindFolder",
+        "title": "Bind this folder...",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.bindFile",
+        "title": "Bind this file...",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.openObject",
+        "title": "Open object in Troth",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.previewStatement",
+        "title": "Preview statement in Troth",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.disconnectFolder",
+        "title": "Disconnect this folder",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.completeHere",
+        "title": "Complete here",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.startTroth",
+        "title": "Start Troth",
+        "category": "Troth"
+      },
+      {
+        "command": "troth.restart",
+        "title": "Restart the language server",
+        "category": "Troth"
+      }
+    ],
+    "configuration": {
+      "title": "Troth",
+      "properties": {
+        "troth.path": {
+          "type": "string",
+          "scope": "application",
+          "default": "",
+          "markdownDescription": "Full path of the Troth program (`troth.exe`). Leave empty to use the default install location or `PATH`. Only your user settings are read; a workspace or folder setting is ignored."
+        },
+        "troth.suggestions.sql": {
+          "type": "boolean",
+          "scope": "application",
+          "default": false,
+          "markdownDescription": "Offer Troth names automatically in SQL files. Off by default so another SQL extension can own suggestions; use **Troth: Complete here** to ask Troth alone."
+        },
+        "troth.suggestions.php": {
+          "type": "boolean",
+          "scope": "application",
+          "default": true,
+          "markdownDescription": "Offer Troth names automatically inside SQL strings in PHP files."
+        },
+        "troth.builders": {
+          "type": "array",
+          "scope": "application",
+          "default": [],
+          "markdownDescription": "Query builder methods whose argument holds SQL. Nothing is assumed to take SQL unless listed here. `kind` is `table`, `columns`, `condition` or `raw`.",
+          "items": {
+            "type": "object",
+            "required": [
+              "method",
+              "argument",
+              "kind"
+            ],
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "argument": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "table",
+                  "columns",
+                  "condition",
+                  "raw"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "troth.demo": {
+          "type": "boolean",
+          "scope": "application",
+          "default": false,
+          "markdownDescription": "For development: start the proxy with `--demo` so it reaches `troth --demo`."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "lint": "tsc --noEmit -p .",
+    "test": "node --no-warnings --test \"test/unit/*.test.ts\"",
+    "test:integration": "node esbuild.mjs --tests && node out/test/runTest.js",
+    "package": "npm run build && node -e \"require('fs').mkdirSync('package',{recursive:true})\" && vsce package --no-dependencies --skip-license --allow-missing-repository -o package/troth-vscode.vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.91.0",
+    "@vscode/test-electron": "^2.5.2",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  }
+}
