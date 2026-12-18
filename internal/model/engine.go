@@ -15,6 +15,10 @@ type EngineInfo struct {
 	// CrossDatabase is set when one statement can name another database of the
 	// same server.
 	CrossDatabase bool `json:"crossDatabase"`
+	// EmptyTables is set when a table or view may have no columns at all, as
+	// CREATE TABLE t () makes in PostgreSQL. Elsewhere a read that returns a
+	// table without columns is treated as failed.
+	EmptyTables bool `json:"emptyTables"`
 	// SystemDatabases belong to the engine itself. They are used only when the
 	// user names them in the connection.
 	SystemDatabases []string `json:"systemDatabases"`
@@ -25,7 +29,7 @@ var engines = []EngineInfo{
 		SystemDatabases: []string{"master", "model", "msdb", "tempdb"}},
 	// PostgreSQL's "postgres" database is an ordinary one that people use, and
 	// its templates accept no connections, so it has none to leave out.
-	{ID: EnginePostgres, Name: "PostgreSQL", DefaultPort: 5432, Schemas: true},
+	{ID: EnginePostgres, Name: "PostgreSQL", DefaultPort: 5432, Schemas: true, EmptyTables: true},
 	{ID: EngineMySQL, Name: "MySQL or MariaDB", DefaultPort: 3306, CrossDatabase: true,
 		SystemDatabases: []string{"mysql", "information_schema", "performance_schema", "sys"}},
 	{ID: EngineSQLite, Name: "SQLite", FileBased: true},

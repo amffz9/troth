@@ -25,8 +25,11 @@ func detectEditorOrigin() EditorOrigin {
 // nobody else, access; the list is protected so nothing is inherited. Remote
 // clients are rejected. The first instance is created with
 // FILE_FLAG_FIRST_PIPE_INSTANCE, so the program fails rather than join a pipe
-// that someone else made first. A client checks the owner and the access list
-// before it sends anything.
+// that someone else made first. Later instances cannot carry that flag, so
+// each is checked as a client checks the pipe: should all instances have
+// closed and someone else made the pipe meanwhile, the new one would join
+// theirs. The server also checks the account of every client that connects,
+// and a client checks the owner and the access list before it sends anything.
 
 const pipeBufferSize = 64 << 10
 
@@ -43,6 +46,7 @@ type pipeListener struct {
 	path   string
 	path16 *uint16
 	attrs  *windows.SecurityAttributes
+	user   *windows.SID // the only account whose pipe and clients are accepted
 
 	acceptMu sync.Mutex // one Accept at a time; Close waits for it
 	stop     windows.Handle
@@ -87,7 +91,7 @@ func listenEditor(name, _ string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &pipeListener{path: path, path16: path16,
+	l := &pipeListener{path: path, path16: path16, user: sid,
 		attrs: &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: descriptor}}
 	if l.next, err = l.instance(true); err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_PIPE_BUSY) {
@@ -112,9 +116,39 @@ func (l *pipeListener) instance(first bool) (windows.Handle, error) {
 	if first {
 		flags |= windows.FILE_FLAG_FIRST_PIPE_INSTANCE
 	}
-	return windows.CreateNamedPipe(l.path16, flags,
+	h, err := windows.CreateNamedPipe(l.path16, flags,
 		windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
 		windows.PIPE_UNLIMITED_INSTANCES, pipeBufferSize, pipeBufferSize, 0, l.attrs)
+	if err != nil || first {
+		return h, err
+	}
+	// A later instance takes the descriptor of the pipe it joins, not ours.
+	if err := checkEditorPipe(h, l.user); err != nil {
+		windows.CloseHandle(h)
+		return 0, err
+	}
+	return h, nil
+}
+
+// pipeClientIs reports whether the process at the other end of a connected
+// instance runs as user. A client that cannot be identified is refused.
+func pipeClientIs(h windows.Handle, user *windows.SID) bool {
+	var pid uint32
+	if windows.GetNamedPipeClientProcessId(h, &pid) != nil {
+		return false
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(process)
+	var token windows.Token
+	if windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token) != nil {
+		return false
+	}
+	defer token.Close()
+	tu, err := token.GetTokenUser()
+	return err == nil && tu.User.Sid.Equals(user)
 }
 
 func (l *pipeListener) Accept() (net.Conn, error) {
@@ -141,8 +175,9 @@ func (l *pipeListener) Accept() (net.Conn, error) {
 		if errors.Is(err, errStopped) {
 			return nil, net.ErrClosed
 		}
-		if err != nil {
-			// The client went away before it was served; offer the instance again.
+		if err != nil || !pipeClientIs(l.next, l.user) {
+			// The client went away before it was served, or runs as another
+			// account; offer the instance again.
 			_ = windows.DisconnectNamedPipe(l.next)
 			continue
 		}

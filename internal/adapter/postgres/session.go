@@ -27,15 +27,30 @@ type session struct {
 	features *serverFeatures // what the server behind this session has; nil until asked (read.go)
 
 	idleTimer *time.Timer // set while the session waits in its pool
+	// stillWorking is set when runOn gave up on work that still reads from
+	// the driver's connection; it is closed when that work has ended.
+	stillWorking chan struct{}
+	closeOnce    sync.Once
 }
 
 // close ends the login at once. The socket is closed first, so that nothing
-// waits for the server.
+// waits for the server. The driver's connection is closed by one goroutine
+// only: a read that fails closes it too, and two closes at once panic. So
+// while work still reads, it is closed once the work has ended.
 func (s *session) close() {
-	if s.socket != nil {
-		s.socket.Close()
-	}
-	s.pg.Close(context.Background())
+	s.closeOnce.Do(func() {
+		if s.socket != nil {
+			s.socket.Close()
+		}
+		if working := s.stillWorking; working != nil {
+			go func() {
+				<-working
+				s.pg.Close(context.Background())
+			}()
+			return
+		}
+		s.pg.Close(context.Background())
+	})
 }
 
 // catalogPool keeps the sessions that read one database's structure.
@@ -226,7 +241,11 @@ func (c *conn) runOn(ctx context.Context, s *session, work func(context.Context,
 	defer stopWork()
 	go endWorkOnSocketFailure(workCtx, stopWork, s.socket)
 	done := make(chan error, 1)
-	go func() { done <- work(workCtx, s) }()
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		done <- work(workCtx, s)
+	}()
 
 	var err error
 	select {
@@ -235,8 +254,10 @@ func (c *conn) runOn(ctx context.Context, s *session, work func(context.Context,
 		select {
 		case err = <-done:
 		case <-time.After(c.opts.Grace):
+			// The work still reads from the driver's connection, so close
+			// waits for it to end before closing that (close).
+			s.stillWorking = finished
 			s.close()
-			go func() { <-done }()
 			return &model.Error{Kind: model.ErrDeadline, Message: "the call did not finish before its deadline; the session was closed"}
 		}
 	}

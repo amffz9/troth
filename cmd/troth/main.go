@@ -79,12 +79,13 @@ func run(args []string) int {
 		return 1
 	}
 	defer core.Close()
-	_, stopEditorLink := startEditorLink(core, folders.Config, name, logger)
+	editors, stopEditorLink := startEditorLink(core, folders.Config, name, logger)
 	defer stopEditorLink()
-	_, stopMCP := startMCP(core, folders.Config, name, logger)
+	mcpHub, stopMCP := startMCP(core, folders.Config, name, logger)
 	defer stopMCP()
 	bridge := shell.NewBridge(core, shell.Info{Platform: platform.Current(), Demo: isFake, Version: version})
 	defer bridge.Close()
+	bridge.Attach(shell.Services{Editors: editors, MCP: mcpHub, Bring: activation.Request})
 
 	if dev.enabled() {
 		if err := dev.run(context.Background(), bridge, frontend.Dist()); err != nil {

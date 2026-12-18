@@ -1,8 +1,6 @@
 package complete
 
 import (
-	"strings"
-
 	"troth/internal/sqltext"
 )
 
@@ -44,12 +42,6 @@ var dataTypes = []string{"int", "bigint", "smallint", "tinyint", "bit", "decimal
 	"date", "datetime2", "datetime", "datetimeoffset", "smalldatetime", "time", "varchar(50)", "varchar(max)", "nvarchar(50)",
 	"nvarchar(max)", "char(10)", "nchar(10)", "varbinary(max)", "uniqueidentifier", "xml", "sql_variant"}
 
-// quoteName puts a name in brackets if it cannot stand without them.
-func quoteName(name string) string {
-	tokens := sqltext.Tokens(name)
-	isPlain := len(tokens) == 1 && tokens[0].Kind == sqltext.Word && tokens[0].Text == name && !tokens[0].IsKeyword()
-	if isPlain {
-		return name
-	}
-	return "[" + strings.ReplaceAll(name, "]", "]]") + "]"
-}
+// quote puts a name in the dialect's quotes if it cannot stand without them:
+// [x] in T-SQL, "x" in PostgreSQL and SQLite, `x` in MySQL.
+func (a *answer) quote(name string) string { return a.d.QuoteName(name) }

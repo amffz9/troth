@@ -58,10 +58,17 @@ func (e *Engine) beginIfWanted(ctx context.Context, session *openSession, receiv
 		return nil
 	}
 	why := ""
+	use := transactionsIn(batch)
+	if use.atOnce != nil && mode != api.KeepAtOnce {
+		e.say(receiver.run, "MySQL keeps %s at once, outside any transaction.", use.atOnce.First)
+		if !use.uncovered {
+			return nil // a transaction would only be committed by it
+		}
+	}
 	switch {
-	case mode == api.AskBeforeKeeping && transactionsIn(batch).uncovered:
+	case mode == api.AskBeforeKeeping && use.uncovered:
 		why = "This can change data, so Troth opened a transaction."
-	case mode == api.ManualTransaction && (!beginsTransaction(batch.Statements[0]) || transactionsIn(batch).uncovered):
+	case mode == api.ManualTransaction && (!beginsTransaction(batch.Statements[0]) || use.uncovered):
 		why = "Transaction opened."
 	default:
 		return nil
@@ -74,7 +81,7 @@ func (e *Engine) beginIfWanted(ctx context.Context, session *openSession, receiv
 	if tab.session == session {
 		tab.transaction = opened
 	}
-	receiver.run.add(api.RunMessage{Text: why + " Nothing is kept until you commit."})
+	receiver.run.add(api.RunMessage{Text: why + " Nothing is kept until you commit." + session.target.dialect().Opened()})
 	e.mu.Unlock()
 	return nil
 }

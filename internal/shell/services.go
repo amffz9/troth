@@ -1,0 +1,66 @@
+package shell
+
+import (
+	"troth/internal/api"
+)
+
+// Services are the parts of the program beside the core that the window
+// manages: the editor link's approvals and the MCP switch. Either may be nil
+// when its link could not start; the calls for it then say so.
+type Services struct {
+	Editors api.Editors
+	MCP     api.MCP
+	// Bring brings the window forward, for an editor that asks Troth to show
+	// something. Nil without a desktop window.
+	Bring func()
+}
+
+// Attach gives the bridge the services and passes their changes to the
+// window as events of their own. Call it before the window asks, once for
+// each service.
+func (b *Bridge) Attach(s Services) {
+	var cancels []func()
+	if s.Editors != nil {
+		cancels = append(cancels,
+			s.Editors.SubscribeEditors(func(api.EditorEvent) { b.add(seqEvent{Editors: true}) }),
+			s.Editors.OnEditorOpen(func(open api.EditorOpen) {
+				b.add(seqEvent{EditorOpen: &open})
+				b.mu.Lock()
+				bring := b.services.Bring
+				b.mu.Unlock()
+				if bring != nil {
+					go bring() // the event is recorded first, so the window finds it when it comes forward
+				}
+			}))
+	}
+	if s.MCP != nil {
+		cancels = append(cancels, s.MCP.SubscribeMCP(func(api.MCPEvent) { b.add(seqEvent{MCP: true}) }))
+	}
+	b.mu.Lock()
+	// Each call adds what it names, so the parts of a program can be
+	// attached one by one.
+	if s.Editors != nil {
+		b.services.Editors = s.Editors
+	}
+	if s.MCP != nil {
+		b.services.MCP = s.MCP
+	}
+	if s.Bring != nil {
+		b.services.Bring = s.Bring
+	}
+	b.serviceCancels = append(b.serviceCancels, cancels...)
+	b.mu.Unlock()
+}
+
+// editors and mcp return the attached services, or nil.
+func (b *Bridge) editors() api.Editors {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.services.Editors
+}
+
+func (b *Bridge) mcp() api.MCP {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.services.MCP
+}

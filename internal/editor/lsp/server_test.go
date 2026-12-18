@@ -31,12 +31,12 @@ func TestPendingRequestsBoundedAndExpiring(t *testing.T) {
 		}
 		return id
 	}
-	first := srv.ask(rootN(0), "Zed")
-	if again := srv.ask(rootN(0), "Zed"); again != first {
+	first := srv.ask(rootN(0), "Zed", "")
+	if again := srv.ask(rootN(0), "Zed", ""); again != first {
 		t.Fatal("a second ask for the same folder made a second request")
 	}
 	for i := 1; i <= maxRequests; i++ {
-		srv.ask(rootN(i), "Zed")
+		srv.ask(rootN(i), "Zed", "")
 	}
 	reqs := srv.EditorRequests(ctx)
 	if len(reqs) != maxRequests || reqs[0].Root == "local:/work/p0" {
@@ -51,12 +51,12 @@ func TestPendingRequestsBoundedAndExpiring(t *testing.T) {
 	if reqs := srv.EditorRequests(ctx); len(reqs) != 0 {
 		t.Fatalf("expired requests stayed: %d", len(reqs))
 	}
-	id := srv.ask(rootN(99), "Zed")
+	id := srv.ask(rootN(99), "Zed", "")
 	if err := srv.DismissEditorRequest(ctx, id); err != nil || len(srv.EditorRequests(ctx)) != 0 {
 		t.Fatalf("dismiss: %v", err)
 	}
 	// A target Troth does not have is refused.
-	id = srv.ask(rootN(98), "Zed")
+	id = srv.ask(rootN(98), "Zed", "")
 	if _, err := srv.ApproveEditorRequest(ctx, id, api.EditorTarget{Profile: "p1", Database: "nope"}); err == nil {
 		t.Fatal("approved for a database Troth does not have")
 	}
@@ -74,7 +74,7 @@ func TestGrantsPersistAndNotify(t *testing.T) {
 	events := make(chan api.EditorEvent, 10)
 	cancel := srv.SubscribeEditors(func(e api.EditorEvent) { events <- e })
 	root, _ := scope.ParseRootIdentity("local:/work/shop")
-	id := srv.ask(root, "Zed")
+	id := srv.ask(root, "Zed", "")
 	if _, err := srv.ApproveEditorRequest(ctx, id, api.EditorTarget{Profile: "p1", Database: "b1", Also: []m.DatabaseID{"a1"}}); err != nil {
 		t.Fatal(err)
 	}

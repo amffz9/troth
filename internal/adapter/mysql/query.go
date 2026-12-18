@@ -29,6 +29,7 @@ type querySession struct {
 	session *sql.Conn
 	socket  *watchedSocket
 	facts   *serverFacts // of the server this session reached, with its CONNECTION_ID()
+	careful bool         // its settings are set again before every batch (query_run.go)
 
 	closeOnce sync.Once
 	closeErr  error
@@ -62,11 +63,10 @@ func (c *conn) OpenQuery(ctx context.Context, db model.DatabaseRef, options mode
 		return nil, err
 	}
 	if options.Careful {
-		for _, statement := range carefulStatements(query.facts.mariaDB) {
-			if err := query.own(ctx, statement); err != nil {
-				query.Close()
-				return nil, err
-			}
+		query.careful = true
+		if err := query.beCareful(ctx); err != nil {
+			query.Close()
+			return nil, err
 		}
 	}
 	return query, nil
@@ -80,6 +80,18 @@ const (
 	carefulLockSeconds      = 10
 	carefulStatementSeconds = 60
 )
+
+// beCareful sets the careful settings. It is done again before every batch,
+// so that the session is read-only at the server whatever a batch before
+// managed to set, independently of the gate that checks the text.
+func (q *querySession) beCareful(ctx context.Context) error {
+	for _, statement := range carefulStatements(q.facts.mariaDB) {
+		if err := q.own(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func carefulStatements(mariaDB bool) []string {
 	limit := fmt.Sprintf("SET SESSION max_execution_time = %d", carefulStatementSeconds*1000)
@@ -283,8 +295,10 @@ func rightsSQL(mariaDB bool) string {
 }
 
 // Rights lists what this login may change here, from its grants. When the
-// session's transactions are read-only, or the server is, only what that
-// does not stop is listed (grants.go).
+// server is read-only, only what that does not stop is listed (grants.go).
+// The session's own read-only transactions do not count: the careful
+// session sets them itself, and the login could set them back
+// (model.QuerySession.Rights).
 func (q *querySession) Rights(ctx context.Context) ([]string, error) {
 	grantSets, err := q.ask(ctx, grantsSQL)
 	if err != nil {
@@ -302,7 +316,7 @@ func (q *querySession) Rights(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	f := fieldsOf("rights", stateSets[0], 0)
-	readOnly := f.flag("session_read_only") || f.flag("super_read_only") || f.flag("server_read_only") && !granted.isAdministrator()
+	readOnly := f.flag("super_read_only") || f.flag("server_read_only") && !granted.isAdministrator()
 	rights := granted.rights(f.text("database_name"), readOnly)
 	return rights, f.err
 }

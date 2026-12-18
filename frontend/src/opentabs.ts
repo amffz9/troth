@@ -95,7 +95,8 @@ export async function askToCloseWindow() {
   else closeWindow();
 }
 
-const isUnfinished = ({ held }: QueryTab) => !!held?.transaction.open || held?.run?.state === "running";
+export const isUnfinished = ({ held }: QueryTab) =>
+  !!held?.transaction.open || held?.run?.state === "running";
 
 function askToDiscard(queries: QueryTab[], run: () => void) {
   const titles = queries.map((query) => query.title).join(", ");
@@ -120,6 +121,12 @@ function closeAtOnce(tabs: Tab[]) {
   removeTabs((tab) => tabs.includes(tab));
   if (state.active) focusPageSoon();
   else document.getElementById("tree")?.focus();
+}
+
+/** Closes tabs that are not to be opened again, nor their texts kept: see forgetQueriesOf. */
+export function dropTabs(tabs: Tab[]) {
+  tabs.forEach(letGo);
+  removeTabs((tab) => tabs.includes(tab));
 }
 
 /** Tells the core that nobody looks at it any more, so that it need not keep it. */

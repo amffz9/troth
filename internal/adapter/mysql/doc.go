@@ -66,11 +66,12 @@
 // # What is not shown
 //
 // AUTO_INCREMENT columns are identity columns, but MySQL does not give the
-// seed and step per column, so Identity is empty and a NotShown line says so.
-// A column prefix in an index (name(10)) is an expression part, written as
-// SHOW CREATE writes it; a functional part is its expression in parentheses.
+// seed and step per column, so Identity has neither and its Numbering says
+// where the values come from. A column prefix in an index (name(10)) is a
+// column part with its PrefixLength; a functional part is its expression in
+// parentheses.
 // A foreign key into another database ends EndOutsideScope with that
-// database as its Schema; one whose target table does not exist (it was
+// database as its Database; one whose target table does not exist (it was
 // dropped with foreign_key_checks off) ends EndMissing, on the positive
 // evidence that information_schema names no unique constraint for it.
 // Foreign keys are never Trusted: MySQL does not record whether the rows were

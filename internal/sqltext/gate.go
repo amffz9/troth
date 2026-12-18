@@ -43,19 +43,27 @@ var locksOthersOut = setOf(`TABLOCKX XLOCK UPDLOCK HOLDLOCK SERIALIZABLE REPEATA
 var harmlessSettings = setOf(`NOCOUNT STATISTICS DATEFORMAT DATEFIRST LANGUAGE ARITHABORT ANSI_NULLS ANSI_WARNINGS ANSI_PADDING
 	CONCAT_NULL_YIELDS_NULL TEXTSIZE SHOWPLAN_ALL SHOWPLAN_TEXT SHOWPLAN_XML NOEXEC PARSEONLY FMTONLY ROWCOUNT XACT_ABORT`)
 
+// OnlyReads returns what in a T-SQL text is not certain to only read.
+func OnlyReads(text string) []Finding { return TSQL.OnlyReads(text) }
+
 // OnlyReads returns what in a text is not certain to only read.
-func OnlyReads(text string) []Finding {
+func (d *Dialect) OnlyReads(text string) []Finding {
+	d = d.or()
 	var findings []Finding
-	for _, token := range Tokens(text) {
-		if token.Kind == Unknown {
+	for _, token := range d.Tokens(text) {
+		switch {
+		case token.Kind == Unknown && strings.HasPrefix(token.Text, "/*"):
+			findings = append(findings, at(token, "MySQL runs what stands in this comment, and Troth does not read inside it. Write it as a statement of its own."))
+		case token.Kind == Unknown:
 			findings = append(findings, at(token, "This text has a character here that the server may read in its own way. Remove it, or put it in quotes."))
-		}
-		if token.Open {
+		case token.Open:
 			findings = append(findings, at(token, "This has no end, so it is not certain what the server would run."))
+		case d.backslashUnsure(token):
+			findings = append(findings, at(token, "The server reads a backslash in this string one way or the other by its settings, so it is not certain where the string ends. Write it without a backslash."))
 		}
 	}
-	for _, statement := range Statements(text) {
-		if finding, refused := notReading(statement); refused {
+	for _, statement := range d.Statements(text) {
+		if finding, refused := d.gate(statement); refused {
 			findings = append(findings, finding)
 		}
 	}
@@ -125,6 +133,9 @@ var changing = []string{"INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "CREA
 
 // MayChange reports a statement that changes data or structure, or may.
 func (s Statement) MayChange() bool {
+	if d := s.Dialect(); d != TSQL {
+		return d.mayChange(s)
+	}
 	switch {
 	case s.First == "FETCH", s.First == "THROW": // FETCH ... INTO fills variables
 		return false
@@ -158,6 +169,9 @@ func (b Batch) MayChange() bool { return slices.ContainsFunc(b.Statements, State
 
 // RunsHiddenCode reports a statement whose effect the text does not show.
 func (s Statement) RunsHiddenCode() bool {
+	if d := s.Dialect(); d != TSQL {
+		return s.Has("CALL", "DO", "EXECUTE", "EXEC", "HANDLER") || !d.starts[s.First]
+	}
 	return s.Has("EXEC", "EXECUTE") || !starters[s.First]
 }
 
@@ -170,13 +184,25 @@ type DatabaseName struct {
 	Server bool
 }
 
+// DatabaseNames returns every place in a T-SQL text that names a database.
+func DatabaseNames(text string) []DatabaseName { return TSQL.DatabaseNames(text) }
+
 // DatabaseNames returns every place in a text that names a database: USE, and
 // names of three parts where a table, a function or a procedure is named. A
 // column written as schema.table.column also has three parts; it is left out
-// when the statement reads that table.
-func DatabaseNames(text string) []DatabaseName {
+// when the statement reads that table. In MySQL, which has no schemas, a
+// database is the first of two parts of a table's name, or of three of a
+// column's. Engines that cannot name another database have none.
+func (d *Dialect) DatabaseNames(text string) []DatabaseName {
+	d = d.or()
+	if !d.CrossDatabase {
+		return nil
+	}
+	if d == MySQL {
+		return mysqlDatabaseNames(text)
+	}
 	var names []DatabaseName
-	for _, statement := range Statements(text) {
+	for _, statement := range d.Statements(text) {
 		chains := chainsOf(statement.Tokens)
 		if statement.First == "USE" && len(statement.Tokens) > 1 {
 			names = append(names, DatabaseName{Name: statement.Tokens[1].Name, Token: statement.Tokens[1], Use: true})
@@ -295,3 +321,20 @@ func chainsOf(tokens []Token) []nameChain {
 }
 
 func nextIsDot(tokens []Token, i int) bool { return i+1 < len(tokens) && tokens[i+1].IsOp(".") }
+
+// backslashUnsure reports a quoted token with a backslash whose end depends
+// on the server's settings: in MySQL on NO_BACKSLASH_ESCAPES (and a "..."
+// on ANSI_QUOTES), in PostgreSQL a '...' on standard_conforming_strings.
+// PostgreSQL's E'...' and dollar quotes are read alike by every setting.
+func (d *Dialect) backslashUnsure(token Token) bool {
+	if !strings.Contains(token.Text, `\`) {
+		return false
+	}
+	switch d {
+	case MySQL:
+		return token.Kind == String || token.Kind == Quoted && strings.HasPrefix(token.Text, `"`)
+	case PostgreSQL:
+		return token.Kind == String && strings.HasPrefix(token.Text, "'")
+	}
+	return false
+}

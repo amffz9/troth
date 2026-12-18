@@ -28,8 +28,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	bridge := shell.NewBridge(fakecore.New(), shell.Info{Platform: platform.Current(), Demo: true, Version: "dev"})
+	fake := fakecore.NewDemo()
+	bridge := shell.NewBridge(fake, shell.Info{Platform: platform.Current(), Demo: true, Version: "dev"})
 	defer bridge.Close()
+	hub, stopMCP := demoMCP(ctx, fake)
+	defer stopMCP()
+	bridge.Attach(shell.Services{MCP: hub})
+	editors, stopEditors := demoEditors(fake)
+	defer stopEditors()
+	if editors != nil {
+		bridge.Attach(shell.Services{Editors: editors})
+	}
 
 	printURL := func(url string) { fmt.Println("TROTH-DEV-URL", url) }
 	if err := shell.ServeDev(ctx, addr, bridge, frontend.Dist(), printURL); err != nil {

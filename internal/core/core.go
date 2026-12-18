@@ -92,6 +92,7 @@ func New(adapter m.Adapter, creds Credentials, store *config.Store, clock Clock,
 		c.profiles[settings.ID] = newProfState(settings, c.clock.Now())
 	}
 	go c.dispatch()
+	c.watchIdle()
 	return c, nil
 }
 

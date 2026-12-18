@@ -104,19 +104,8 @@ func sameDatabase(a, b m.DatabaseEvidence) bool {
 	return compareEvidence(&a, &b).identity == api.Matching
 }
 
-// strength is computed from what was returned (section 3.2).
-func strength(evidence *m.DatabaseEvidence) string {
-	if evidence == nil {
-		return "none"
-	}
-	if err := config.ValidEvidence(*evidence); err != nil {
-		return "incomplete: " + err.Error()
-	}
-	if evidence.GUID != nil {
-		return "strong: GUID, name and creation date"
-	}
-	return "medium: name and creation date; the GUID is not visible to this login"
-}
+// validEvidence is config.ValidEvidence, named here for enginewords.go.
+var validEvidence = config.ValidEvidence
 
 // evidenceToken binds accepting a database to exactly what was shown.
 func evidenceToken(observed *m.DatabaseEvidence, cert, principal string) string {

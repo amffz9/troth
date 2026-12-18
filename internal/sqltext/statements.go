@@ -13,14 +13,24 @@ type Batch struct {
 	Line       int // line of the whole text where the batch begins, from 1
 	Times      int // GO 3 sends the batch three times
 	Statements []Statement
+
+	dialect *Dialect
 }
+
+// Dialect is the dialect the batch was read in.
+func (b Batch) Dialect() *Dialect { return b.dialect.or() }
 
 // Statement is one statement. Positions are those of the whole text.
 type Statement struct {
 	Tokens     []Token // without comments
 	Start, End int
 	First      string // its first word in capitals, or "" if it begins with something else
+
+	dialect *Dialect
 }
+
+// Dialect is the dialect the statement was read in.
+func (s Statement) Dialect() *Dialect { return s.dialect.or() }
 
 // Has reports whether one of these keywords stands anywhere in the statement.
 func (s Statement) Has(words ...string) bool { return s.Find(words...) >= 0 }
@@ -35,20 +45,33 @@ func (s Statement) Find(words ...string) int {
 	return -1
 }
 
-// Batches splits a text at GO and each batch into statements. Batches without
-// any statement, such as a comment alone, are left out.
-func Batches(text string) []Batch {
+// Batches splits a T-SQL text at GO and each batch into statements.
+func Batches(text string) []Batch { return TSQL.Batches(text) }
+
+// Batches splits a text into batches, and each batch into statements.
+// Batches without any statement, such as a comment alone, are left out. Only
+// T-SQL has more than one batch: elsewhere the whole text is sent at once.
+func (d *Dialect) Batches(text string) []Batch {
+	d = d.or()
 	var batches []Batch
-	tokens := Tokens(text)
+	tokens := d.Tokens(text)
 	start, from := 0, 0
 	add := func(to, end, times int) {
-		statements := split(Code(tokens[from:to]))
+		var statements []Statement
+		if d == TSQL {
+			statements = split(Code(tokens[from:to]))
+		} else {
+			statements = d.splitAtSemicolons(text, tokens[from:to])
+		}
+		for i := range statements {
+			statements[i].dialect = d
+		}
 		if len(statements) > 0 {
 			batches = append(batches, Batch{Text: text[start:end], Start: start, End: end,
-				Line: 1 + strings.Count(text[:start], "\n"), Times: times, Statements: statements})
+				Line: 1 + strings.Count(text[:start], "\n"), Times: times, Statements: statements, dialect: d})
 		}
 	}
-	for i := 0; i < len(tokens); i++ {
+	for i := 0; d.lex.goBatches && i < len(tokens); i++ {
 		times, last, ok := separator(text, tokens, i)
 		if !ok {
 			continue
@@ -87,14 +110,8 @@ func startsLine(text string, at int) bool {
 
 func sameLine(text string, from, to int) bool { return !strings.Contains(text[from:to], "\n") }
 
-// Statements returns the statements of all batches of a text.
-func Statements(text string) []Statement {
-	var statements []Statement
-	for _, batch := range Batches(text) {
-		statements = append(statements, batch.Statements...)
-	}
-	return statements
-}
+// Statements returns the statements of all batches of a T-SQL text.
+func Statements(text string) []Statement { return TSQL.Statements(text) }
 
 // split finds statements at semicolons, and where a word begins a new one
 // without any, as T-SQL allows.

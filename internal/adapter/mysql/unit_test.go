@@ -418,3 +418,15 @@ func TestWithoutPassword(t *testing.T) {
 		t.Errorf("password kept: %v", e)
 	}
 }
+
+// MySQL's data dictionary keeps to a snapshot and MariaDB's information_schema
+// does not, so their reads are made, and described, in different ways.
+func TestReadMethodAndNotePerServer(t *testing.T) {
+	mySQL, mariaDB := &serverFacts{serverUUID: "u"}, &serverFacts{mariaDB: true, hostname: "h"}
+	if mySQL.readMethod() != model.ReadSnapshot || mariaDB.readMethod() != model.ReadTwoPass {
+		t.Errorf("methods %q %q", mySQL.readMethod(), mariaDB.readMethod())
+	}
+	if !strings.Contains(mySQL.evidenceNote(), "server's UUID") || !strings.Contains(mariaDB.evidenceNote(), "host name, port and data directory") {
+		t.Errorf("notes %q / %q", mySQL.evidenceNote(), mariaDB.evidenceNote())
+	}
+}

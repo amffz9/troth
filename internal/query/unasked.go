@@ -21,11 +21,18 @@ type transactionUse struct {
 	// late are changes that a COMMIT or ROLLBACK of the batch may leave without
 	// a transaction, even if one was open when the batch began.
 	late []lateChange
+	// MySQL commits before and after some statements, such as CREATE TABLE
+	// (unasked_others.go). atOnce is the first of them, and inOpen the first
+	// that the batch itself sends inside a transaction it uses.
+	atOnce, inOpen *sqltext.Statement
 }
 
 type lateChange struct{ change, end sqltext.Statement }
 
 func transactionsIn(batch sqltext.Batch) transactionUse {
+	if !batch.Dialect().IsTSQL() {
+		return otherTransactionsIn(batch)
+	}
 	walk := &transactionWalk{savepoints: map[string]bool{}}
 	walk.lookForJumps(batch.Statements)
 	walk.through(batch.Statements)
@@ -245,10 +252,16 @@ func isPartOf(statement sqltext.Statement, word string) bool {
 
 // beginsTransaction reports BEGIN TRANSACTION, as opposed to BEGIN ... END.
 func beginsTransaction(statement sqltext.Statement) bool {
+	if !statement.Dialect().IsTSQL() {
+		return otherBegins(statement)
+	}
 	return statement.First == "BEGIN" && len(statement.Tokens) > 1 && statement.Tokens[1].Is("TRAN", "TRANSACTION", "DISTRIBUTED")
 }
 
 func endsTransaction(statement sqltext.Statement) bool {
+	if !statement.Dialect().IsTSQL() {
+		return otherEnds(statement)
+	}
 	return statement.First == "COMMIT" || statement.First == "ROLLBACK"
 }
 

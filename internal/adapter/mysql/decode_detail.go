@@ -157,15 +157,17 @@ var binaryTypes = map[string]bool{
 	"binary": true, "varbinary": true, "tinyblob": true, "blob": true, "mediumblob": true, "longblob": true,
 }
 
+// autoIncrementNumbering says where an AUTO_INCREMENT column's values come from.
+const autoIncrementNumbering = "AUTO_INCREMENT: the table's counter, in steps of the server's auto_increment_increment"
+
 // readIndexPart decodes one row of indexesSelect. A part on a column prefix
-// is written as SHOW CREATE writes it, name(length), and is an expression
-// part: the model has no field for the length, and a column part must name a
-// whole column. A functional part (MySQL) is its expression in parentheses.
+// is a column part with its PrefixLength. A functional part (MySQL) is its
+// expression in parentheses.
 func readIndexPart(f *fields, mariaDB bool) model.IndexPart {
 	part := model.IndexPart{Descending: f.text("direction") == "D"}
 	switch {
 	case !f.isNull("column_name") && !f.isNull("sub_part"):
-		part.Kind, part.Text = model.PartExpression, fmt.Sprintf("%s(%d)", quoteName(f.text("column_name")), f.integer("sub_part"))
+		part.Kind, part.Text, part.PrefixLength = model.PartColumn, f.text("column_name"), int(f.integer("sub_part"))
 	case !f.isNull("column_name"):
 		part.Kind, part.Text = model.PartColumn, f.text("column_name")
 	case !f.isNull("expression"):
@@ -337,8 +339,9 @@ func (r detailReader) decodeColumns(detail *model.ObjectDetail, table string, li
 			Persisted: c.stored,
 		}
 		if c.autoIncrement {
-			out.Identity = &model.Identity{}
-			lines.add("Column %s is AUTO_INCREMENT. MySQL keeps no seed or step for a column: the next value is the table's counter, and the step is the server setting auto_increment_increment, so neither is shown.", c.name)
+			// MySQL keeps no seed or step for a column: the next value is the
+			// table's counter, and the step is a server setting.
+			out.Identity = &model.Identity{Numbering: autoIncrementNumbering}
 		}
 		if c.onUpdate != "" {
 			property(detail, "Column "+c.name+": on update", c.onUpdate)

@@ -52,6 +52,7 @@ func (f *Fake) connView(conn *fakeConnection) api.ConnectionView {
 		Profile: conn.profile, Transport: conn.transport, Since: conn.since, Message: conn.message,
 		Server: conn.server, NeedsPassword: conn.needsPassword && !conn.savedPassword,
 	}
+	view.Engine, _ = m.EngineOf(conn.profile.Engine)
 	if conn.refusedCert != "" {
 		view.CertificateChange = &api.CertificateChange{Remembered: conn.profile.PinnedCert, Presented: conn.refusedCert}
 	}

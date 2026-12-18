@@ -208,8 +208,8 @@ func TestIndexes(t *testing.T) {
 	if len(desc.Parts) != 2 || !desc.Parts[0].Descending || desc.Parts[1].Descending {
 		t.Fatalf("descending index: %+v", desc.Parts)
 	}
-	if !hasLine(got.NotShown, "NOCASE") {
-		t.Fatalf("collation of t_nocase not said: %v", got.NotShown)
+	if nocase := indexNamed(t, got, "t_nocase"); len(nocase.Parts) != 1 || nocase.Parts[0].Collation != "NOCASE" || nocase.Parts[0].Kind != model.PartColumn {
+		t.Fatalf("collation of t_nocase: %+v", nocase.Parts)
 	}
 	var unique *model.Index
 	for i, index := range got.Indexes {

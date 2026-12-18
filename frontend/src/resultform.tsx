@@ -1,5 +1,6 @@
 // Small forms below a result, in the page and not over it: the values of a new
 // row, and the table that INSERT statements name. Enter sends, Escape closes.
+import { dottedName } from "./text";
 import type { ComponentChildren } from "preact";
 import { actionsFor, addingIn, finishAdding, NO_ROW, stopAdding } from "./resultactions";
 import { stopAskingForTable, tableGiven, tableWantedIn } from "./resultexport";
@@ -51,7 +52,7 @@ function NewRow(props: { tab: QueryTab; run: QueryRun; index: number }) {
   return (
     <Form label="A new row" onSend={() => void finishAdding(tab)} onClose={() => stopAdding(tab)}>
       <b>
-        A new row of <T text={source ? `${source.object.schema}.${source.object.name}` : ""} />
+        A new row of <T text={source ? dottedName(source.object) : ""} />
       </b>
       <span class="quiet">An empty field is left out, so the server fills it in.</span>
       <div class="result-form-fields">

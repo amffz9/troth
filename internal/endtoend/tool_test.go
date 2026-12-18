@@ -9,7 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"troth/internal/adapter/engines"
 	"troth/internal/adapter/mssql"
+	"troth/internal/adapter/mysql"
+	"troth/internal/adapter/postgres"
+	"troth/internal/adapter/sqlite"
 	"troth/internal/api"
 	"troth/internal/config"
 	"troth/internal/core"
@@ -67,7 +71,14 @@ func (troth *tool) open() {
 	if err != nil {
 		troth.t.Fatal(err)
 	}
-	troth.core, err = core.New(mssql.New(mssql.Options{}), troth.credentials, store, core.SystemClock, core.Limits{})
+	// Every engine, as the program has them (cmd/troth/core.go).
+	adapter := engines.New(map[string]model.Adapter{
+		model.EngineSQLServer: mssql.New(mssql.Options{}),
+		model.EnginePostgres:  postgres.New(postgres.Options{}),
+		model.EngineMySQL:     mysql.New(mysql.Options{}),
+		model.EngineSQLite:    sqlite.New(sqlite.Options{}),
+	})
+	troth.core, err = core.New(adapter, troth.credentials, store, core.SystemClock, core.Limits{})
 	if err != nil {
 		troth.t.Fatal(err)
 	}

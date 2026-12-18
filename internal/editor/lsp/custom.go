@@ -8,6 +8,7 @@ import (
 	"troth/internal/api"
 	"troth/internal/complete"
 	"troth/internal/editor/phpsql"
+	"troth/internal/editor/scope"
 	m "troth/internal/model"
 	"troth/internal/sqltext"
 )
@@ -154,7 +155,7 @@ type RulesView struct {
 }
 
 func (sess *session) explainTarget(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
-	res, b, _ := sess.statusOf(snap)
+	res, b, info := sess.statusOf(snap)
 	out := ExplainResult{StatusResult: res, Candidates: []CandidateView{}}
 	if b.rules != nil && b.grant != nil {
 		rv := &RulesView{Fingerprint: b.rules.print, Reviewed: b.rules.problem == "" && b.rules.print == b.grant.print,
@@ -168,7 +169,18 @@ func (sess *session) explainTarget(ctx context.Context, snap snapshot, params js
 		sess.srv.mu.Unlock()
 		out.Rules = rv
 	}
-	for _, c := range b.result.Candidates {
+	candidates := b.result.Candidates
+	if b.grant == nil && b.root != nil {
+		// Not approved yet: the rule file still says which rule would bind the
+		// file, though no alias has a target.
+		if rules := snap.rules[b.root.key]; rules != nil {
+			out.Rules = &RulesView{Fingerprint: rules.print, Missing: rules.missing, Problem: rules.problem, Aliases: []string{}, Paths: []string{}}
+			if rules.problem == "" {
+				candidates = scope.Resolve(b.file, rules.rules, scope.Local{}, map[string]scope.Binding{}).Candidates
+			}
+		}
+	}
+	for _, c := range candidates {
 		cv := CandidateView{Source: c.Source.String(), Alias: displayAlias(c.Alias), Pattern: c.Pattern, Line: c.Line, Won: c.Won, Reason: c.Reason}
 		if b.grant != nil {
 			t, ok := b.grant.aliases[c.Alias]
@@ -186,6 +198,10 @@ func (sess *session) explainTarget(ctx context.Context, snap snapshot, params js
 		}
 		out.Candidates = append(out.Candidates, cv)
 	}
+	sess.beforeAnswer("troth/explainTarget")
+	if !sess.current(snap) || (b.bound() && !sess.stillTrue(b.target, info.Generations)) {
+		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the explanation was worked out; ask again"}
+	}
 	return out, nil
 }
 
@@ -201,38 +217,84 @@ type bindingResult struct {
 	Root    string `json:"root,omitempty"`
 }
 
-// requestBinding asks Troth to approve a folder. Only the user answers, in
-// Troth; this request never approves anything.
+// rootOf finds the workspace folder a request names: by its URI, or as the
+// folder of a document. For a document it also gives the root-relative file.
+func (sess *session) rootOf(snap snapshot, p bindingParams) (*root, string) {
+	switch {
+	case p.RootURI != "":
+		want := sess.newRoot(p.RootURI)
+		for _, candidate := range snap.roots {
+			if candidate.uri == p.RootURI || (want.problem == "" && candidate.problem == "" && candidate.key == want.key) {
+				return candidate, ""
+			}
+		}
+	case p.TextDocument != nil:
+		b := sess.bind(snap, p.TextDocument.URI)
+		return b.root, b.file
+	}
+	return nil, ""
+}
+
+// requestBinding asks Troth to approve a folder (rootUri) or to give one
+// file a target of its own (textDocument). Only the user answers, in Troth;
+// this request never approves anything.
 func (sess *session) requestBinding(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
 	var p bindingParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the parameters could not be read"}
 	}
-	var r *root
-	switch {
-	case p.RootURI != "":
-		for _, candidate := range snap.roots {
-			if candidate.uri == p.RootURI {
-				r = candidate
-			}
-		}
-	case p.TextDocument != nil:
-		r = sess.bind(snap, p.TextDocument.URI).root
-	}
+	r, file := sess.rootOf(snap, p)
 	if r == nil {
-		return bindingResult{State: StateNoRoot, Reason: "Name one of the editor's workspace folders."}, nil
+		return bindingResult{State: StateNoRoot, Reason: "Name one of the editor's workspace folders, or a file in one."}, nil
 	}
 	if r.problem != "" {
 		return bindingResult{State: StateUnmapped, Reason: r.problem}, nil
 	}
-	if sess.srv.grantFor(r.key) != nil {
+	granted := sess.srv.grantFor(r.key) != nil
+	if p.TextDocument != nil && file == "" {
+		return bindingResult{State: StateNoRoot, Reason: "Name a file inside the folder.", Root: r.key}, nil
+	}
+	if granted && file == "" {
 		return bindingResult{State: StateBound, Reason: "This folder is approved in Troth.", Root: r.key}, nil
 	}
-	id := sess.srv.ask(r.id, snap.client)
+	id := sess.srv.ask(r.id, snap.client, file)
 	if id == "" {
 		return bindingResult{State: StateUnbound, Reason: "Troth could not take the request.", Root: r.key}, nil
 	}
-	return bindingResult{State: StatePending, Reason: "Approve this folder in Troth.", Request: string(id), Root: r.key}, nil
+	reason := "Approve this folder in Troth."
+	switch {
+	case file != "" && granted:
+		reason = "Choose a database for this file in Troth."
+	case file != "":
+		reason = "Choose a database for this file in Troth. Approving it also approves the folder."
+	}
+	return bindingResult{State: StatePending, Reason: reason, Request: string(id), Root: r.key}, nil
+}
+
+// disconnectFolder ends the folder's grant and its waiting requests. Taking
+// access away needs no approval, so the editor may do it; it can name only
+// one of its own workspace folders, or a file in one.
+func (sess *session) disconnectFolder(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
+	var p bindingParams
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the parameters could not be read"}
+	}
+	r, _ := sess.rootOf(snap, p)
+	if r == nil {
+		return bindingResult{State: StateNoRoot, Reason: "Name one of the editor's workspace folders, or a file in one."}, nil
+	}
+	if r.problem != "" {
+		return bindingResult{State: StateUnmapped, Reason: r.problem}, nil
+	}
+	ended, err := sess.srv.disconnect(r.key)
+	if err != nil {
+		return nil, &ResponseError{Code: CodeRefused, Message: err.Error()}
+	}
+	reason := "This folder was not approved in Troth."
+	if ended {
+		reason = "Troth no longer gives names to this folder."
+	}
+	return bindingResult{State: StateUnbound, Reason: reason, Root: r.key}, nil
 }
 
 type previewParams struct {

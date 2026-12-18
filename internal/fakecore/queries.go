@@ -47,7 +47,7 @@ func (h queryHost) Target(id m.ProfileID, dbID m.DatabaseID) (query.Target, erro
 	target := query.Target{
 		Connection: conn.profile.Label, Ref: m.DatabaseRef{Profile: id, ID: dbID, Name: db.name}, ReadOnly: readOnly(conn, db),
 		User: conn.profile.User, Principal: conn.profile.User,
-		Session: uint64(conn.session), Generation: uint64(db.revision),
+		Session: uint64(conn.session), Generation: uint64(db.revision), Engine: conn.profile.Engine,
 	}
 	if _, read, _ := decide(conn, db); !read.Allow || db.availability == api.AvailNotReady {
 		target.Unusable = read.Reason

@@ -244,6 +244,20 @@ func (sess *session) allowed(snap snapshot, profile m.ProfileID, db m.DatabaseID
 	return "", false
 }
 
+// stillAllowed reports, just before an answer about ref is sent, that
+// nothing it was made from has changed: the editor's folders and rules, every
+// grant, the approval of ref's database, and the generation of each database
+// the answer used.
+func (sess *session) stillAllowed(snap snapshot, ref objectRef, gens map[m.DatabaseID]api.EditorGeneration) bool {
+	if !sess.current(snap) {
+		return false
+	}
+	if _, ok := sess.allowed(snap, ref.Profile, ref.Database); !ok {
+		return false
+	}
+	return sess.stillTrue(api.EditorTarget{Profile: ref.Profile, Database: ref.Database}, gens)
+}
+
 type objectTextParams struct {
 	URI string `json:"uri"`
 }
@@ -273,6 +287,10 @@ func (sess *session) objectText(ctx context.Context, snap snapshot, params json.
 	text, ok := renderObject(ref, catalog, info)
 	if !ok {
 		return nil, &ResponseError{Code: CodeRefused, Message: "Troth holds no such object."}
+	}
+	sess.beforeAnswer("troth/objectText")
+	if !sess.stillAllowed(snap, ref, info.Generations) {
+		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the text was made; ask again"}
 	}
 	return objectTextResult{URI: p.URI, LanguageID: "plaintext", Text: text}, nil
 }
@@ -363,9 +381,9 @@ func renderObject(ref objectRef, catalog complete.Catalog, info api.EditorCatalo
 	var out, in []string
 	for _, e := range db.Names.Edges {
 		if e.From.Key == obj.Key {
-			out = append(out, fmt.Sprintf("  %s  (%s) -> %s.%s (%s)", e.Name, strings.Join(e.From.Columns, ", "), e.To.Schema, e.To.Name, strings.Join(e.To.Columns, ", ")))
+			out = append(out, fmt.Sprintf("  %s  (%s) -> %s", e.Name, strings.Join(e.From.Columns, ", "), endWords(e.To, obj.Key.DB)))
 		}
-		if e.To.Key == obj.Key && e.To.State == m.EndResolved {
+		if e.To.Key == obj.Key && e.To.State == m.EndResolved && e.From.Key.DB == obj.Key.DB {
 			in = append(in, fmt.Sprintf("  %s  %s.%s (%s)", e.Name, e.From.Schema, e.From.Name, strings.Join(e.From.Columns, ", ")))
 		}
 	}
@@ -376,6 +394,30 @@ func renderObject(ref objectRef, catalog complete.Catalog, info api.EditorCatalo
 		b.WriteString("\nReferenced by\n" + strings.Join(in, "\n") + "\n")
 	}
 	return b.String(), true
+}
+
+// endWords names the other end of a foreign key, as MCP does (mcp endOf):
+// only an end in this same database is named. One in another database, which
+// the folder may not be approved for, is said to be there and nothing more.
+func endWords(end m.EdgeEnd, db m.DatabaseID) string {
+	if end.Database != "" {
+		return "a table in another database"
+	}
+	name := fmt.Sprintf("%s.%s (%s)", end.Schema, end.Name, strings.Join(end.Columns, ", "))
+	switch end.State {
+	case m.EndResolved:
+		if end.Key.DB != db {
+			return "a table in another database"
+		}
+		return name
+	case m.EndOutsideScope:
+		return "a table in another database"
+	case m.EndNotAccessible:
+		return name + ", which the login cannot see"
+	case m.EndMissing:
+		return name + ", which does not exist"
+	}
+	return "a table Troth could not identify"
 }
 
 type openParams struct {
@@ -403,6 +445,11 @@ func (sess *session) openInTroth(ctx context.Context, snap snapshot, params json
 	rootKey, ok := sess.allowed(snap, ref.Profile, ref.Database)
 	if !ok {
 		return nil, &ResponseError{Code: CodeRefused, Message: "This database is not approved for any folder of this editor."}
+	}
+	_, info := sess.srv.cfg.Catalogs.EditorCatalog(api.EditorTarget{Profile: ref.Profile, Database: ref.Database})
+	sess.beforeAnswer("troth/openInTroth")
+	if info.Problem != "" || !sess.stillAllowed(snap, ref, info.Generations) {
+		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the object was looked up; ask again"}
 	}
 	delivered := sess.srv.open(api.EditorOpen{Kind: api.EditorOpenObject, Root: rootKey, Client: snap.client,
 		Profile: ref.Profile, Database: ref.Database, Schema: ref.Schema, Name: ref.Name})

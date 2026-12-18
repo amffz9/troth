@@ -4,6 +4,7 @@ import { acceptStep, openOverview } from "./databaseActions";
 import { openVerify } from "./lookupActions";
 import type { Menu, MenuItem } from "./menu";
 import { copyItem, copyMenu, detailsItem, accessItem, noRead, noServer, queryItem } from "./menuitems";
+import { assistantsItem } from "./mcpActions";
 import { loadNames } from "./nameActions";
 import { newQuery } from "./queryActions";
 import { bracketed } from "./sqlnames";
@@ -21,7 +22,7 @@ export function databaseMenu(connection: ConnectionView, database: DatabaseView)
         ...reading(connection, database),
       ],
       [queryItem("New query", database, () => newQuery(place)), newTableItem(id, database.id)],
-      [accessItem(place)],
+      [accessItem(place), assistantsItem(id, database)],
       [
         copyMenu(
           copyItem("Name", database.name, { keys: "Ctrl+C" }),

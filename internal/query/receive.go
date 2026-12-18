@@ -28,6 +28,7 @@ type result struct {
 	origin         *origin // nil when the rows are not proven to be a table's
 	noSource       string  // why not
 	changes        int     // of held rows, since the run
+	dialect        Dialect // of the engine that gave it
 }
 
 // receiver takes in the answer to one batch.
@@ -76,7 +77,7 @@ func (r *receiver) Columns(columns []m.QueryColumn) {
 	for _, statement := range r.sent.Statements {
 		hidden = hidden || statement.RunsHiddenCode()
 	}
-	r.current = &result{columns: columns, database: r.database, mayBeElsewhere: hidden, origin: traced, noSource: why}
+	r.current = &result{columns: columns, database: r.database, mayBeElsewhere: hidden, origin: traced, noSource: why, dialect: r.target.dialect()}
 	if len(r.run.results) < maxResults {
 		r.run.results = append(r.run.results, r.current)
 	} else {
@@ -188,7 +189,10 @@ func (r *receiver) Message(message m.QueryMessage) {
 	if message.Procedure != "" {
 		said.Text += " (in " + message.Procedure + ")"
 	}
-	if message.Error && message.Number == notInTransaction {
+	if message.State != "" && !strings.Contains(said.Text, message.State) {
+		said.Text += " (SQLSTATE " + message.State + ")"
+	}
+	if message.Error && r.target.dialect().NotInTransaction(message) {
 		said.Text += " Choose “Keep each change at once” to run this statement."
 	}
 	if message.Line > 0 && message.Procedure == "" {
@@ -201,10 +205,6 @@ func (r *receiver) Message(message m.QueryMessage) {
 	r.engine.mu.Unlock()
 	r.tell()
 }
-
-// notInTransaction is the error for statements such as CREATE DATABASE, which
-// cannot stand in a transaction.
-const notInTransaction = 226
 
 // placeInBatch finds what a message of the server is about: the name it quotes,
 // if that stands on its line or later in the same statement, else the line.

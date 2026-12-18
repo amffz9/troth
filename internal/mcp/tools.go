@@ -55,7 +55,8 @@ var readOnly = &toolAnnotation{ReadOnlyHint: true, IdempotentHint: true}
 const databaseProp = `"database":{"type":"string","description":"The database's handle from list_databases."}`
 const objectProps = `"schema":{"type":"string","description":"The schema. Needed only when the name is in more than one."},` +
 	`"name":{"type":"string","description":"The object's name."},` +
-	`"class":{"type":"string","enum":["table","view","procedure","function","synonym","sequence","trigger","db-trigger"],"description":"Needed only when objects of several classes share the name."}`
+	`"class":{"type":"string","enum":["table","view","procedure","function","synonym","sequence","trigger","db-trigger"],"description":"Needed only when objects of several classes share the name."},` +
+	`"signature":{"type":"string","description":"The argument list of a routine, as list_objects gives it, such as \"integer, text\". Needed only when the name has overloads; name(arguments) works too."}`
 
 // Tools is the tool list, the same for every session.
 var Tools = []Tool{

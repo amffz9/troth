@@ -107,8 +107,12 @@ type EditorRequest struct {
 	Root      string          `json:"root"`
 	RootLabel string          `json:"rootLabel"`
 	Client    string          `json:"client"`
-	At        time.Time       `json:"at"`
-	Expires   time.Time       `json:"expires"`
+	// File is set when the editor asks for a target for this one
+	// root-relative file only. Approving it gives the file an override; a
+	// folder that is not granted yet is granted too, with the same default.
+	File    string    `json:"file,omitempty"`
+	At      time.Time `json:"at"`
+	Expires time.Time `json:"expires"`
 	// Rules is the rule file the editor has sent for the root, if any.
 	Rules *EditorRules `json:"rules"`
 }

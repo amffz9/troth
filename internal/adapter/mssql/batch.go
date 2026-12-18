@@ -36,7 +36,7 @@ type sectionsFor func(features map[string]bool) []section
 // with the feature check before it, runs on one session, so its parts can
 // never come from two servers.
 func (c *conn) runRead(ctx context.Context, database, statementID string, sections sectionsFor, args ...any) (readResult, model.ReadEvidence, error) {
-	evidence := model.ReadEvidence{StatementID: "mssql/" + statementID + "/1", StartedAt: time.Now()}
+	evidence := model.ReadEvidence{StatementID: "mssql/" + statementID + "/1", Method: model.ReadTwoPass, StartedAt: time.Now()}
 	// Atomic, because a read abandoned at its deadline may still be running.
 	var sent atomic.Pointer[string]
 	var answered atomic.Pointer[readResult] // set once the stamp is known, also if the rest is not usable

@@ -24,7 +24,7 @@ func structurePlan(change1 string) change.Plan {
 
 func keep(t *testing.T, w *world, db m.DatabaseID, plan change.Plan) *KeptPlan {
 	t.Helper()
-	id, err := w.engine.KeepPlan("p", db, change.Change{Kind: change.AddColumn}, plan, "")
+	id, err := w.engine.KeepPlan("p", db, change.Change{Kind: change.AddColumn}, plan, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestReadOnlyRefuses(t *testing.T) {
 // made for.
 func TestPlanIsSingleUseAndTiedToItsDatabase(t *testing.T) {
 	w := newWorld(t)
-	id, _ := w.engine.KeepPlan("p", "sales", change.Change{Kind: change.AddColumn}, structurePlan("ALTER TABLE dbo.T ADD X int;"), "")
+	id, _ := w.engine.KeepPlan("p", "sales", change.Change{Kind: change.AddColumn}, structurePlan("ALTER TABLE dbo.T ADD X int;"), "", nil)
 	if _, err := w.engine.TakePlan(id); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestPlanIsSingleUseAndTiedToItsDatabase(t *testing.T) {
 	if outcome.State != api.OutcomeRefused || !outcome.Replan || w.opened != 0 {
 		t.Fatalf("outcome %+v, opened %d", outcome, w.opened)
 	}
-	id, _ = w.engine.KeepPlan("p", "sales", change.Change{Kind: change.AddColumn}, structurePlan("x"), "")
+	id, _ = w.engine.KeepPlan("p", "sales", change.Change{Kind: change.AddColumn}, structurePlan("x"), "", nil)
 	if err := w.engine.DiscardPlan(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}

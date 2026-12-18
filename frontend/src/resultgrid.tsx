@@ -20,7 +20,7 @@ import {
 import { ResultForms } from "./resultform";
 import { fullLength, rowAt, rowsError } from "./resultrows";
 import { changed, type QueryTab } from "./store";
-import { vis } from "./text";
+import { dottedName, vis } from "./text";
 import type { QueryColumn, QueryRun, QueryValue } from "./types";
 import { Btn, T } from "./ui";
 
@@ -276,7 +276,7 @@ function Foot(props: { tab: QueryTab; run: QueryRun; index: number }) {
     <div class="result-foot">
       {source && (
         <span class="result-source">
-          Rows of <T text={`${source.object.schema}.${source.object.name}`} cls="id" />.{" "}
+          Rows of <T text={dottedName(source.object)} cls="id" />.{" "}
           {source.fixed && <T text={source.fixed} cls="quiet" />}
         </span>
       )}

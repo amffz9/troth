@@ -8,14 +8,16 @@ import (
 	"strings"
 
 	"troth/internal/api"
-	"troth/internal/dialect/tsql"
 	m "troth/internal/model"
 )
 
 // What can be done with one row of a result whose table is proven
 // (source.go): follow a foreign key from it, and change it.
 
-var errRowGone = errors.New("this row is no longer held; run the query again")
+var (
+	errRowGone  = errors.New("this row is no longer held; run the query again")
+	errRowMoved = errors.New("the rows of this result have changed since this row was marked; mark it again")
+)
 
 // heldRow returns a held row and its result. The caller holds e.mu.
 func (t *tab) heldRow(wanted api.RowWanted, needRow bool) (*result, []m.QueryValue, error) {
@@ -28,6 +30,9 @@ func (t *tab) heldRow(wanted api.RowWanted, needRow bool) (*result, []m.QueryVal
 	}
 	if wanted.Row < 0 || wanted.Row >= len(held.rows) {
 		return nil, nil, errRowGone
+	}
+	if wanted.Changes != held.changes {
+		return nil, nil, errRowMoved
 	}
 	return held, held.rows[wanted.Row], nil
 }
@@ -133,22 +138,13 @@ func cellFixed(source *origin, held *result, row, column int) string {
 	case held.isCut(row, column):
 		return "This value is longer than what Troth holds, so it cannot be changed here."
 	}
-	return columnFixed(table)
+	return source.columnFixed(table)
 }
 
-// columnFixed says why the server does not take a value for a column.
-func columnFixed(column *m.OutlineColumn) string {
-	switch base := tsql.BaseType(column.Type); {
-	case column.Identity:
-		return fmt.Sprintf("%s is an identity column; the server gives its values.", column.Name)
-	case column.Computed:
-		return fmt.Sprintf("%s is computed from other columns.", column.Name)
-	case base == "timestamp" || base == "rowversion":
-		return fmt.Sprintf("%s changes by itself with every change of the row.", column.Name)
-	case base == "sql_variant" || base == "hierarchyid" || base == "geometry" || base == "geography":
-		return fmt.Sprintf("Troth cannot write a value of type %s back.", base)
-	}
-	return ""
+// columnFixed says why the server does not take a value for a column of a
+// traced result.
+func (o *origin) columnFixed(column *m.OutlineColumn) string {
+	return dialectOr(o.dialect).Fixed(column)
 }
 
 func nameOrNumber(held *result, column int) string {
@@ -158,7 +154,7 @@ func nameOrNumber(held *result, column int) string {
 	return fmt.Sprintf("Column %d", column+1)
 }
 
-func (o *origin) shown() string { return o.view.Object.Schema + "." + o.view.Object.Name }
+func (o *origin) shown() string { return objectShown(o.view.Object.Schema, o.view.Object.Name) }
 
 // newColumns lists the columns that a new row can be given. A row can only be
 // added where it can be shown: when every column of the result is the
@@ -169,7 +165,7 @@ func newColumns(source *origin, held *result) (string, []api.NewColumn) {
 		if table == nil {
 			return fmt.Sprintf("Not every column of the result is a column of %s, so a new row could not be shown in it.", source.shown()), []api.NewColumn{}
 		}
-		if columnFixed(table) == "" && !slices.ContainsFunc(columns, func(c api.NewColumn) bool { return c.Name == table.Name }) {
+		if source.columnFixed(table) == "" && !slices.ContainsFunc(columns, func(c api.NewColumn) bool { return c.Name == table.Name }) {
 			columns = append(columns, api.NewColumn{Column: i, Name: table.Name, Type: held.columns[i].Type, Nullable: table.Nullable, Default: table.HasDefault})
 		}
 	}
@@ -206,13 +202,14 @@ func (e *Engine) FollowKey(ctx context.Context, id api.QueryID, wanted api.Follo
 	if !link.Out {
 		table, columns = edge.From, edge.From.Columns
 	}
+	d := dialectOr(source.dialect)
 	var conditions []string
 	for i, column := range own {
-		conditions = append(conditions, fmt.Sprintf("%s = %s", tsql.QuoteIdent(columns[i]), tsql.Literal(*row[column], held.columns[column].Type)))
+		conditions = append(conditions, fmt.Sprintf("%s = %s", d.Text().Quote(columns[i]), d.Literal(*row[column], held.columns[column].Type)))
 	}
 	// Names can hold line breaks, which would end the comment.
 	comment := strings.NewReplacer("\r", " ", "\n", " ").Replace(link.Label + ", from a row of " + source.shown())
 	text := fmt.Sprintf("-- %s\nSELECT *\nFROM %s\nWHERE %s;\n", comment,
-		tsql.Qualified(table.Schema, table.Name), strings.Join(conditions, "\n  AND "))
-	return api.FollowedKey{Profile: tab.profile, Database: source.view.Database, Title: table.Schema + "." + table.Name, Text: text}, nil
+		d.Table("", table.Schema, table.Name), strings.Join(conditions, "\n  AND "))
+	return api.FollowedKey{Profile: tab.profile, Database: source.view.Database, Title: objectShown(table.Schema, table.Name), Text: text}, nil
 }

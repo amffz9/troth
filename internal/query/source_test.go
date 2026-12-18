@@ -225,10 +225,16 @@ func TestEditingARow(t *testing.T) {
 		t.Errorf("rows %s", got)
 	}
 
+	// A row named under an old count of changes may stand at another index
+	// now, so it is refused (review S12).
+	if _, err := w.engine.EditRow(t.Context(), id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0}, Kind: api.EditDelete}); err == nil || !strings.Contains(err.Error(), "changed since") {
+		t.Errorf("a row named under a stale count: %v", err)
+	}
+
 	// Inside a transaction that is open, a change of two rows is undone back
 	// to a savepoint, and the transaction stays.
 	server.changes = 2
-	view = editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0}, Kind: api.EditDelete})
+	view = editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0, Changes: 1}, Kind: api.EditDelete})
 	wantText(t, texts(view), "2 rows of dbo.Orders have this key, not one, so Troth undid the change.")
 	if !view.Transaction.Open || view.Transaction.Rows != 1 || w.count("SAVE TRANSACTION troth_edit;") != 1 || w.count("ROLLBACK TRANSACTION troth_edit;") != 1 {
 		t.Errorf("transaction %+v, sent %q", view.Transaction, w.userText())
@@ -239,7 +245,7 @@ func TestEditingARow(t *testing.T) {
 	w.until(id, "the rollback", func(view api.QueryView) bool { return !view.Transaction.Open })
 
 	// Without one, Troth's own transaction is rolled back.
-	view = editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0}, Kind: api.EditDelete})
+	view = editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0, Changes: 1}, Kind: api.EditDelete})
 	if view.Transaction.Open || rowsOf(t, w, id, run) == "" || !strings.Contains(texts(view), "undid") {
 		t.Errorf("after two rows: %+v, %s", view.Transaction, texts(view))
 	}
@@ -248,7 +254,7 @@ func TestEditingARow(t *testing.T) {
 	// result, and an added row joins it with the identity it was given.
 	server.changes = 1
 	w.engine.SetTransactionMode(t.Context(), id, api.KeepAtOnce)
-	view = editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0}, Kind: api.EditDelete})
+	view = editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0, Changes: 1}, Kind: api.EditDelete})
 	wantText(t, texts(view), "1 row of dbo.Orders deleted and kept.")
 	view = editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run}, Kind: api.EditInsert, Values: []api.CellValue{{Column: 1, Null: true}}})
 	wantText(t, texts(view), "INSERT INTO [Sales].[dbo].[Orders] ([CustomerId])\nVALUES (NULL);")
@@ -260,7 +266,7 @@ func TestEditingARow(t *testing.T) {
 	}
 
 	// What the server gives cannot be set.
-	if _, err := w.engine.EditRow(t.Context(), id, api.RowEdit{RowWanted: api.RowWanted{Run: run}, Kind: api.EditUpdate, Values: []api.CellValue{{Column: 0, Text: "1"}}}); err == nil {
+	if _, err := w.engine.EditRow(t.Context(), id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Changes: 3}, Kind: api.EditUpdate, Values: []api.CellValue{{Column: 0, Text: "1"}}}); err == nil || !strings.Contains(err.Error(), "identity") {
 		t.Error("an identity value was changed")
 	}
 }

@@ -12,7 +12,7 @@ import (
 // them may be offered follows the same rule as a query tab of target
 // (neighbourRefusal), so an editor never gets a name a tab would refuse.
 func EditorCatalog(target Target, held map[m.DatabaseID]Held, also []m.DatabaseID) complete.Catalog {
-	catalog := complete.Catalog{User: target.User}
+	catalog := complete.Catalog{User: target.User, Dialect: target.dialect().Text()}
 	for _, neighbour := range target.Neighbours {
 		own := neighbour.ID == target.Ref.ID
 		if !own && !slices.Contains(also, neighbour.ID) {

@@ -4,10 +4,13 @@
 // isUnconfirmed in store.ts) and keeps trying; when the program answers again,
 // everything is fetched anew before the banner goes.
 import { invoke, onNoAnswer, pollEvents } from "./bridge";
+import { refetchEditors, showFromEditor } from "./editorActions";
 import { applyEvents, refetchEverything } from "./heldViews";
+import { refetchMCP } from "./mcpActions";
 import { askToCloseWindow } from "./opentabs";
 import { restoreQueries } from "./savedQueries";
 import { changed, state } from "./store";
+import type { NumberedEvent } from "./types";
 
 /**
  * An event number no program has reached. Asking for events after it gets an
@@ -42,8 +45,11 @@ async function listenForever() {
       const batch = await pollEvents(since, poll.signal);
       since = batch.seq;
       if (batch.reset) void startOver();
-      else applyEvents(batch.events ?? []);
+      else applyEvents((batch.events ?? []).filter(isOfCore));
       if (batch.events?.some(({ closing }) => closing)) void askToCloseWindow();
+      if (batch.events?.some(({ mcp }) => mcp)) void refetchMCP();
+      if (batch.events?.some(({ editors }) => editors)) void refetchEditors();
+      for (const { editorOpen } of batch.events ?? []) if (editorOpen) void showFromEditor(editorOpen);
     } catch {
       contactLost();
       since = START_OVER;
@@ -51,6 +57,10 @@ async function listenForever() {
     }
   }
 }
+
+/** Events of the program around the core, such as the MCP switch, concern no held view of the core. */
+const isOfCore = (event: NumberedEvent) =>
+  !event.closing && !event.mcp && !event.editors && !event.editorOpen;
 
 /** Called for every call and poll the program did not answer. */
 function contactLost() {
@@ -63,6 +73,8 @@ function contactLost() {
 async function startOver() {
   const round = ++contactRound;
   await refetchEverything();
+  void refetchMCP();
+  void refetchEditors();
   await restoreQueries(); // the first time only, once the connections are known
   if (round !== contactRound) return; // contact was lost again meanwhile
   state.contactLost = undefined;

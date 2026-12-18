@@ -142,6 +142,9 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 	default:
 		return settings, fmt.Errorf("unknown catalog refresh mode %q", settings.RefreshMode)
 	}
+	if settings.IdleMinutes < 0 || settings.IdleMinutes > m.MaxIdleMinutes {
+		return settings, fmt.Errorf("the idle time must be between 1 and %d minutes, or empty to stay connected", m.MaxIdleMinutes)
+	}
 	settings.Principal = "" // version 0.1 stored it
 	settings.NamedDatabases = namedDatabases(settings.NamedDatabases)
 	return settings, nil

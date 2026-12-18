@@ -34,7 +34,7 @@ func (a *answer) columns() {
 	for _, table := range tables {
 		a.tellProblem(table)
 		a.columnsOfTable(table, qualify, rankUsual)
-		a.offer(rankAside, table.called, api.Suggestion{Kind: api.SuggestAlias, Label: table.called, Insert: quoteName(table.called) + ".", Source: a.describe(table), Again: true})
+		a.offer(rankAside, table.called, api.Suggestion{Kind: api.SuggestAlias, Label: table.called, Insert: a.quote(table.called) + ".", Source: a.describe(table), Again: true})
 		a.wholeList(table, len(tables) > 1)
 	}
 }
@@ -68,7 +68,7 @@ func (a *answer) namesOfSelectList() {
 		parts, name := item.Column(), item.Name()
 		keepsItsName := len(parts) > 0 && parts[len(parts)-1] == name
 		if name != "" && !keepsItsName {
-			a.offer(rankFirst, name, api.Suggestion{Kind: api.SuggestColumn, Label: name, Insert: quoteName(name), Source: "from the select list"})
+			a.offer(rankFirst, name, api.Suggestion{Kind: api.SuggestColumn, Label: name, Insert: a.quote(name), Source: "from the select list"})
 		}
 	}
 }
@@ -96,7 +96,10 @@ func (a *answer) describe(table seen) string {
 // nameOf writes an object's name as a person reads it, with its database when
 // that is another one.
 func (a *answer) nameOf(database *Database, object m.Object) string {
-	name := object.Schema + "." + object.Name
+	name := object.Name
+	if object.Schema != "" {
+		name = object.Schema + "." + name
+	}
 	if database != a.own {
 		name = database.Name + "." + name
 	}
@@ -112,9 +115,9 @@ func (a *answer) columnsOfTable(table seen, qualify bool, rank float64) {
 }
 
 func (a *answer) column(table seen, column column, qualify bool, rank float64) {
-	insert, source := quoteName(column.name), a.describe(table)
+	insert, source := a.quote(column.name), a.describe(table)
 	if qualify {
-		insert = quoteName(table.called) + "." + insert
+		insert = a.quote(table.called) + "." + insert
 	}
 	if table.source.Alias != "" {
 		source = strings.TrimSuffix(table.called+", "+source, ", ")
@@ -165,9 +168,9 @@ func (a *answer) wholeList(table seen, qualify bool) {
 		if column.name == "" {
 			return
 		}
-		name := quoteName(column.name)
+		name := a.quote(column.name)
 		if qualify {
-			name = quoteName(table.called) + "." + name
+			name = a.quote(table.called) + "." + name
 		}
 		names = append(names, name)
 	}

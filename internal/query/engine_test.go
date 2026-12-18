@@ -32,7 +32,9 @@ type world struct {
 	before     func(ctx context.Context, text string) error
 	sent       []string
 	opened     int
-	careful    bool // how the last session was opened
+	careful    bool   // how the last session was opened
+	kind       string // the engine of the targets; "" is SQL Server
+	fails      func(text string) *m.QueryMessage
 
 	lastSession *madeup.Session
 	lostNotice  int
@@ -62,7 +64,7 @@ func (w *world) Target(_ m.ProfileID, db m.DatabaseID) (Target, error) {
 	defer w.mu.Unlock()
 	for _, database := range w.databases {
 		if database.ID == db {
-			return Target{Connection: "box", Ref: m.DatabaseRef{Profile: "p", ID: db, Name: database.Name}, ReadOnly: database.ReadOnly,
+			return Target{Connection: "box", Engine: w.kind, Ref: m.DatabaseRef{Profile: "p", ID: db, Name: database.Name}, ReadOnly: database.ReadOnly,
 				User: "app", Principal: "app", Session: w.session, Generation: w.generation, Unusable: w.unusable, Neighbours: slices.Clone(w.databases)}, nil
 		}
 	}
@@ -93,6 +95,15 @@ func (w *world) OpenSession(ctx context.Context, target Target, options m.QueryO
 			return reply(database, statement, text, receive)
 		},
 		May: w.may,
+		Fails: func(text string) *m.QueryMessage {
+			w.mu.Lock()
+			fails := w.fails
+			w.mu.Unlock()
+			if fails == nil {
+				return nil
+			}
+			return fails(text)
+		},
 		Before: func(ctx context.Context, text string) error {
 			w.mu.Lock()
 			w.sent = append(w.sent, text)

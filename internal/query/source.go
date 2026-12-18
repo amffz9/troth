@@ -24,6 +24,7 @@ type origin struct {
 	// nil where a result column is not one of them.
 	columns []*m.OutlineColumn
 	links   []m.Edge // the foreign keys of view.Links, in the same order
+	dialect Dialect
 }
 
 // results counts what a batch gives, to tell which statement each result
@@ -39,6 +40,9 @@ const (
 // yieldOf says how many results a statement gives. Anything that can run code
 // or run only sometimes is unknown.
 func yieldOf(statement sqltext.Statement) yield {
+	if !statement.Dialect().IsTSQL() {
+		return otherYield(statement)
+	}
 	switch statement.First {
 	case "SELECT":
 		if statement.Has("INTO") || assigns(statement) {
@@ -106,8 +110,8 @@ func sourceOf(statement sqltext.Statement, columns []m.QueryColumn, in where) (*
 	if why != "" {
 		return nil, why
 	}
-	shown := object.Schema + "." + object.Name
-	found := &origin{database: neighbour.Name, view: api.ResultSource{Database: neighbour.ID, DatabaseName: neighbour.Name, Object: object}}
+	shown := objectShown(object.Schema, object.Name)
+	found := &origin{database: neighbour.Name, view: api.ResultSource{Database: neighbour.ID, DatabaseName: neighbour.Name, Object: object}, dialect: in.target.dialect()}
 	var mapped []*m.OutlineColumn
 	for _, item := range reading.Blocks[0].Items {
 		more, why := itemColumns(item, source, outline, shown)
@@ -164,6 +168,8 @@ func onlySource(statement sqltext.Statement, reading *sqltext.Reading) (*sqltext
 		return nil, name + " is a temporary table or a table variable. Troth does not know its columns."
 	case len(source.Parts) > 3:
 		return nil, "The table is on another server, which Troth does not follow."
+	case len(source.Parts) > 2 && (statement.Dialect() == sqltext.MySQL || statement.Dialect() == sqltext.SQLite):
+		return nil, "The table's name has more parts than a table's name has here."
 	}
 	return source, ""
 }
@@ -172,9 +178,9 @@ func onlySource(statement sqltext.Statement, reading *sqltext.Reading) (*sqltext
 // session's, and without a schema in the login's default schema, then dbo.
 func (in where) find(parts []string) (Neighbour, m.Object, m.Outline, string) {
 	name, written := parts[len(parts)-1], strings.Join(parts, ".")
-	database := in.database
-	if len(parts) == 3 && parts[0] != "" {
-		database = parts[0]
+	database, schemas, why := in.place(parts)
+	if why != "" {
+		return Neighbour{}, m.Object{}, m.Outline{}, why
 	}
 	meant := databasesNamed(in.target.Neighbours, database)
 	if len(meant) != 1 {
@@ -188,9 +194,8 @@ func (in where) find(parts []string) (Neighbour, m.Object, m.Outline, string) {
 	case held.Old != "":
 		return neighbour, m.Object{}, m.Outline{}, held.Old
 	}
-	schemas := []string{held.Names.DefaultSchema, "dbo"}
-	if len(parts) > 1 && parts[len(parts)-2] != "" {
-		schemas = []string{parts[len(parts)-2]}
+	if schemas == nil {
+		schemas = []string{held.Names.DefaultSchema, in.target.dialect().Text().DefaultSchema}
 	}
 	for _, schema := range schemas {
 		if object, ok := objectNamed(held.Names, schema, name); ok {
@@ -347,7 +352,7 @@ func endName(end m.EdgeEnd) string {
 	if end.Name == "" {
 		return "a table that was not read"
 	}
-	return end.Schema + "." + end.Name
+	return objectShown(end.Schema, end.Name)
 }
 
 func endWhy(end m.EdgeEnd) string {
@@ -359,7 +364,7 @@ func endWhy(end m.EdgeEnd) string {
 
 // fixedWhy says why the rows of a traced result cannot be changed here.
 func fixedWhy(object m.Object, key *api.ResultKey, neighbour Neighbour, target Target) string {
-	shown := object.Schema + "." + object.Name
+	shown := objectShown(object.Schema, object.Name)
 	switch {
 	case object.Key.Class != m.ClassTable:
 		return fmt.Sprintf("%s is a view. Troth changes rows of tables only.", shown)

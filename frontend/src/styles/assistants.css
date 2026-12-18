@@ -1,0 +1,64 @@
+/* The settings section about AI assistants (mcpsettings.tsx) */
+
+.assistants {
+  display: grid;
+  gap: 8px;
+  max-width: 78ch;
+}
+.assistants-head {
+  margin-top: 12px;
+  font: var(--t-strong);
+}
+.assistants-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assistants-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.assistants-name {
+  overflow-wrap: anywhere;
+}
+.assistants-state {
+  color: var(--muted);
+  font: var(--t-small);
+  overflow-wrap: anywhere;
+}
+.assistants-state.shared {
+  color: var(--connected);
+}
+.assistants-actions {
+  display: flex;
+  gap: 8px;
+}
+.assistants-approve {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.assistants-sessions {
+  width: 100%;
+  border-collapse: collapse;
+}
+.assistants-sessions :is(th, td) {
+  padding: 6px 16px 6px 0;
+  border-bottom: 1px solid var(--hair);
+  overflow-wrap: anywhere;
+  text-align: left;
+  vertical-align: baseline;
+}
+.assistants-sessions th {
+  color: var(--muted);
+  font: var(--t-small);
+}
+.assistants-sessions .number {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

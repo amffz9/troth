@@ -1,9 +1,9 @@
-// Package pgsql writes PostgreSQL text for structure changes. Its plans are
-// scripts for now: Troth does not yet run changes on PostgreSQL.
+// Package pgsql writes PostgreSQL text for structure changes. Troth runs
+// the plans marked direct (internal/query/plans.go), step by step.
 //
 // What it follows (design X24): the steps that can share a transaction run in
 // one, which begins by locking the table and checking that it is still
-// there; CREATE INDEX CONCURRENTLY and DROP INDEX CONCURRENTLY cannot run in a
+// the one the plan was made from (guard.go); CREATE INDEX CONCURRENTLY and DROP INDEX CONCURRENTLY cannot run in a
 // transaction, so each is a step of its own after it.
 package pgsql
 
@@ -88,10 +88,7 @@ func (d Changes) Plan(c change.Change, at change.Current) (change.Plan, []change
 		w.table = quote.Table(at.Detail.Object.Schema, at.Detail.Object.Name)
 		w.shown = change.Shown(at.Detail.Object.Schema, at.Detail.Object.Name)
 		w.name = at.Detail.Object.Name
-		shape.Guard = []string{
-			fmt.Sprintf("-- %s must still be there; it stays locked until the end.", w.shown),
-			fmt.Sprintf("LOCK TABLE %s IN ACCESS EXCLUSIVE MODE;", w.table),
-		}
+		shape.Guard = guard(at.Detail.Object, at.Detail.Columns, w.table, w.shown)
 	}
 	w.write()
 	if len(w.Problems) > 0 {

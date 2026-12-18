@@ -3,8 +3,8 @@
 A desktop browser for database structure, with a query editor. It shows what is
 known, what is stale and what is missing.
 
-This is an early version, for SQL Server. Reading the structure changes nothing
-in a database. Your own SQL runs only when you press Run.
+This is an early version, for SQL Server, PostgreSQL, MySQL and MariaDB, and
+SQLite files. Reading the structure changes nothing in a database. Your own SQL runs only when you press Run.
 
 ## Download
 
@@ -53,7 +53,8 @@ troth
 ```
 
 Troth uses the real core: it reads your saved connections and connects to
-SQL Server when you ask it to.
+their servers, or opens their files, when you ask it to. Each connection is
+opened only by the adapter of its own engine.
 
 By default, Troth checks every database it may use and reads its names in
 the background, three databases at a time. The details of an object are read
@@ -70,6 +71,21 @@ A connection has three settings that do not depend on each other:
 - **Tag** is a word of your own, such as `live` or a client's name. It is
   shown beside the connection, and a database can have its own. Tags and
   colours decide nothing.
+
+The form starts with the **engine**: SQL Server, PostgreSQL, MySQL or MariaDB,
+or SQLite. Changing it fills in that engine's port, unless you typed one. A
+SQLite connection is a file: give its whole path, or choose it with
+**Browse…**. It has no address, login, password or certificate. Troth opens
+the file and never creates one.
+
+Two more settings are off unless you choose them:
+
+- **Disconnect when not used** ends the connection after so many minutes in
+  which you asked nothing of it. It never does while a query runs, a
+  transaction is open or a changed row waits for a commit. A saved password
+  stays saved, and connecting again needs no password.
+- **Keep the texts of its queries** is on: turn it off and no text of that
+  connection's query tabs is written to disk.
 
 Settings from before these existed are converted when Troth starts: dev and
 staging allow changes, live and unset are read-only, catalogs refresh where
@@ -120,12 +136,18 @@ only what is selected.
   Troth does not send a text that goes on changing after it in the same batch,
   because that would be kept without asking. A rollback does not take back what
   `NEXT VALUE FOR` or an identity column has counted.
-- **In a read-only database** only statements that read are sent. If the login
-  itself could change something, you must allow queries once for that
-  database, until you disconnect. Troth cannot see what a function or a
-  trigger does, so the safe way is a login that can only read.
+- **In a read-only database** only statements that read are sent, judged by
+  the engine's own reading of the text; what Troth cannot place with certainty
+  is refused. If the login itself could change something, you must allow
+  queries once for that database, until you disconnect. On PostgreSQL, MySQL
+  and SQLite the session is also opened read-only at the server, and set so
+  again before every batch; the query bar says which of the two holds. Troth
+  cannot see what a function or a trigger does, so the safe way is a login
+  that can only read.
 - **Other databases of the server** can be named in full, such as
-  `Archive.dbo.Orders`. Reading them is the server's to allow. A text that
+  `Archive.dbo.Orders` on SQL Server or `archive.orders` on MySQL; a
+  PostgreSQL or SQLite session reads its own database only. Reading them is
+  the server's to allow. A text that
   names a read-only database may only read, even from a database that allows
   changes.
 - **Text is kept** in `queries.json` in the settings folder, also of the 50 tabs
@@ -134,12 +156,32 @@ only what is selected.
   read, saving pauses for the session. Copy any new work before restarting.
   A damaged history file is kept separately as `queries.damaged.json` and
   automatic saving stays off after recovery. Results are never written to disk.
+  "Forget saved queries for this connection…", in the connection's menu and
+  form, forgets the texts of its closed tabs and closes its open ones without
+  keeping them, after saying how many; other connections' texts stay. A tab
+  with a running statement or an open transaction stays open.
 
 Troth reuses a catalog connection per database and releases it after about
 ten idle minutes. Each query tab reuses its own session to preserve temporary
 tables and transactions. Catalog cleanup leaves query tabs alone. Open
 sessions can prevent a rename, drop or restore. Disconnect first if you need
 to release them immediately.
+
+## Editors
+
+The VS Code extension in `editors/vscode` (and other plugins that speak
+`internal/editor/README.md`) gets names for SQL files and SQL in PHP strings
+from the database a folder is bound to. Nothing is run for an editor, and
+nothing an editor sends approves anything. When an editor asks to use a
+folder, or a database for one file, a strip above the page says so wherever
+you are; **Review in Settings** opens the **Editors** section, where you
+choose the connection, the database and any further databases of the same
+connection, or dismiss the request. Approved folders are listed there with
+their database, the aliases of their `.troth/scope.toml`, files that have a
+database of their own, and a changed rule file to review before the folder
+gets names again. Removing a folder, there or with "Disconnect this folder"
+in the editor, takes its names away at once. Approvals are kept in
+`editor-grants.json` in the settings folder.
 
 ## Assistants (MCP)
 
@@ -152,12 +194,17 @@ logins or file paths, and nothing it asks makes Troth connect or read. If it
 asks about an object whose detail Troth has not read, it is told to ask you to
 open it in Troth.
 
-The switch, the approvals and the open sessions (with each session's calls)
-belong to Troth's window; this version does not show them yet, so MCP stays
-off. They are kept in `mcp-permissions.json` in the settings folder. An
-approval holds for the database as Troth remembers it: if another database is
-accepted under the same name, it must be approved again. Turning MCP off ends
-every session.
+Turn it on under **AI assistants (MCP)** in Settings (Ctrl+, or "AI
+assistants (MCP)…" in Ctrl+Shift+P). There you approve databases one by one,
+or stop sharing one; a database's menu also has "Share with AI assistants".
+The section lists the assistants connected now, with the name each gave
+itself, since when, how many calls it made and the last tool it used; "End
+session" closes one, and that assistant does not come back until it is
+restarted. While MCP is off the section says since when and why. The switch
+and the approvals are kept in `mcp-permissions.json` in the settings folder;
+`--demo` keeps them in memory only. An approval holds for the database as
+Troth remembers it: if another database is accepted under the same name, it
+must be approved again. Turning MCP off ends every session.
 
 Point the assistant at `troth mcp` (add `--demo` to reach `troth --demo`). For
 example, in a client that reads an `mcpServers` file:
@@ -185,9 +232,15 @@ table…". Each is also in Ctrl+Shift+P.
 - **Review comes first.** The page shows the database and connection, the
   warnings about data that could be lost, then the whole script. Nothing is
   sent before Run. Every plan can be copied or opened in a query tab.
-- **Run** happens only on SQL Server, and only where changes are allowed. All
-  steps share one transaction with `XACT_ABORT ON`. The run is refused if the
-  table changed after the plan was made; plan again. A plan runs once.
+- **Run** happens on every engine for plans marked direct, and only where
+  changes are allowed; scripts that rebuild a table stay scripts to copy. The
+  steps that can share a transaction share one (with `XACT_ABORT ON` on SQL
+  Server); MySQL keeps each statement as it runs, so a later failure leaves the
+  earlier steps done (partly committed). The run is refused if the table
+  changed after the plan was made: SQL Server and PostgreSQL check under a
+  lock in the first step, SQLite reads the table again once it holds the
+  file's write lock, MySQL just before the first statement. Plan again. A plan
+  runs once.
 - **The outcome** is refused, rolled back, committed, partly committed, or
   unknown when the connection was lost at the end. Unknown is never retried:
   look at the table first. After a run the table and the names are read again.
@@ -195,7 +248,7 @@ table…". Each is also in Ctrl+Shift+P.
   an undo: it runs as a new change.
 - **Script only:** adding identity to a column, a default constraint whose name
   Troth could not read, and for SQLite the changes that need the table rebuilt.
-  PostgreSQL, MySQL/MariaDB and SQLite plans are written but not run.
+  These can be copied or opened in a query tab.
 
 ## When the window warns you
 
@@ -376,7 +429,7 @@ powershell -File build/window-screenshot.ps1 -ProcessId <pid> -Out window.png
 |---|---|
 | `cmd/troth` | Program entry. `core.go` chooses the core: the real one, or the demo one with `--demo`. |
 | `internal/model` | What a database structure is: the types every other part uses |
-| `internal/adapter/mssql` | Reads SQL Server's catalog. The only code that talks to a server. |
+| `internal/adapter/mssql`, `postgres`, `mysql`, `sqlite` | Read each engine's catalog and run queries on it. The only code that talks to a server or opens a database file. `internal/adapter/engines` gives each connection the adapter of its engine. |
 | `internal/core` | Decides what may be shown and what it is called: identity checks, staleness |
 | `internal/query` | Runs the user's SQL: query tabs, what may be sent where, results, transactions |
 | `internal/sqltext` | Reads T-SQL text, for that gate and for suggestions |
@@ -387,7 +440,7 @@ powershell -File build/window-screenshot.ps1 -ProcessId <pid> -Out window.png
 | `internal/api` | What the core offers the window |
 | `internal/mcp` | `troth mcp` and the assistant link: approved databases' held structure, read only |
 | `internal/shell` | Connects the core to the window; serves the embedded files |
-| `internal/platform` | Credential store, private folders, single instance, shortcut key. All system-specific code. |
+| `internal/platform` | Credential store, private folders, single instance, shortcut key, a file's identity. All system-specific code. |
 | `internal/fakecore` | Made-up core for `--demo` and tests |
 | `internal/testkit`, `internal/endtoend` | Throwaway SQL Server containers, and the tests that use the parts together |
 | `frontend` | The window: TypeScript, Preact, CodeMirror, Vite. Read `frontend/src/README.md` first. |

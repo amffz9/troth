@@ -86,7 +86,16 @@ type Profile struct {
 	// OnlyLoadNamed limits background catalog reads, never SQL access.
 	OnlyLoadNamed bool        `json:"onlyLoadNamed,omitempty"`
 	RefreshMode   RefreshMode `json:"refreshMode,omitempty"`
+	// IdleMinutes ends the connection after so many minutes without use, but
+	// never while a query runs, a transaction is open or a changed row waits
+	// for a commit. 0 never ends it.
+	IdleMinutes int `json:"idleMinutes,omitempty"`
+	// DontKeepQueries keeps no text of this connection's query tabs on disk.
+	DontKeepQueries bool `json:"dontKeepQueries,omitempty"`
 }
+
+// MaxIdleMinutes is the longest idle time a connection can have: a day.
+const MaxIdleMinutes = 24 * 60
 
 // RefreshesOnFocus reports whether a database's catalog is read again when
 // the window comes back. It has nothing to do with what queries may do.
@@ -115,6 +124,10 @@ type DatabaseEvidence struct {
 	CreateDate string  `json:"createDate"` // exact server text, ISO 8601 with full precision
 	State      string  `json:"state"`      // engine's word, e.g. ONLINE, RECOVERING
 	ServerName string  `json:"serverName"`
+	// Note says, in one sentence, why this evidence proves less than its
+	// fields suggest, such as a GUID made from an address. It is shown with
+	// the evidence's strength and never compared.
+	Note string `json:"note,omitempty"`
 }
 
 type ServerInfo struct {
@@ -139,16 +152,31 @@ type Stamp struct {
 	Coverage  Coverage         `json:"coverage"`
 }
 
+// ReadMethod says how a read was made to show one state of the catalog.
+type ReadMethod string
+
+const (
+	// ReadTwoPass: the content was read twice in one batch and both passes
+	// were compared, because the engine's catalog keeps no snapshot.
+	ReadTwoPass ReadMethod = "two-pass"
+	// ReadSnapshot: the content was read once, in one transaction whose
+	// snapshot every part of the read sees.
+	ReadSnapshot ReadMethod = "snapshot"
+)
+
 // ReadEvidence accompanies every read. The adapter reports it; only the core
 // compares it with what is remembered and decides whether to publish.
 type ReadEvidence struct {
-	Stamp         Stamp     `json:"stamp"`
-	PassesMatched bool      `json:"passesMatched"`
-	Mismatch      string    `json:"mismatch,omitempty"` // first differing section, for the details panel
-	StatementID   string    `json:"statementId"`
-	StatementSQL  string    `json:"statementSql"`
-	StartedAt     time.Time `json:"startedAt"`
-	FinishedAt    time.Time `json:"finishedAt"`
+	Stamp Stamp `json:"stamp"`
+	// Method is how the read was made consistent. PassesMatched is the
+	// outcome of a two-pass read, and always true for a snapshot.
+	Method        ReadMethod `json:"method"`
+	PassesMatched bool       `json:"passesMatched"`
+	Mismatch      string     `json:"mismatch,omitempty"` // first differing section, for the details panel
+	StatementID   string     `json:"statementId"`
+	StatementSQL  string     `json:"statementSql"`
+	StartedAt     time.Time  `json:"startedAt"`
+	FinishedAt    time.Time  `json:"finishedAt"`
 }
 
 type DatabaseRef struct {
@@ -217,10 +245,13 @@ type EdgeEnd struct {
 	State    EndState  `json:"state"`
 	ObjectID string    `json:"objectId"`
 	Key      ObjectKey `json:"key"` // zero unless resolved
-	Schema   string    `json:"schema,omitempty"`
-	Name     string    `json:"name,omitempty"`
-	Columns  []string  `json:"columns"` // "" for a column that could not be read
-	Reason   string    `json:"reason,omitempty"`
+	// Database names the database of an end outside the one read, where the
+	// engine says which (EndOutsideScope on MySQL); empty otherwise.
+	Database string   `json:"database,omitempty"`
+	Schema   string   `json:"schema,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Columns  []string `json:"columns"` // "" for a column that could not be read
+	Reason   string   `json:"reason,omitempty"`
 }
 
 type Edge struct {
@@ -293,9 +324,16 @@ type Definition struct {
 	Text  string          `json:"text,omitempty"`
 }
 
+// Identity is how an engine numbers new rows. Seed and Increment are the
+// engine's text; both are empty where the engine keeps none for the column,
+// and Numbering then says in its words where the values come from.
 type Identity struct {
 	Seed      string `json:"seed"`
 	Increment string `json:"increment"`
+	Numbering string `json:"numbering,omitempty"`
+	// Always is set when the engine refuses a value given for the column, as
+	// PostgreSQL's GENERATED ALWAYS AS IDENTITY does.
+	Always bool `json:"always,omitempty"`
 }
 
 type Column struct {
@@ -325,6 +363,12 @@ type IndexPart struct {
 	Text       string   `json:"text"`
 	Descending bool     `json:"descending,omitempty"`
 	Included   bool     `json:"included,omitempty"`
+	// Collation is the part's own collation, where the index compares with
+	// another one than the column's default, such as SQLite's NOCASE.
+	Collation string `json:"collation,omitempty"`
+	// PrefixLength is set when a column part covers only the column's first
+	// characters (MySQL's name(10)); 0 is the whole column.
+	PrefixLength int `json:"prefixLength,omitempty"`
 }
 
 type Index struct {
@@ -434,8 +478,11 @@ const (
 
 // Error text in Message may come from the server: show it, never log it.
 type Error struct {
-	Kind    ErrorKind
-	Code    int // engine error number, 0 if none
+	Kind ErrorKind
+	Code int // engine error number, 0 if none
+	// State is the engine's text code, such as PostgreSQL's SQLSTATE 42P01;
+	// empty if the engine gave none.
+	State   string
 	Message string
 	Blocker string // blocking session, only when the server reports one
 	// PresentedCert is the hex SHA-256 of the leaf certificate the server

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"troth/internal/api"
@@ -23,17 +24,31 @@ func (f *Fake) Connections(ctx context.Context) []api.ConnectionView {
 	return out
 }
 
+// Engines lists the engines of the model, as the real core does.
+func (f *Fake) Engines(ctx context.Context) []m.EngineInfo { return m.Engines() }
+
 func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.ConnectionView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	profile := input.Profile
 	profile.Label = strings.TrimSpace(profile.Label)
 	profile.Host = strings.TrimSpace(profile.Host)
+	engine, known := m.EngineOf(profile.Engine)
 	switch {
 	case profile.Label == "":
 		return api.ConnectionView{}, errors.New("A label is required.")
 	case profile.Colour == "" || profile.Glyph == "":
 		return api.ConnectionView{}, errors.New("A colour and a glyph are required.")
+	case !known:
+		return api.ConnectionView{}, fmt.Errorf("The engine %q is not known to this version.", profile.Engine)
+	case profile.IdleMinutes < 0 || profile.IdleMinutes > m.MaxIdleMinutes:
+		return api.ConnectionView{}, fmt.Errorf("The idle time must be between 1 and %d minutes, or empty to stay connected.", m.MaxIdleMinutes)
+	case engine.FileBased:
+		file, err := fileOf(profile.File)
+		if err != nil {
+			return api.ConnectionView{}, err
+		}
+		profile.File, profile.Host, profile.Port, profile.User, profile.TLSName, profile.TLSPolicy = file, "", 0, "", "", ""
 	case strings.EqualFold(profile.Host, "localhost"):
 		return api.ConnectionView{}, errors.New("\"localhost\" is refused, because a listener on the other address family can answer it. Use 127.0.0.1.")
 	case profile.Host == "":
@@ -43,10 +58,8 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 	case profile.User == "":
 		return api.ConnectionView{}, errors.New("A login is required.")
 	}
-	if profile.Engine == "" {
-		profile.Engine = "sqlserver"
-	}
-	if profile.TLSPolicy == "" {
+	profile.Engine = engine.ID
+	if profile.TLSPolicy == "" && !engine.FileBased {
 		profile.TLSPolicy = m.TLSPinFirstUse
 	}
 	if profile.ID != "" {
@@ -56,6 +69,7 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 		}
 		routeChanged := !sameRoute(conn.profile, profile)
 		conn.profile = profile
+		conn.needsPassword = conn.needsPassword && !engine.FileBased
 		if routeChanged && (conn.transport == api.Connected || conn.transport == api.Connecting) {
 			f.disconnect(conn, "the connection settings changed")
 		}
@@ -67,16 +81,35 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 	}
 	f.nextID++
 	profile.ID = m.ProfileID(fmt.Sprintf("profile-new-%d", f.nextID))
-	conn := &fakeConnection{profile: profile, transport: api.Disconnected, since: f.now(), needsPassword: true,
+	conn := &fakeConnection{profile: profile, transport: api.Disconnected, since: f.now(), needsPassword: !engine.FileBased,
 		savedPassword: input.SavePassword && input.Password != "", onConnect: connectNewProfile}
 	f.conns = append(f.conns, conn)
 	f.emit(api.Event{Profile: profile.ID})
 	return f.connView(conn), nil
 }
 
+// fileOf checks the path of a file-based connection as the real core does:
+// it must be whole.
+func fileOf(typed string) (string, error) {
+	file := strings.TrimSpace(typed)
+	switch {
+	case file == "":
+		return "", errors.New("A file is required.")
+	case !filepath.IsAbs(file) && !strings.HasPrefix(file, "/") && !isDrivePath(file):
+		return "", errors.New("Give the whole path of the file, from the drive or the root folder.")
+	}
+	return file, nil
+}
+
+// isDrivePath accepts a Windows path such as C:\data\shop.db on every system,
+// so that the demo answers alike everywhere.
+func isDrivePath(file string) bool {
+	return len(file) > 2 && file[1] == ':' && (file[2] == '\\' || file[2] == '/')
+}
+
 // sameRoute reports whether two profiles reach the same server in the same way.
 func sameRoute(a, b m.Profile) bool {
-	return a.Host == b.Host && a.Port == b.Port && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
+	return a.Engine == b.Engine && a.File == b.File && a.Host == b.Host && a.Port == b.Port && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
 }
 
 func (f *Fake) DeleteConnection(ctx context.Context, id m.ProfileID) error {
@@ -247,6 +280,10 @@ func (f *Fake) FocusGained(ctx context.Context) {
 // connectNewProfile is the outcome for connections saved in the demo: they
 // connect, with no databases.
 func connectNewProfile(f *Fake, c *fakeConnection, _ string) {
+	if c.profile.File != "" {
+		c.transport, c.since, c.message = api.Unreachable, f.now(), "The file "+c.profile.File+" was not found. This demo has no files."
+		return
+	}
 	c.transport, c.since, c.message = api.Unreachable, f.now(), "Connection refused by "+c.profile.Host+":"+fmt.Sprint(c.profile.Port)+". This demo has no server there."
 }
 

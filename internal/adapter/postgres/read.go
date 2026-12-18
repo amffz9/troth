@@ -65,7 +65,7 @@ type readResult struct {
 // runRead sends one read on a session in db and checks its shape. It never
 // retries (§5.1).
 func (c *conn) runRead(ctx context.Context, database, statementID string, sections sectionsFor) (readResult, model.ReadEvidence, error) {
-	evidence := model.ReadEvidence{StatementID: "postgres/" + statementID + "/1", StartedAt: time.Now()}
+	evidence := model.ReadEvidence{StatementID: "postgres/" + statementID + "/1", Method: model.ReadSnapshot, StartedAt: time.Now()}
 	var sent atomic.Pointer[string]
 	var answered atomic.Pointer[readResult]
 	err := c.withSession(ctx, database, func(ctx context.Context, s *session) error {
@@ -177,7 +177,7 @@ const notRecorded = "not recorded by PostgreSQL"
 // system identifier with the database's oid: a database made again, or the
 // same name in a container created again, has another one. Without the right
 // to read the system identifier it is the profile's address with the oid,
-// which proves less, and the server name says so.
+// which proves less, and the evidence's note says so.
 func (c *conn) decodeStamp(set resultSet) (model.Stamp, *string, error) {
 	return c.decodeStampWith(set, nil)
 }
@@ -219,7 +219,8 @@ func (c *conn) databaseEvidence(name, oid string, systemID *string, allowsConnec
 		evidence.ServerName = "system identifier " + *systemID
 	} else {
 		guid = address + "/" + oid
-		evidence.ServerName = address + " (this login may not read the system identifier, so the GUID is this address with the database's oid)"
+		evidence.ServerName = address
+		evidence.Note = "This login may not read the cluster's system identifier, so the GUID is the address with the database's oid: another server at this address could give the same one."
 	}
 	evidence.GUID = &guid
 	return evidence

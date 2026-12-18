@@ -7,6 +7,7 @@ import { CertificatePage } from "./certificatepage";
 import { CommandPalette } from "./commandpalette";
 import { ConnectionForm } from "./connectionform";
 import { DetailsPanel } from "./details";
+import { EditorNotice } from "./editornotice";
 import { showDetailsOf } from "./heldViews";
 import { handleKey, handleKeyUp, handleMouseUp } from "./keys";
 import { detailsAreOverlay, explorerIsOverlay, layoutProperties } from "./layout";
@@ -52,6 +53,7 @@ export function App() {
     <div class={layoutClasses(appState)} style={layoutProperties()}>
       <div class="strips">
         <LostContact appState={appState} />
+        <EditorNotice appState={appState} />
       </div>
       <div class="main">
         <Explorer appState={appState} />

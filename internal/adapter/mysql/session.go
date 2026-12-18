@@ -37,8 +37,11 @@ const programName = "troth"
 // set for each login (transport.go).
 //
 // Settings that are not left to the driver's defaults:
-//   - cleartext and old-password authentication are off: the password itself
-//     is never sent, whatever the server asks for;
+//   - cleartext and old-password authentication are off, and without TLS the
+//     server's RSA key is never asked for (plainkey.go): someone posing as the
+//     server cannot read the password. Over TLS caching_sha2_password sends
+//     it inside the encryption, so under trust-unverified whoever holds the
+//     accepted certificate can read it;
 //   - LOCAL INFILE: no file is ever allowed (AllowAllFiles off, and the
 //     adapter registers none), so a server that asks for a local file gets
 //     none;
@@ -59,6 +62,13 @@ func (c *conn) driverConfig(database string, catalog bool) *mysqldrv.Config {
 	config.AllowOldPasswords = false
 	config.AllowAllFiles = false
 	config.AllowFallbackToPlaintext = c.transport.policy.allowsPlaintext()
+	if config.AllowFallbackToPlaintext {
+		if registerUnreadableKey() == nil {
+			config.ServerPubKey = unreadableKeyName
+		} else {
+			config.AllowFallbackToPlaintext = false // no key: no login without TLS
+		}
+	}
 	config.ParseTime = false
 	config.MultiStatements = catalog
 	config.InterpolateParams = catalog
@@ -187,6 +197,14 @@ func (f *serverFacts) identity() string {
 // 8.4 they read the transactional data dictionary and keep to the snapshot;
 // on MariaDB 11 they read the live table definitions and do not.
 func (f *serverFacts) snapshotHolds() bool { return !f.mariaDB }
+
+// readMethod is how a catalog read is made consistent on this server.
+func (f *serverFacts) readMethod() model.ReadMethod {
+	if f.snapshotHolds() {
+		return model.ReadSnapshot
+	}
+	return model.ReadTwoPass
+}
 
 // factsOf returns the facts of a session's server, asking on its first use.
 func (c *conn) factsOf(ctx context.Context, session *sql.Conn) (*serverFacts, error) {

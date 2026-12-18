@@ -25,6 +25,7 @@ type profileState struct {
 	listProblem   string // why the last server list was not used
 	databases     map[m.DatabaseID]*databaseState
 	operationMu   sync.Mutex // serialises connect, refresh and accept
+	lastUse       time.Time  // when the user last asked something of it (idle.go)
 
 	// Server reads are ordered like unit reads: a result is discarded when a
 	// later server read has already finished (review 24).

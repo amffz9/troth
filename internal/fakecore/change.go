@@ -97,7 +97,7 @@ func (f *Fake) PlanChange(ctx context.Context, id m.ProfileID, dbID m.DatabaseID
 	}
 	var planID api.PlanID
 	if plan.Mark == change.Direct && place.Runs && place.Refused == "" {
-		if planID, err = f.Engine.KeepPlan(id, dbID, wanted, plan, stamp); err != nil {
+		if planID, err = f.Engine.KeepPlan(id, dbID, wanted, plan, stamp, nil); err != nil {
 			return api.PlanView{}, err
 		}
 	}

@@ -219,6 +219,15 @@ func TestLiveQueryValues(t *testing.T) {
 		if err != nil || len(p.rows) != 1 || text(p.rows[0][0]) != "42" || text(p.rows[0][1]) != "it's ü" || text(p.rows[0][2]) != "1" || text(p.rows[0][3]) != "00FF" || text(p.rows[0][4]) != "2.5" {
 			t.Errorf("parameters: %v %q", err, p.all())
 		}
+		// A text parameter compared with a column of the database's own
+		// collation: with the driver's collation it would fail with 1267.
+		var c recorder
+		err = session.RunWith(withTimeout(t, time.Minute), model.QueryBatch{Text: "SELECT COUNT(*) FROM v WHERE s = @S OR s = @T", Parameters: []model.QueryParameter{
+			{Name: "S", Kind: model.ParamText, Text: "tab\there"}, {Name: "T", Kind: model.ParamNText, Text: "ü"},
+		}}, &c)
+		if err != nil || len(c.rows) != 1 || text(c.rows[0][0]) != "1" || strings.Contains(strings.Join(c.all(), " "), "error") {
+			t.Errorf("a text parameter against a column: %v %q", err, c.all())
+		}
 	})
 }
 
@@ -295,14 +304,11 @@ func TestLiveQueryCareful(t *testing.T) {
 		if len(events) == 0 || !strings.HasPrefix(events[0], "error 1792 line 1:") {
 			t.Errorf("careful create: %q", events)
 		}
+		// The careful session's own read-only transactions say nothing of what
+		// the login could do: root's rights are listed there too (review B1).
 		rights, err := careful.Rights(withTimeout(t, 30*time.Second))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, right := range rights {
-			if strings.HasPrefix(right, "INSERT") || strings.HasPrefix(right, "CREATE ") {
-				t.Errorf("careful session lists %q", right)
-			}
+		if err != nil || !slices.Contains(rights, "INSERT on every database") && !slices.Contains(rights, "ALL PRIVILEGES on every database") {
+			t.Errorf("careful session's rights: %v %q", err, rights)
 		}
 		normal := openQuery(t, conn, database, false)
 		rights, err = normal.Rights(withTimeout(t, 30*time.Second))

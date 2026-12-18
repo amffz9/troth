@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"troth/internal/api"
+	"troth/internal/dialect/pgsql"
 	"troth/internal/dialect/tsql"
 	m "troth/internal/model"
 )
@@ -47,7 +48,7 @@ func (c *Core) generatedViewLocked(profile *profileState, database *databaseStat
 	if unit != nil && unit.hasData && unit.detail != nil {
 		switch key.Class {
 		case m.ClassTable:
-			view.Definition, view.Incomplete = generateTable(database, *unit)
+			view.Definition, view.Incomplete = generateTable(profile.settings.Engine, database, *unit)
 		case m.ClassSynonym:
 			view.Definition, view.Incomplete = generateSynonym(*unit.detail)
 		case m.ClassSequence:
@@ -65,7 +66,7 @@ func (c *Core) generatedViewLocked(profile *profileState, database *databaseStat
 // statement every generated table carries.
 func beyondStandingLimits(incomplete []string) bool {
 	for _, reason := range incomplete {
-		if reason != tsql.Subset {
+		if reason != tsql.Subset && reason != pgsql.TableSubset {
 			return true
 		}
 	}
@@ -76,7 +77,7 @@ func beyondStandingLimits(incomplete []string) bool {
 // list. The two units are read at different times; a foreign key is included
 // only when both reads agree about it, and every disagreement and every stale
 // part is listed (review 6). Coverage is the weaker of the two reads (review 7).
-func generateTable(database *databaseState, detailUnit unitState) (m.Definition, []string) {
+func generateTable(engine string, database *databaseState, detailUnit unitState) (m.Definition, []string) {
 	detail := *detailUnit.detail
 	var notes []string
 	var foreignKeys []m.Edge
@@ -118,6 +119,10 @@ func generateTable(database *databaseState, detailUnit unitState) (m.Definition,
 		}
 	}
 	sort.Slice(foreignKeys, func(i, j int) bool { return foreignKeys[i].Name < foreignKeys[j].Name })
+	if engine == m.EnginePostgres {
+		text, incomplete := pgsql.CreateTable(pgsql.TableInput{Detail: detail, ForeignKeys: foreignKeys, Coverage: coverage})
+		return m.Definition{State: m.DefPresent, Text: text}, append(incomplete, notes...)
+	}
 	result := tsql.CreateTable(tsql.Input{Detail: detail, ForeignKeys: foreignKeys, Coverage: coverage})
 	return m.Definition{State: m.DefPresent, Text: result.SQL}, append(result.Incomplete, notes...)
 }

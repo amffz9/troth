@@ -109,7 +109,13 @@ export async function showRows(profileId: string, { key, schema, name }: DbObjec
 
 /** The name as it stands in a query of that database: with the database where the user wants that. */
 const nameInQuery = (place: DatabasePlace, schema: string | undefined, name: string) =>
-  tableName(state.settings.fullNames ? dbView(place.profile, place.db)?.name : undefined, schema, name);
+  tableName(
+    state.settings.fullNames && conn(place.profile)?.engine?.crossDatabase !== false
+      ? dbView(place.profile, place.db)?.name
+      : undefined,
+    schema,
+    name,
+  );
 
 // ---- the query in the program --------------------------------------------------------
 

@@ -45,6 +45,7 @@ const (
 	CodeNotInitialized   = -32002
 	CodeRequestCancelled = -32800
 	CodeContentModified  = -32801
+	CodeRequestFailed    = -32803
 	// CodeNotRunning is answered by the proxy while Troth is not running.
 	CodeNotRunning = -32901
 	// CodeRefused is answered when Troth will not give what was asked, for
@@ -54,6 +55,13 @@ const (
 
 // maxMessage limits one message. A PHP file of this size is not edited by hand.
 const maxMessage = 32 << 20
+
+// A header line is at most maxHeaderLine bytes, and a message has at most
+// maxHeaders of them, so that headers alone cannot fill memory.
+const (
+	maxHeaderLine = 1024
+	maxHeaders    = 16
+)
 
 var errHeader = errors.New("lsp: malformed message header")
 
@@ -66,10 +74,17 @@ func NewReader(r io.Reader) *Reader { return &Reader{r: bufio.NewReaderSize(r, 6
 // Read returns the next message and its body exactly as it was sent.
 func (r *Reader) Read() (Message, []byte, error) {
 	length := -1
-	for {
-		line, err := r.r.ReadString('\n')
+	for n := 0; ; n++ {
+		if n > maxHeaders {
+			return Message{}, nil, errHeader
+		}
+		// ReadSlice stops at the buffer's size, which bounds the line.
+		raw, err := r.r.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) || len(raw) > maxHeaderLine {
+			return Message{}, nil, errHeader
+		}
 		if err != nil {
-			if err == io.EOF && line == "" && length < 0 {
+			if err == io.EOF && len(raw) == 0 && length < 0 && n == 0 {
 				return Message{}, nil, io.EOF
 			}
 			if err == io.EOF {
@@ -77,10 +92,7 @@ func (r *Reader) Read() (Message, []byte, error) {
 			}
 			return Message{}, nil, err
 		}
-		if len(line) > 1024 {
-			return Message{}, nil, errHeader
-		}
-		line = strings.TrimRight(line, "\r\n")
+		line := strings.TrimRight(string(raw), "\r\n")
 		if line == "" {
 			break
 		}

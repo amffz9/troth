@@ -260,6 +260,20 @@ func find(names model.NamesAndEdges, class model.Class, schema, name string) (mo
 	return model.Object{}, false
 }
 
+// mustFindRoutine finds one overload: the name is bare, the identity
+// arguments are in the key's Signature.
+func mustFindRoutine(t *testing.T, names model.NamesAndEdges, schema, name, signature string) model.Object {
+	t.Helper()
+	for _, object := range names.Objects {
+		if (object.Key.Class == model.ClassFunction || object.Key.Class == model.ClassProcedure) &&
+			object.Schema == schema && object.Name == name && object.Key.Signature == signature {
+			return object
+		}
+	}
+	t.Fatalf("routine %s.%s(%s) is not listed", schema, name, signature)
+	return model.Object{}
+}
+
 func mustFind(t *testing.T, names model.NamesAndEdges, class model.Class, schema, name string) model.Object {
 	t.Helper()
 	object, ok := find(names, class, schema, name)

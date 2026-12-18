@@ -189,8 +189,15 @@ function ColumnRow(props: { column: Column; view: ObjectView; showCollation: boo
       <td class="code parts">
         {column.identity && (
           <span>
-            <span class="quiet">identity</span> <T text={column.identity.seed} />,
-            <T text={column.identity.increment} />
+            <span class="quiet">identity</span>{" "}
+            {column.identity.numbering ? (
+              <T text={column.identity.numbering} cls="quiet" />
+            ) : (
+              <>
+                <T text={column.identity.seed} />, <T text={column.identity.increment} />
+              </>
+            )}
+            {column.identity.always && <span class="quiet">, always</span>}
           </span>
         )}
         {column.computed.state !== "absent" && (
@@ -342,7 +349,12 @@ function partsText(index: Index): { key: string; included: string } {
   const included: string[] = [];
   for (const part of index.parts ?? []) {
     const name = part.kind === "column" ? quoteName(part.text) : part.text;
-    const text = part.kind === "not-accessible" ? "hidden" : name + (part.descending ? " DESC" : "");
+    const prefix = part.prefixLength ? `(${part.prefixLength})` : "";
+    const collation = part.collation ? ` COLLATE ${part.collation}` : "";
+    const text =
+      part.kind === "not-accessible"
+        ? "hidden"
+        : name + prefix + collation + (part.descending ? " DESC" : "");
     (part.included ? included : key).push(text);
   }
   return { key: key.join(", "), included: included.join(", ") };

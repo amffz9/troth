@@ -9,7 +9,7 @@ import { exportItems } from "./resultexport";
 import { allRows, fullLength, rowAt } from "./resultrows";
 import { setSetting } from "./settings";
 import { findInEditor, selectAllText, selectionOf, textOf } from "./sqleditor";
-import { dbView, type QueryTab, state, tabPlace } from "./store";
+import { conn, dbView, type QueryTab, state, tabPlace } from "./store";
 import type { QueryResult, QueryRun, QueryValue } from "./types";
 import { copyText } from "./ui";
 import { counted } from "./words";
@@ -67,7 +67,7 @@ export function queryMenu(tab: QueryTab): Menu {
         { label: "Select all", keys: "Ctrl+A", run: () => selectAllText(tab) },
         { label: "Find in this text…", keys: "Ctrl+F", run: findInEditor },
       ],
-      [moveItem(tab), fullNamesItem()],
+      [moveItem(tab), fullNamesItem(tab.profile)],
       ...shownResultGroups(tab),
     ],
   };
@@ -87,12 +87,20 @@ export const moveItem = (tab: QueryTab): MenuItem => ({
   run: () => chooseOtherPlace(tab),
 });
 
-export const fullNamesItem = (): MenuItem => ({
-  label: "Write names as Database.schema.Table",
-  choice: "checkbox",
-  on: state.settings.fullNames,
-  run: () => setSetting("fullNames", !state.settings.fullNames),
-});
+/** Whether names are written with their database, where the connection's engine can name another one. */
+export function fullNamesItem(profileId: string): MenuItem {
+  const engine = conn(profileId)?.engine;
+  return {
+    label: `Write names as ${engine && !engine.schemas ? "Database.Table" : "Database.schema.Table"}`,
+    choice: "checkbox",
+    on: state.settings.fullNames,
+    off:
+      engine && !engine.crossDatabase
+        ? `${engine.name} cannot name another database in a statement`
+        : undefined,
+    run: () => setSetting("fullNames", !state.settings.fullNames),
+  };
+}
 
 // ---- a result -------------------------------------------------------------------------
 

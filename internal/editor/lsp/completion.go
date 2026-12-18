@@ -34,7 +34,7 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 	b := sess.bind(snap, snap.uri)
 	if !b.bound() {
 		if b.state == StateUnbound && b.root != nil {
-			sess.srv.ask(b.root.id, snap.client)
+			sess.srv.ask(b.root.id, snap.client, "")
 		}
 		return emptyList(false), nil
 	}

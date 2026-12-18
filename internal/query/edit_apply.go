@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -23,11 +24,11 @@ func (e *Engine) applyEdit(ctx context.Context, tab *tab, plan *editPlan) {
 	e.mu.Lock()
 	mode, open := tab.mode, tab.transaction
 	e.mu.Unlock()
-	texts := []string{plan.change.Text, plan.reread}
+	texts := []string{plan.change.Text, plan.reread("0").Text}
 	if open != nil {
-		texts = append(texts, "SAVE TRANSACTION "+savepointName+";", "ROLLBACK TRANSACTION "+savepointName+";")
+		texts = append(texts, plan.dialect.Savepoint(savepointName), plan.dialect.BackTo(savepointName))
 	}
-	if e.editRefused(on, target, mode, texts) {
+	if e.editRefused(on, target, mode, open != nil, texts) {
 		return
 	}
 	if open != nil && open.onlyRollback {
@@ -74,7 +75,11 @@ func (r *editRun) start() error {
 	if r.own {
 		return r.session.Begin(r.ctx)
 	}
-	_, err := r.send(m.QueryBatch{Text: "SAVE TRANSACTION " + savepointName + ";"})
+	heard, err := r.send(m.QueryBatch{Text: r.plan.dialect.Savepoint(savepointName)})
+	if err == nil && heard.failed {
+		// Without the savepoint the change could not be undone alone.
+		err = errors.New("the server did not mark the savepoint that would let Troth undo the change alone")
+	}
 	return err
 }
 
@@ -82,7 +87,7 @@ func (r *editRun) start() error {
 func (r *editRun) change() {
 	plan, e := r.plan, r.engine
 	heard, err := r.send(plan.change)
-	rows, identity := heard.count()
+	rows, identity := plan.counted(heard)
 	shown := plan.source.shown()
 	switch {
 	case err != nil:
@@ -116,14 +121,32 @@ func (r *editRun) undo(why string) {
 	if r.own {
 		err = r.session.Rollback(ctx)
 	} else {
-		_, err = r.sendWithin(ctx, m.QueryBatch{Text: "ROLLBACK TRANSACTION " + savepointName + ";"})
+		var heard *editHeard
+		heard, err = r.sendWithin(ctx, m.QueryBatch{Text: r.plan.dialect.BackTo(savepointName)})
+		if err == nil && heard.failed {
+			err = errors.New("the server refused to go back to the savepoint")
+		}
 	}
 	if err != nil {
 		why = strings.TrimSpace(why + " Troth could not undo it: " + wordsOf(err) + " Look at the open transaction before you commit it.")
+		r.needsAttention(err)
 	}
 	if why != "" {
 		r.engine.addToRun(r.plan.run, api.RunMessage{Text: why, Error: true})
 	}
+}
+
+// needsAttention puts a change that could not be undone before the user, as
+// a notice that stays until it is read: it may still be in the transaction.
+func (r *editRun) needsAttention(err error) {
+	e := r.engine
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if r.tab.session != r.session {
+		return
+	}
+	r.tab.notice = &api.QueryNotice{Bad: true, Title: "A change Troth could not undo", Look: r.plan.look,
+		Text: fmt.Sprintf("Troth tried to undo a change of %s and could not be sure it did: %s Look at the data, and roll the transaction back unless you want to keep it.", r.plan.source.shown(), wordsOf(err))}
 }
 
 // keep commits a change that was to be kept at once, or leaves it in the
@@ -145,7 +168,7 @@ func (r *editRun) keep(identity string) {
 			r.tab.transaction = &transaction{since: e.host.Now(), rows: 1, look: plan.look}
 		}
 		e.mu.Unlock()
-		said += ". Troth opened a transaction for it: nothing is kept until you commit."
+		said += ". Troth opened a transaction for it: nothing is kept until you commit." + plan.dialect.Opened()
 	default:
 		e.mu.Lock()
 		if open := r.tab.transaction; open != nil {
@@ -168,33 +191,27 @@ func (r *editRun) showNow(identity string) {
 		e.mu.Unlock()
 		return
 	}
-	if plan.reread == "" || (plan.identity >= 0 && identity == "") {
+	if len(plan.key) == 0 || (plan.identity >= 0 && identity == "") {
 		e.addToRun(plan.run, api.RunMessage{Text: "Troth cannot find the row again by its key, so the result does not show it as it is now. Run the query again to see it."})
 		return
 	}
-	var params []m.QueryParameter
-	for i, key := range plan.key {
-		if i == plan.identity {
-			key.param.Text = identity
-		}
-		params = append(params, key.param)
-	}
-	heard, err := r.send(m.QueryBatch{Text: plan.reread, Parameters: params})
-	if err != nil || heard.failed || len(heard.rows) != 1 {
+	heard, err := r.send(plan.reread(identity))
+	read := heard.last()
+	if err != nil || heard.failed || read.seen != 1 {
 		e.addToRun(plan.run, api.RunMessage{Text: "Troth could not read the row back, so the result does not show it as it is now."})
 		return
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	values := make([]m.QueryValue, len(plan.held.columns))
-	read := map[string]m.QueryValue{}
-	for i, column := range heard.columns {
-		read[strings.ToLower(column.Name)] = heard.rows[0][i]
+	byName := map[string]m.QueryValue{}
+	for i, column := range read.columns {
+		byName[strings.ToLower(column.Name)] = read.rows[0][i]
 	}
 	for i, column := range plan.source.columns {
 		switch {
 		case column != nil:
-			values[i] = read[strings.ToLower(column.Name)]
+			values[i] = byName[strings.ToLower(column.Name)]
 		case plan.kind == api.EditUpdate:
 			values[i] = plan.held.rows[plan.row][i] // not the table's, so not read again
 		}
@@ -217,7 +234,7 @@ func (r *editRun) sendWithin(ctx context.Context, batch m.QueryBatch) (*editHear
 
 // editRefused checks every statement of a change at the gate, before any is
 // sent.
-func (e *Engine) editRefused(on *run, target Target, mode api.TransactionMode, texts []string) bool {
+func (e *Engine) editRefused(on *run, target Target, mode api.TransactionMode, open bool, texts []string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if right := e.right(target); !right.Allow {
@@ -229,7 +246,7 @@ func (e *Engine) editRefused(on *run, target Target, mode api.TransactionMode, t
 		if text == "" {
 			continue
 		}
-		for _, finding := range refusals(target, mode, text) {
+		for _, finding := range refusals(target, mode, open, text) {
 			on.add(api.RunMessage{Text: finding.Message, Error: true, Refused: true})
 			refused = true
 		}
@@ -268,20 +285,37 @@ func (e *Engine) addToRun(on *run, message api.RunMessage) {
 }
 
 // editHeard takes in the answer to a statement of a change: the server's
-// messages go to the run, the rows are kept here.
+// messages go to the run, the results are kept here, at most two rows of
+// each, with the count of all.
 type editHeard struct {
 	engine  *Engine
 	run     *run
-	columns []m.QueryColumn
-	rows    [][]m.QueryValue
+	results []heardResult
 	failed  bool
 }
 
-func (h *editHeard) Columns(columns []m.QueryColumn) { h.columns, h.rows = columns, nil }
-func (h *editHeard) Row(values []m.QueryValue) bool {
-	h.rows = append(h.rows, values)
-	return len(h.rows) < 2
+type heardResult struct {
+	columns []m.QueryColumn
+	rows    [][]m.QueryValue
+	seen    int64
 }
+
+func (h *editHeard) Columns(columns []m.QueryColumn) {
+	h.results = append(h.results, heardResult{columns: columns})
+}
+
+func (h *editHeard) Row(values []m.QueryValue) bool {
+	if len(h.results) == 0 {
+		return false
+	}
+	last := &h.results[len(h.results)-1]
+	last.seen++
+	if len(last.rows) < 2 {
+		last.rows = append(last.rows, values)
+	}
+	return true
+}
+
 func (h *editHeard) Affected(int64)  {}
 func (h *editHeard) Database(string) {}
 func (h *editHeard) Message(message m.QueryMessage) {
@@ -290,21 +324,31 @@ func (h *editHeard) Message(message m.QueryMessage) {
 	if message.Procedure != "" {
 		text += " (in " + message.Procedure + ")"
 	}
+	if message.State != "" && !strings.Contains(text, message.State) {
+		text += " (SQLSTATE " + message.State + ")"
+	}
 	h.engine.addToRun(h.run, api.RunMessage{Text: text, Error: message.Error})
 }
 
-// count reads the SELECT after a change: the rows it changed, and the
-// identity value it made.
-func (h *editHeard) count() (int64, string) {
-	if len(h.rows) == 0 || len(h.rows[0]) < 2 || h.rows[0][0] == nil {
-		return 0, ""
+// last is the last result, or none.
+func (h *editHeard) last() heardResult {
+	if len(h.results) == 0 {
+		return heardResult{}
 	}
-	rows, _ := strconv.ParseInt(*h.rows[0][0], 10, 64)
-	identity := ""
-	if h.rows[0][1] != nil {
-		identity = *h.rows[0][1]
+	return h.results[len(h.results)-1]
+}
+
+// number reads a whole number from the first row of a result.
+func (h *editHeard) number(result, column int) int64 {
+	if result < 0 || result >= len(h.results) {
+		return 0
 	}
-	return rows, identity
+	rows := h.results[result].rows
+	if len(rows) == 0 || len(rows[0]) <= column || rows[0][column] == nil {
+		return 0
+	}
+	number, _ := strconv.ParseInt(*rows[0][column], 10, 64)
+	return number
 }
 
 // setRow, addRow and removeRow change the held rows of a result. A value

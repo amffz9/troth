@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"troth/internal/api"
-	"troth/internal/dialect/tsql"
 	m "troth/internal/model"
 	"troth/internal/sqltext"
 )
@@ -26,6 +25,7 @@ type heldCopy struct {
 	cut     int
 	more    bool
 	origin  *origin
+	dialect Dialect
 }
 
 func (e *Engine) heldResult(id api.QueryID, run, number int) (heldCopy, error) {
@@ -39,7 +39,7 @@ func (e *Engine) heldResult(id api.QueryID, run, number int) (heldCopy, error) {
 	if err != nil {
 		return heldCopy{}, err
 	}
-	return heldCopy{columns: held.columns, rows: append([][]m.QueryValue{}, held.rows...), cut: len(held.cut), more: held.more, origin: held.origin}, nil
+	return heldCopy{columns: held.columns, rows: append([][]m.QueryValue{}, held.rows...), cut: len(held.cut), more: held.more, origin: held.origin, dialect: dialectOr(held.dialect)}, nil
 }
 
 // write writes a result in a format. It fails, saying why, when the format
@@ -184,27 +184,28 @@ func (held heldCopy) inserts(out *bytes.Buffer, typed string) error {
 	if err != nil {
 		return err
 	}
+	d := dialectOr(held.dialect)
 	var names []string
 	for _, column := range columns {
-		names = append(names, tsql.QuoteIdent(column.name))
+		names = append(names, d.Text().Quote(column.name))
 	}
+	before, after, overriding := "", "", ""
 	if identity {
-		fmt.Fprintf(out, "SET IDENTITY_INSERT %s ON;\n", table)
+		before, after, overriding = d.Overriding(table)
 	}
+	out.WriteString(before)
 	for _, row := range held.rows {
 		var values []string
 		for _, column := range columns {
 			if value := row[column.at]; value == nil {
 				values = append(values, "NULL")
 			} else {
-				values = append(values, tsql.Literal(*value, held.columns[column.at].Type))
+				values = append(values, d.Literal(*value, held.columns[column.at].Type))
 			}
 		}
-		fmt.Fprintf(out, "INSERT INTO %s (%s) VALUES (%s);\n", table, strings.Join(names, ", "), strings.Join(values, ", "))
+		fmt.Fprintf(out, "INSERT INTO %s (%s) %sVALUES (%s);\n", table, strings.Join(names, ", "), overriding, strings.Join(values, ", "))
 	}
-	if identity {
-		fmt.Fprintf(out, "SET IDENTITY_INSERT %s OFF;\n", table)
-	}
+	out.WriteString(after)
 	return nil
 }
 
@@ -216,7 +217,7 @@ type insertColumn struct {
 func (held heldCopy) insertTarget(typed string) (string, []insertColumn, bool, error) {
 	var columns []insertColumn
 	if held.origin == nil {
-		table, err := tableNamed(typed)
+		table, err := tableNamed(dialectOr(held.dialect), typed)
 		if err != nil {
 			return "", nil, false, err
 		}
@@ -231,7 +232,7 @@ func (held heldCopy) insertTarget(typed string) (string, []insertColumn, bool, e
 	identity := false
 	seen := map[string]bool{}
 	for i, column := range held.origin.columns {
-		if column == nil || seen[strings.ToLower(column.Name)] || (columnFixed(column) != "" && !column.Identity) {
+		if column == nil || seen[strings.ToLower(column.Name)] || (held.origin.columnFixed(column) != "" && !column.Identity) {
 			continue
 		}
 		seen[strings.ToLower(column.Name)] = true
@@ -239,13 +240,17 @@ func (held heldCopy) insertTarget(typed string) (string, []insertColumn, bool, e
 		columns = append(columns, insertColumn{at: i, name: column.Name})
 	}
 	object := held.origin.view.Object
-	return tsql.Qualified(object.Schema, object.Name), columns, identity, nil
+	return dialectOr(held.origin.dialect).Table("", object.Schema, object.Name), columns, identity, nil
 }
 
 // tableNamed reads a table's name as the user typed it, such as dbo.Orders,
 // and writes it quoted.
-func tableNamed(typed string) (string, error) {
-	tokens := sqltext.Tokens(strings.TrimSpace(typed))
+func tableNamed(d Dialect, typed string) (string, error) {
+	tokens := d.Text().Tokens(strings.TrimSpace(typed))
+	most := 3
+	if !d.Text().Schemas || !d.Text().CrossDatabase {
+		most = 2 // database.table, or schema.table
+	}
 	var parts []string
 	for i, token := range tokens {
 		isDot := i%2 == 1
@@ -253,10 +258,10 @@ func tableNamed(typed string) (string, error) {
 			return "", errors.New("write the table's name, such as dbo.Orders, for the INSERT statements")
 		}
 		if !isDot {
-			parts = append(parts, tsql.QuoteIdent(token.Name))
+			parts = append(parts, d.Text().Quote(token.Name))
 		}
 	}
-	if len(parts) == 0 || len(parts) > 3 || len(tokens)%2 == 0 {
+	if len(parts) == 0 || len(parts) > most || len(tokens)%2 == 0 {
 		return "", errors.New("write the table's name, such as dbo.Orders, for the INSERT statements")
 	}
 	return strings.Join(parts, "."), nil

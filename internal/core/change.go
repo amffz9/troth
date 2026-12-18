@@ -99,10 +99,12 @@ func (c *Core) PlanChange(ctx context.Context, profileID m.ProfileID, databaseID
 	var id api.PlanID
 	if plan.Mark == change.Direct && place.Runs && place.Refused == "" {
 		stamp := ""
+		var check func(context.Context) string
 		if at.Detail != nil {
 			stamp = at.Detail.Object.ModifiedHint
+			check = c.tableCheck(place.Engine.ID, profileID, *wanted.Table, at.Detail)
 		}
-		if id, err = c.Engine.KeepPlan(profileID, databaseID, wanted, plan, stamp); err != nil {
+		if id, err = c.Engine.KeepPlan(profileID, databaseID, wanted, plan, stamp, check); err != nil {
 			return api.PlanView{}, err
 		}
 	}

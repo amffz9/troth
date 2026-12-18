@@ -327,7 +327,8 @@ func TestQueryParametersAndRowEdits(t *testing.T) {
 	if view.Transaction.Open || view.Run.Results[0].Rows != 3 || !strings.Contains(troth.result(view, 0), ";3,Cy,NULL,") {
 		t.Errorf("after the insert: %s; %s", troth.result(view, 0), messages(view))
 	}
-	view = troth.editRow(tab.ID, api.RowEdit{RowWanted: api.RowWanted{Run: number, Row: 0}, Kind: api.EditDelete})
+	// The insert changed the result, so a row is named with its new count.
+	view = troth.editRow(tab.ID, api.RowEdit{RowWanted: api.RowWanted{Run: number, Row: 0, Changes: view.Run.Results[0].Changes}, Kind: api.EditDelete})
 	if view.Run.Results[0].Rows != 2 || !strings.Contains(messages(view), "deleted and kept") {
 		t.Errorf("after the delete: %s", messages(view))
 	}

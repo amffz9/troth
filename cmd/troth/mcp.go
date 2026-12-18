@@ -16,6 +16,7 @@ import (
 	"os/signal"
 
 	"troth/internal/api"
+	"troth/internal/fakecore"
 	"troth/internal/mcp"
 )
 
@@ -54,7 +55,13 @@ func startMCP(core api.Core, configDir, name string, logger *slog.Logger) (api.M
 	if !ok {
 		return nil, func() {}
 	}
-	hub := mcp.NewHub(mcp.Config{Structure: structure, Dir: configDir})
+	// The demo's approvals stay in memory: its made-up databases must not
+	// reach the permissions file of the real program, which shares the folder.
+	permissionsDir := configDir
+	if _, demo := core.(*fakecore.Fake); demo {
+		permissionsDir = ""
+	}
+	hub := mcp.NewHub(mcp.Config{Structure: structure, Dir: permissionsDir})
 	if hub.MCPState(context.Background()).Problem != "" {
 		logger.Warn("MCP is off: its permissions file could not be read.")
 	}

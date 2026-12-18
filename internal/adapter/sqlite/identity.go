@@ -10,31 +10,32 @@ import (
 	"time"
 
 	"troth/internal/model"
+	"troth/internal/platform"
 )
 
 // What the operating system says about the file, as the database's evidence
 // (design §3.2). SQLite keeps no identity of its own, so the file's is used:
 // on Windows the volume serial number and the file index, on Unix the device
-// and inode (identity_windows.go, identity_unix.go). Both stay the same while
+// and inode (platform.FileIdentity). Both stay the same while
 // the file is changed in place, also by VACUUM, and change when the file is
 // replaced by another one, such as a copy moved over it. So a copy looks like
 // another database, and a file edited in place is the same one. The file
 // index can be reused by the file system after a file is deleted, so a new
 // file in its place can, rarely, look like the old one.
 
-// errNoIdentity says that the system has no file identity this program can
-// read; the time the connection first saw the file stands in for it.
-var errNoIdentity = errors.New("the operating system gives no file identity")
+// firstSeen begins the identity that stands in when there is none.
+const firstSeen = "first seen "
 
 // fileIdentity returns the file's identity as text, or the time first seen
 // when the system gives none. A missing file is model.ErrUnreachable.
 func (c *conn) fileIdentity() (string, error) {
-	identity, err := systemIdentity(c.path)
+	identity, err := platform.FileIdentity(c.path)
 	switch {
 	case err == nil:
 		return identity, nil
-	case errors.Is(err, errNoIdentity):
-		return "first seen " + c.firstSeen.UTC().Format(time.RFC3339Nano), nil
+	case errors.Is(err, platform.ErrNoFileIdentity):
+		// The time the connection first saw the file stands in.
+		return firstSeen + c.firstSeen.UTC().Format(time.RFC3339Nano), nil
 	}
 	return "", fileProblem(c.path, err)
 }
@@ -72,7 +73,11 @@ func (c *conn) evidence() (model.DatabaseEvidence, error) {
 	if err != nil {
 		return model.DatabaseEvidence{}, err
 	}
-	return model.DatabaseEvidence{Name: c.name, CreateDate: identity, State: "ONLINE", ServerName: c.path}, nil
+	evidence := model.DatabaseEvidence{Name: c.name, CreateDate: identity, State: "ONLINE", ServerName: c.path}
+	if strings.HasPrefix(identity, firstSeen) {
+		evidence.Note = "The operating system gives no identity of the file here, so the time Troth first saw it stands in, which tells nothing after Troth restarts."
+	}
+	return evidence, nil
 }
 
 // systemUser names the operating system user, who is the only principal a
@@ -93,12 +98,12 @@ func systemUser() string {
 // beside it where SQLite makes its journal or WAL files. Nothing is written
 // to find out. An empty list means that the file itself is read-only.
 func writable(path string) []string {
-	if !canWrite(path, false) {
+	if !platform.CanWrite(path, false) {
 		return nil
 	}
 	rights := []string{"change the database file"}
 	folder := filepath.Dir(path)
-	if canWrite(folder, true) {
+	if platform.CanWrite(folder, true) {
 		return append(rights, "make the journal and WAL files SQLite needs in the folder "+folder)
 	}
 	return append(rights, "but not make files in the folder "+folder+", so SQLite may be unable to write a journal and refuse a change")

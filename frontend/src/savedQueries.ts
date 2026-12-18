@@ -4,7 +4,7 @@
 // hold a secret.
 import { invoke, invokeHeld } from "./bridge";
 import { sayError } from "./messages";
-import { keepTab, removeTabs } from "./opentabs";
+import { dropTabs, isUnfinished, keepTab, removeTabs } from "./opentabs";
 import { freeTitle, makeQueryTab } from "./queryActions";
 import { onTextChange, textOf } from "./sqleditor";
 import { changed, conn, type QueryTab, state } from "./store";
@@ -46,15 +46,20 @@ async function sendQueries() {
 
 function toSave(): SavedQueries {
   if (!state.keepsQueries) return { off: true, queries: [] };
-  const open = state.tabs.filter((tab): tab is QueryTab => tab.kind === "query" && isWork(tab));
+  const open = state.tabs.filter(
+    (tab): tab is QueryTab => tab.kind === "query" && isWork(tab) && isKept(tab),
+  );
   return {
     off: false,
     queries: [
       ...open.map((tab) => saved(tab, null)),
-      ...state.closedQueries.map(({ tab, closed }) => saved(tab, closed)),
+      ...state.closedQueries.filter(({ tab }) => isKept(tab)).map(({ tab, closed }) => saved(tab, closed)),
     ],
   };
 }
+
+/** A connection can be set to keep no texts on disk. The program leaves them out too. */
+const isKept = (tab: QueryTab) => !conn(tab.profile)?.profile.dontKeepQueries;
 
 const saved = (tab: QueryTab, closed: string | null): SavedQuery => ({
   title: tab.title,
@@ -71,6 +76,42 @@ const isWork = (tab: QueryTab) => !tab.isPreview && textOf(tab).trim() !== "";
 export function setKeepsQueries(keeps: boolean) {
   state.keepsQueries = keeps;
   changed();
+  void saveQueries();
+}
+
+/** Saves soon, so that a connection's setting to keep no texts takes effect on disk. */
+export const keptSettingChanged = () => saveQueriesSoon();
+
+// ---- forgetting a connection's texts ---------------------------------------------------
+
+/**
+ * What forgetting a connection's texts would touch: its open query tabs, which
+ * close, its closed ones, and open tabs that stay because a statement runs or
+ * a transaction is open in them.
+ */
+export function keptTextsOf(profileId: string) {
+  const open = state.tabs.filter(
+    (tab): tab is QueryTab => tab.kind === "query" && tab.profile === profileId && isWork(tab),
+  );
+  const staying = open.filter(isUnfinished);
+  return {
+    closing: open.filter((tab) => !staying.includes(tab)),
+    closed: state.closedQueries.filter(({ tab }) => tab.profile === profileId).length,
+    staying,
+  };
+}
+
+/**
+ * Forgets the texts of a connection's queries, on disk and in the window: its
+ * closed tabs, and its open ones, which close without being kept. Tabs of
+ * other connections, and open ones with unfinished work, are left as they are.
+ */
+export function forgetQueriesOf(profileId: string) {
+  const { closing } = keptTextsOf(profileId);
+  const ofIt = (tab: { kind: string; profile?: string }) => tab.kind === "query" && tab.profile === profileId;
+  state.closedQueries = state.closedQueries.filter(({ tab }) => !ofIt(tab));
+  state.closed = state.closed.filter(({ tab }) => !ofIt(tab)); // nor can they be opened again
+  dropTabs(closing);
   void saveQueries();
 }
 

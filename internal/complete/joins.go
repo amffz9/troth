@@ -16,7 +16,7 @@ func (a *answer) wholeJoins(database *Database, object m.Object, insert string) 
 	for _, table := range a.scope.all() {
 		taken[strings.ToLower(table.called)] = true
 	}
-	joined := seen{called: newAlias(object.Name, taken), database: database, object: &object}
+	joined := seen{called: newAlias(object.Name, taken, a.quote), database: database, object: &object}
 	for _, table := range a.tablesBefore() {
 		for _, edge := range keysBetween(joined, table) {
 			join := fmt.Sprintf(" %s %s %s %s", a.cased("AS"), joined.called, a.cased("ON"), a.condition(edge, joined, table))
@@ -112,13 +112,13 @@ func (a *answer) condition(edge m.Edge, last, other seen) string {
 	}
 	var pairs []string
 	for i := range left {
-		pairs = append(pairs, fmt.Sprintf("%s.%s = %s.%s", quoteName(last.called), quoteName(left[i]), quoteName(other.called), quoteName(right[i])))
+		pairs = append(pairs, fmt.Sprintf("%s.%s = %s.%s", a.quote(last.called), a.quote(left[i]), a.quote(other.called), a.quote(right[i])))
 	}
 	return strings.Join(pairs, " "+a.cased("AND")+" ")
 }
 
 // newAlias makes a short name that is not taken: OrderLines becomes ol.
-func newAlias(name string, taken map[string]bool) string {
+func newAlias(name string, taken map[string]bool, quote func(string) string) string {
 	short := ""
 	for _, char := range name {
 		if unicode.IsUpper(char) {
@@ -133,7 +133,7 @@ func newAlias(name string, taken map[string]bool) string {
 		if i > 1 {
 			alias = fmt.Sprint(short, i)
 		}
-		if !taken[alias] && quoteName(alias) == alias {
+		if !taken[alias] && quote(alias) == alias {
 			return alias
 		}
 	}

@@ -41,6 +41,7 @@ func (h queryHost) Target(profileID m.ProfileID, databaseID m.DatabaseID) (query
 		Principal:  profile.principal(),
 		Session:    profile.session,
 		Generation: database.generation,
+		Engine:     profile.settings.Engine,
 	}
 	// A catalog that is blocked by a lock does not stop a query.
 	if row, why := classify(profile, database); row != rowOK && row != rowBlocked {
@@ -55,7 +56,27 @@ func (h queryHost) Target(profileID m.ProfileID, databaseID m.DatabaseID) (query
 		}
 		target.Neighbours = append(target.Neighbours, neighbour)
 	}
+	if profile.settings.Engine == m.EngineSQLite {
+		target.Files = h.core.sqliteFilesLocked()
+	}
 	return target, nil
+}
+
+// sqliteFilesLocked lists the files of the SQLite connections, with whether
+// Troth holds them read-only. The caller holds c.mu.
+func (c *Core) sqliteFilesLocked() []query.KnownFile {
+	var files []query.KnownFile
+	for _, profile := range c.profiles {
+		if profile.settings.Engine != m.EngineSQLite || profile.settings.File == "" {
+			continue
+		}
+		readOnly := !profile.settings.AllowChanges
+		for _, database := range profile.databases {
+			readOnly = readOnly || profile.readOnly(database)
+		}
+		files = append(files, query.KnownFile{Path: profile.settings.File, ReadOnly: readOnly})
+	}
+	return files
 }
 
 // Held returns the names that are held for each database. For one that has
@@ -177,6 +198,18 @@ func (c *Core) SavedQueries(ctx context.Context) (m.SavedQueries, error) {
 	return c.store.SavedQueries()
 }
 
+// SaveQueries keeps the texts, except those of connections that are set to
+// keep none (Profile.DontKeepQueries). The window leaves them out too; this
+// holds even if it did not.
 func (c *Core) SaveQueries(ctx context.Context, saved m.SavedQueries) error {
+	c.mu.Lock()
+	kept := []m.SavedQuery{}
+	for _, query := range saved.Queries {
+		if profile, ok := c.profiles[query.Profile]; !ok || !profile.settings.DontKeepQueries {
+			kept = append(kept, query)
+		}
+	}
+	c.mu.Unlock()
+	saved.Queries = kept
 	return c.store.SaveQueries(saved)
 }

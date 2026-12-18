@@ -79,7 +79,9 @@ func (c *conn) Sources(ctx context.Context, db model.DatabaseRef, keys []model.O
 	if err != nil {
 		return nil, model.ReadEvidence{}, err
 	}
-	evidence := model.ReadEvidence{StatementID: "mysql/source/1", StartedAt: time.Now()}
+	// SHOW CREATE is no part of a snapshot on either engine, so a source is
+	// read twice and compared.
+	evidence := model.ReadEvidence{StatementID: "mysql/source/1", Method: model.ReadTwoPass, StartedAt: time.Now()}
 	size := len(args.relations)
 	var sent atomic.Pointer[string]
 	var stamp atomic.Pointer[model.Stamp]

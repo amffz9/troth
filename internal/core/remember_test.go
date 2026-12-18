@@ -483,7 +483,7 @@ func TestIncompleteEvidenceIsNeverAccepted(t *testing.T) {
 		if comparison := compareEvidence(&known, &observed); comparison.canAccept || comparison.identity == api.Matching {
 			t.Errorf("case %d: incomplete evidence matches or can be accepted: %+v", i, comparison)
 		}
-		if strings.HasPrefix(strength(&observed), "strong") {
+		if strings.HasPrefix(strength(m.EngineSQLServer, &observed), "strong") {
 			t.Errorf("case %d: incomplete evidence is called strong", i)
 		}
 		stamp := m.Stamp{Evidence: observed, Principal: "sa", SessionID: 1}

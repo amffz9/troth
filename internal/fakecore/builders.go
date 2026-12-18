@@ -63,7 +63,7 @@ func (d *fakeDatabase) schema(name string) {
 
 // add creates an object that is listed but not yet read.
 func (d *fakeDatabase) add(schema, name string, class m.Class) *fakeObject {
-	if class != m.ClassDBTrigger { // the only kind outside every schema
+	if class != m.ClassDBTrigger && schema != "" { // outside every schema, or an engine without schemas
 		d.schema(schema)
 	}
 	d.nextObjID += 16

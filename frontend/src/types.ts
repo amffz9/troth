@@ -57,6 +57,26 @@ export interface Profile {
   namedDatabases?: string[] | null;
   onlyLoadNamed?: boolean;
   refreshMode?: "manual" | "focus";
+  /** The database file, for an engine that opens a file. */
+  file?: string;
+  /** Minutes without use after which the connection ends; 0 or absent never. */
+  idleMinutes?: number;
+  /** Keeps no text of this connection's queries on disk. */
+  dontKeepQueries?: boolean;
+}
+
+/** How an engine differs from the others (model.EngineInfo). */
+export interface EngineInfo {
+  id: string;
+  name: string;
+  /** Offered in a new connection; 0 for an engine without a server. */
+  defaultPort: number;
+  /** It opens a file, and has no address, login or certificate. */
+  fileBased: boolean;
+  /** A database holds schemas, and those hold the tables. */
+  schemas: boolean;
+  /** One statement can name another database of the same server. */
+  crossDatabase: boolean;
 }
 
 export interface ServerInfo {
@@ -113,6 +133,8 @@ export interface ConnectionView {
   certificateChange: CertificateChange | null;
   needsPassword: boolean;
   needsReview: boolean;
+  /** How its engine differs from the others. */
+  engine: EngineInfo;
   databases: DatabaseView[] | null;
 }
 
@@ -122,6 +144,8 @@ export interface DatabaseEvidence {
   createDate: string;
   state: string;
   serverName: string;
+  /** Why this evidence proves less than its fields suggest, in a sentence. */
+  note?: string;
 }
 
 export interface DatabaseDifference {
@@ -157,6 +181,8 @@ export interface EdgeEnd {
   state: EndState;
   objectId: string;
   key: ObjectKey;
+  /** The database of an end outside the one read, where the engine says which. */
+  database?: string;
   schema?: string;
   name?: string;
   columns: string[] | null;
@@ -188,7 +214,8 @@ export interface Column {
   type: string;
   nullable: boolean;
   collation?: string;
-  identity?: { seed: string; increment: string };
+  /** numbering says where the values come from when the engine keeps no seed and step for the column. */
+  identity?: { seed: string; increment: string; numbering?: string; always?: boolean };
   defaultName?: string;
   default: Definition;
   computed: Definition;
@@ -199,6 +226,10 @@ export interface IndexPart {
   text: string;
   descending?: boolean;
   included?: boolean;
+  /** The part's own collation, when the index compares with another than the column's. */
+  collation?: string;
+  /** Set when a column part covers only the column's first characters. */
+  prefixLength?: number;
 }
 export interface Index {
   key: ObjectKey;
@@ -329,6 +360,12 @@ export interface NumberedEvent {
   event: CoreEvent;
   /** The user wants to close the window, and the program waits for an answer (closing.go). */
   closing?: boolean;
+  /** The editor approvals may have changed (services.go). */
+  editors?: boolean;
+  /** The MCP state may have changed. */
+  mcp?: boolean;
+  /** An editor asks the window to show something. */
+  editorOpen?: EditorOpen;
 }
 
 export interface Info {
@@ -468,6 +505,8 @@ export interface RowWanted {
   run: number;
   result: number;
   row: number;
+  /** The result's count of changes when the row was marked; a stale count is refused. */
+  changes: number;
 }
 /** What can be done with one row; a non-empty text says why not. */
 export interface RowActions {
@@ -716,4 +755,116 @@ export interface PlanOutcome {
   steps: StepOutcome[];
   database: string;
   refreshed?: string;
+}
+
+// ---- AI assistants (internal/api/mcp.go) -------------------------------------
+
+export interface MCPStop {
+  at: string;
+  reason: string;
+}
+/** One approved database, and whether assistants can read its held structure now. */
+export interface MCPDatabase {
+  profile: string;
+  database: string;
+  connection: string;
+  name: string;
+  approved: string;
+  shared: boolean;
+  problem?: string;
+  identityChanged: boolean;
+  missing: boolean;
+}
+export interface MCPCall {
+  tool: string;
+  database?: string;
+  at: string;
+  refused: boolean;
+}
+/** One assistant connected through `troth mcp`. Client and version are what it called itself. */
+export interface MCPSession {
+  id: string;
+  client: string;
+  clientVersion: string;
+  protocol: string;
+  since: string;
+  calls: number;
+  lastTool?: string;
+  lastAt?: string;
+  recent: MCPCall[];
+}
+export interface MCPState {
+  enabled: boolean;
+  connected: boolean;
+  databases: MCPDatabase[];
+  sessions: MCPSession[];
+  stopped: MCPStop | null;
+  problem?: string;
+}
+
+// The editor link (internal/api/editor.go, internal/shell/bridge_editors.go).
+/** A database an editor folder is bound to, with further databases its names may use. */
+export interface EditorTarget {
+  profile: string;
+  database: string;
+  also: string[] | null;
+}
+export interface EditorRule {
+  path: string;
+  target: string;
+  also: string[] | null;
+  line: number;
+}
+export interface EditorRules {
+  fingerprint: string;
+  rules: EditorRule[] | null;
+}
+/** A rule file that differs from the reviewed one, and what the difference touches. */
+export interface EditorRulesChange {
+  rules: EditorRules;
+  aliases: string[] | null;
+  paths: string[] | null;
+  /** Set when the new file cannot be read; there is nothing to review then. */
+  problem?: string;
+}
+export interface EditorGrant {
+  root: string;
+  rootLabel: string;
+  client: string;
+  approved: string;
+  target: EditorTarget;
+  aliases: Record<string, EditorTarget> | null;
+  overrides: Record<string, EditorTarget> | null;
+  rules: EditorRules;
+  changed: EditorRulesChange | null;
+  revision: number;
+}
+/** "PhpStorm wants to use Troth for C:\work\shop", or for one file of it. */
+export interface EditorRequest {
+  id: string;
+  root: string;
+  rootLabel: string;
+  client: string;
+  /** Set when the editor asks for a database for this one file. */
+  file?: string;
+  at: string;
+  expires: string;
+  rules: EditorRules | null;
+}
+export interface EditorsView {
+  /** Why there is no editor link; absent when it runs. */
+  off?: string;
+  requests: EditorRequest[] | null;
+  grants: EditorGrant[] | null;
+}
+/** An editor asks the window to show an object, or a statement. It never asks it to run. */
+export interface EditorOpen {
+  kind: "object" | "preview";
+  root: string;
+  client: string;
+  profile: string;
+  database: string;
+  schema?: string;
+  name?: string;
+  preview?: { text: string; file: string; complete: boolean; reasons: string[] | null };
 }

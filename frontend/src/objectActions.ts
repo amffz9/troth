@@ -16,7 +16,7 @@ import { activate, keepTab, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { waitFor } from "./waits";
 import { refetchObject } from "./heldViews";
-import { qualifiedName } from "./text";
+import { argumentsOf, qualifiedName } from "./text";
 
 export interface OpenOptions {
   /** Opens a tab that stays, and not a preview. */
@@ -52,7 +52,7 @@ export async function openObject(
     key,
     schema: schema ?? "",
     name: name ?? "",
-    openedAs: qualifiedName(schema, name),
+    openedAs: qualifiedName(schema, name) + argumentsOf(key),
     sub: options.view ?? (opensOnSource.includes(key.class) ? "source" : "structure"),
     busy: true,
   };

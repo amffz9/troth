@@ -94,6 +94,13 @@ func (t *transport) configFor(database, user, password string, attempt *loginAtt
 	config.SSLCertMode = "disable"
 	config.ChannelBinding = "prefer"
 	config.RequireAuth = ""
+	if !withTLS {
+		// Without TLS anyone on the way can read what is sent and pose as the
+		// server, so the password is never sent: a request for it in clear
+		// text or as an MD5 hash is refused. SCRAM proves it without sending
+		// it, and a server that asks for nothing gets nothing.
+		config.RequireAuth = plainRequireAuth
+	}
 	config.MinProtocolVersion, config.MaxProtocolVersion = "3.0", "3.0"
 	config.KerberosSrvName, config.KerberosSpn = "", ""
 	config.OAuthTokenProvider = nil
@@ -102,10 +109,13 @@ func (t *transport) configFor(database, user, password string, attempt *loginAtt
 	return config
 }
 
+// plainRequireAuth is require_auth for a login without TLS.
+const plainRequireAuth = "!password,!md5"
+
 // connect logs in to database. Under trust-unverified a server that answers
-// that it has no TLS is logged in to again without it, which the session's
-// link evidence records; under the other policies that answer is refused.
-// The login ends at ctx's deadline plus the grace period, whatever the
+// that it has no TLS is logged in to again without it, never sending the
+// password (plainRequireAuth), which the session's link evidence records;
+// under the other policies that answer is refused. The login ends at ctx's deadline plus the grace period, whatever the
 // network does.
 func (t *transport) connect(ctx context.Context, database, user, password string) (*session, *loginAttempt, error) {
 	attempt := &loginAttempt{ctx: ctx}

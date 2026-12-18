@@ -24,6 +24,7 @@ func (c *Core) Names(ctx context.Context, profileID m.ProfileID, databaseID m.Da
 // LoadNames reads names, outlines and edges. Automatic refresh also
 // updates displayed objects of the database (section 5.4).
 func (c *Core) LoadNames(ctx context.Context, profileID m.ProfileID, databaseID m.DatabaseID) (api.NamesView, error) {
+	c.touch(profileID)
 	return c.loadNames(ctx, profileID, databaseID, byUser, true, true)
 }
 

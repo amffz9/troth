@@ -268,6 +268,10 @@ type RowWanted struct {
 	Run    int `json:"run"`
 	Result int `json:"result"`
 	Row    int `json:"row"` // -1 for none: RowActions then says only what the result allows, such as Add
+	// Changes is the result's count of changes (QueryResult.Changes) that
+	// the window saw: a change of held rows moves rows to other indexes, so
+	// a row named under another count is refused.
+	Changes int `json:"changes"`
 }
 
 // RowActions is what can be done with one row. An Off text says why

@@ -16,6 +16,12 @@ import (
 // certain. So Troth asks the server what the login may do there, and if that
 // is more than reading, nothing runs until the user allows it. Both are asked
 // once for each login to a connection, and hold for every tab.
+//
+// On PostgreSQL, MySQL and SQLite there is a third layer: a session of a
+// read-only database is opened read-only (model.QueryOptions.Careful), and
+// the gate refuses what would switch that off. It is Troth's own setting,
+// though, not a limit of the login, so the rights are still asked; the query
+// bar says which layers hold.
 
 // rightsKey is what a finding or a permission belongs to. When any of it
 // changes, both are void.
@@ -39,6 +45,9 @@ type rightsChecked struct {
 const (
 	wordsEnforced = "Read-only, enforced by the server"
 	wordsAllowed  = "Read-only requested, server permits writes"
+	// wordsSession: the login could write, the user allowed reading, and the
+	// session is read-only at the server besides the gate.
+	wordsSession = "Read-only session requested, the login could write"
 )
 
 // right says whether a tab may run now. The caller holds e.mu.
@@ -65,6 +74,9 @@ func (e *Engine) right(target Target) api.QueryRight {
 	right.Rights = slices.Clone(checked.rights)
 	if e.allowed[key] {
 		right.Allow, right.Words, right.Warn = true, wordsAllowed, true
+		if target.dialect().ServerReadOnly() {
+			right.Words = wordsSession
+		}
 		return right
 	}
 	right.MayAllow = true

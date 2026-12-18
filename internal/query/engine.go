@@ -52,6 +52,19 @@ type Target struct {
 	Generation uint64
 	Unusable   string      // why nothing can run there now, as a sentence, or empty
 	Neighbours []Neighbour // every database of the connection, also this one
+	// Engine is the connection's engine (model.EngineSQLServer and so on),
+	// which chooses the dialect; empty is SQL Server.
+	Engine string
+	// Files are the files of every SQLite connection Troth knows, for a
+	// SQLite target: a text may not ATTACH one that is read-only in Troth,
+	// nor VACUUM INTO one (refuse_files.go).
+	Files []KnownFile
+}
+
+// KnownFile is the file of a SQLite connection.
+type KnownFile struct {
+	Path     string
+	ReadOnly bool // the connection or its database is read-only in Troth
 }
 
 // Neighbour is a database that a query can name.

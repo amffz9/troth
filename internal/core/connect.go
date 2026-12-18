@@ -133,7 +133,7 @@ func (c *Core) openSession(ctx context.Context, profile *profileState, passwordI
 // openFailedLocked records why the connection could not be opened. A refused
 // login forgets the session password, so the next attempt asks again.
 func (c *Core) openFailedLocked(profile *profileState, err error) {
-	profile.transport, profile.message = transportFor(err)
+	profile.transport, profile.message = transportFor(profile.settings.Engine, err)
 	profile.noteRefusedCertificateLocked(err)
 	profile.since = c.clock.Now()
 	var modelErr *m.Error
@@ -189,6 +189,7 @@ func (c *Core) disconnectLocked(profile *profileState, why string) m.Conn {
 
 // RefreshServer reads the server unit again on the open connection.
 func (c *Core) RefreshServer(ctx context.Context, profileID m.ProfileID) (api.ConnectionView, error) {
+	c.touch(profileID)
 	if err := c.enter(); err != nil {
 		return api.ConnectionView{}, err
 	}

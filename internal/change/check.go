@@ -529,7 +529,8 @@ func FindEdge(edges []m.Edge, name string) *m.Edge {
 func KeyColumns(index m.Index) []string {
 	var names []string
 	for _, part := range index.Parts {
-		if part.Kind == m.PartColumn && !part.Included {
+		// A prefix of a column orders by less than the column.
+		if part.Kind == m.PartColumn && !part.Included && part.PrefixLength == 0 {
 			names = append(names, part.Text)
 		}
 	}

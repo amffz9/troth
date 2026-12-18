@@ -22,7 +22,7 @@
 //
 // SQLite keeps no identity of a database inside the file. The evidence is the
 // file's identity in the file system: on Windows the volume serial number and
-// the file index, elsewhere the device and inode numbers (identity_*.go), as
+// the file index, elsewhere the device and inode numbers (platform.FileIdentity), as
 // text in CreateDate; GUID is nil and State is ONLINE. So a file changed in
 // place, by SQLite or by anything else, is the same database, and a file
 // replaced by a copy (a restore, a download, a rename over it) is another

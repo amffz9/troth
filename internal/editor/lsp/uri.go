@@ -91,15 +91,19 @@ func within(root, doc scope.RootIdentity) (string, bool) {
 	if root.Kind != doc.Kind || !strings.EqualFold(root.Distribution, doc.Distribution) {
 		return "", false
 	}
-	rp, dp := root.Path, doc.Path
-	if hasDrivePath(rp) {
-		rp, dp = strings.ToLower(rp), strings.ToLower(dp)
-	}
-	prefix := strings.TrimSuffix(rp, "/") + "/"
-	if !strings.HasPrefix(dp, prefix) || len(dp) == len(prefix) {
+	// The prefix is compared in place, never lowered first: lowering can
+	// change a text's length (the Kelvin sign), and then the rest would be
+	// cut at the wrong byte.
+	prefix := strings.TrimSuffix(root.Path, "/") + "/"
+	dp := doc.Path
+	if len(dp) <= len(prefix) {
 		return "", false
 	}
-	return doc.Path[len(prefix):], true
+	head := dp[:len(prefix)]
+	if head != prefix && !(hasDrivePath(prefix) && strings.EqualFold(head, prefix)) {
+		return "", false
+	}
+	return dp[len(prefix):], true
 }
 
 func hasDrivePath(p string) bool { return len(p) >= 2 && p[1] == ':' }

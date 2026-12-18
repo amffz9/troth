@@ -47,6 +47,11 @@ type Bridge struct {
 	closeNow       func() // nil without a desktop window
 
 	saveDialog saveDialog // nil without a desktop window (savedialog.go)
+	openDialog openDialog // nil without a desktop window (opendialog.go)
+
+	// For services.go.
+	services       Services
+	serviceCancels []func()
 }
 
 // NewBridge subscribes to the core's events.
@@ -60,6 +65,13 @@ func NewBridge(core api.Core, info Info) *Bridge {
 func (b *Bridge) Close() {
 	if b.cancel != nil {
 		b.cancel()
+	}
+	b.mu.Lock()
+	cancels := b.serviceCancels
+	b.serviceCancels = nil
+	b.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
 	}
 }
 
@@ -185,6 +197,9 @@ var methods = map[string]method{
 	// Connections.
 	"connections": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
 		return b.core.Connections(ctx), nil
+	}),
+	"engines": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
+		return b.core.Engines(ctx), nil
 	}),
 	"saveConnection": takes(func(ctx context.Context, b *Bridge, args saveConnectionArgs) (any, error) {
 		if args.Input == nil {
@@ -461,6 +476,12 @@ type seqEvent struct {
 	Event api.Event `json:"event"`
 	// Closing is set alone: the user wants to close the window (closing.go).
 	Closing bool `json:"closing,omitempty"`
+	// Editors and MCP are set alone when the editor approvals or the MCP
+	// state may have changed; EditorOpen when an editor asks to show
+	// something (services.go).
+	Editors    bool            `json:"editors,omitempty"`
+	MCP        bool            `json:"mcp,omitempty"`
+	EditorOpen *api.EditorOpen `json:"editorOpen,omitempty"`
 }
 
 // EventBatch is returned by Events. Reset means events were lost and the window

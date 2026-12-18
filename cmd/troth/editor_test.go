@@ -3,10 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -116,5 +120,28 @@ func TestEditorSubcommandArgs(t *testing.T) {
 	}
 	if code := run([]string{"editor", "extra"}); code != 2 {
 		t.Fatalf("extra argument: %d", code)
+	}
+}
+
+// The demo keeps its editor approvals in a folder of its own, never beside
+// the real ones, and shows a made-up grant and requests.
+func TestDemoEditorLinkKeepsItsOwnGrants(t *testing.T) {
+	f := fakecore.NewDemo()
+	defer f.Close()
+	dir := t.TempDir()
+	name := fmt.Sprintf("troth-test-%d", time.Now().UnixNano()%1_000_000_000)
+	editors, stop := startEditorLink(f, dir, name, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer stop()
+	if editors == nil {
+		t.Fatal("the editor link did not start")
+	}
+	if len(editors.EditorGrants(t.Context())) != 1 || len(editors.EditorRequests(t.Context())) != 2 {
+		t.Fatalf("the demo shows %d grants and %d requests", len(editors.EditorGrants(t.Context())), len(editors.EditorRequests(t.Context())))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "editor-grants.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the demo wrote beside the real grants: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "demo", "editor-grants.json")); err != nil {
+		t.Fatalf("the demo's grants: %v", err)
 	}
 }

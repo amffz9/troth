@@ -6,7 +6,7 @@ import { closePaletteAndRun, type OpenPalette } from "./palette";
 import { PaletteBox, type PaletteEntry } from "./palettebox";
 import { isTrouble, unitState } from "./states";
 import { conn, isUnconfirmed, type State } from "./store";
-import { qualifiedName, quoteName, vis } from "./text";
+import { argumentsOf, qualifiedName, quoteName, vis } from "./text";
 import type { SearchHit, SearchView } from "./types";
 import { Access, Glyph, T } from "./ui";
 import { classWord } from "./words";
@@ -96,7 +96,7 @@ function entryOf(hit: SearchHit): PaletteEntry {
   const place = `${hit.connection} › ${hit.database}`;
   const profile = conn(hit.profile)?.profile;
   const state = hitState(hit);
-  const name = qualifiedName(object.schema, object.name);
+  const name = qualifiedName(object.schema, object.name) + argumentsOf(object.key);
   return {
     id: JSON.stringify([hit.profile, object.key, column?.name]),
     inFull: `${column ? `${column.name}, column of ` : ""}${name}, ${kind}, ${place}`,
@@ -119,6 +119,7 @@ function entryOf(hit: SearchHit): PaletteEntry {
               <b>
                 <T text={quoteName(object.name)} />
               </b>
+              {argumentsOf(object.key) && <T text={argumentsOf(object.key)} cls="quiet" />}
             </>
           )}
         </span>

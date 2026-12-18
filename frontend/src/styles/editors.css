@@ -1,0 +1,117 @@
+/* The settings section about editors (editorsettings.tsx) and the strip of a waiting request (editornotice.tsx) */
+
+.editors {
+  display: grid;
+  gap: 8px;
+  max-width: 78ch;
+}
+.editors:focus {
+  outline: none;
+}
+.editors-head {
+  margin-top: 12px;
+  font: var(--t-strong);
+}
+.editors-subhead {
+  margin-top: 4px;
+  font: var(--t-small);
+  color: var(--muted);
+}
+.editors-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.editors-item {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.editors-ask,
+.editors-folder {
+  font: var(--t-strong);
+  overflow-wrap: anywhere;
+}
+.editors-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 16px;
+  margin: 0;
+}
+.editors-facts dt {
+  color: var(--muted);
+}
+.editors-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.editors-bindings {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.editors-bindings li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.editors-missing {
+  color: var(--warn);
+}
+.editors-rules {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  font: var(--t-code);
+  overflow-wrap: anywhere;
+}
+.editors-bind,
+.editors-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.editors-also {
+  flex-basis: 100%;
+}
+.editors-changed {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--warn-field);
+  box-shadow: inset 4px 0 var(--warn);
+}
+.editors-changed-head {
+  font: var(--t-strong);
+}
+.editors-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.editors-confirm p {
+  flex-basis: 100%;
+}
+.editor-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 12px;
+  background: var(--warn-field);
+  box-shadow: inset 4px 0 var(--warn);
+  color: var(--ink);
+}
+.editor-notice p {
+  flex: 1 1 40ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -27,7 +27,10 @@ import (
 // on a connection of its own, as the protocol has it; the session stays
 // usable unless the server does not answer that either.
 
-var _ model.QuerySession = (*querySession)(nil)
+var (
+	_ model.QuerySession    = (*querySession)(nil)
+	_ model.ParameterRunner = (*querySession)(nil)
+)
 
 type querySession struct {
 	conn     *conn
@@ -35,11 +38,18 @@ type querySession struct {
 	session  *session
 	systemID *string // the cluster's system identifier, read when the session opened, if the login may
 	types    *typeNames
+	careful  bool // read-only is asserted again before every batch (beCareful)
 
 	mu        sync.Mutex
 	lastStamp model.Stamp // of the last Place that could ask the server
 
 	closeOnce sync.Once
+	// The driver's connection must be closed by one goroutine only: a read
+	// that fails closes it too (pgconn's asyncClose), and two closes at once
+	// panic. So while an exchange runs, Close closes the socket only, and
+	// the exchange closes the connection when it has ended (useMu, using).
+	useMu     sync.Mutex
+	using     bool
 	closed    atomic.Bool
 	abandoned atomic.Bool // closed because the server did not answer a cancel request
 }
@@ -98,8 +108,30 @@ func (q *querySession) prepare(ctx context.Context, options model.QueryOptions) 
 		return err
 	}
 	if options.Careful {
+		q.careful = true
 		if err := q.own(ctx, carefulSQL); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// beCareful makes sure, before a batch of a careful session, that the
+// session is read-only at the server, whatever a batch before managed to
+// set: outside a transaction its settings are set again; inside one, the
+// transaction must be read-only. This holds independently of the gate that
+// checks the text. A failed transaction runs nothing, so it is left alone.
+func (q *querySession) beCareful(ctx context.Context) error {
+	switch q.session.pg.TxStatus() {
+	case 'I':
+		return q.own(ctx, carefulSQL)
+	case 'T':
+		sets, err := q.ask(ctx, "SELECT pg_catalog.current_setting('transaction_read_only') AS read_only")
+		if err != nil {
+			return err
+		}
+		if len(sets) != 1 || len(sets[0].rows) != 1 || sets[0].rows[0][0] == nil || *sets[0].rows[0][0] != "on" {
+			return &model.Error{Kind: model.ErrOther, Message: "the open transaction is not read-only, and this database is read-only in Troth; roll it back first"}
 		}
 	}
 	return nil
@@ -129,12 +161,38 @@ func (c *conn) removeQuery(query *querySession) {
 // rolls back what is open when the connection ends.
 func (q *querySession) Close() error {
 	q.closeOnce.Do(func() {
+		q.useMu.Lock()
 		q.closed.Store(true)
+		using := q.using
+		q.useMu.Unlock()
 		q.conn.removeQuery(q)
 		q.session.socket.Close()
-		go q.session.pg.Close(context.Background())
+		if !using { // no exchange can begin now, so this is the only close
+			go q.session.pg.Close(context.Background())
+		}
 	})
 	return nil
+}
+
+// use marks an exchange as running, unless the session is closed. done ends
+// it, and closes the driver's connection if Close came meanwhile.
+func (q *querySession) use() bool {
+	q.useMu.Lock()
+	defer q.useMu.Unlock()
+	if q.closed.Load() {
+		return false
+	}
+	q.using = true
+	return true
+}
+
+func (q *querySession) done() {
+	q.useMu.Lock()
+	defer q.useMu.Unlock()
+	q.using = false
+	if q.closed.Load() {
+		q.session.pg.Close(context.Background()) // after the exchange's own reads, never beside them
+	}
 }
 
 // ---------------------------------------------------------------- the exchange
@@ -143,8 +201,18 @@ func (q *querySession) Close() error {
 // handle, up to ReadyForQuery. When ctx ends first, a cancel request is sent;
 // if the answer then still does not end, the session is closed.
 func (q *querySession) exchange(ctx context.Context, text string, handle func(pgproto3.BackendMessage) error) error {
+	return q.exchangeMessages(ctx, []pgproto3.FrontendMessage{&pgproto3.Query{String: text}}, handle)
+}
+
+// exchangeMessages is exchange for any messages that end in one
+// ReadyForQuery: a Query, or the extended protocol's messages up to a Sync.
+func (q *querySession) exchangeMessages(ctx context.Context, messages []pgproto3.FrontendMessage, handle func(pgproto3.BackendMessage) error) error {
 	s := q.session
-	if q.closed.Load() || s.socket.failure() != nil || s.pg.IsClosed() {
+	if !q.use() {
+		return &model.Error{Kind: model.ErrInterrupted, Message: "the session has ended"}
+	}
+	defer q.done()
+	if s.socket.failure() != nil || s.pg.IsClosed() {
 		return &model.Error{Kind: model.ErrInterrupted, Message: "the session has ended"}
 	}
 	if ctx.Err() != nil {
@@ -155,7 +223,9 @@ func (q *querySession) exchange(ctx context.Context, text string, handle func(pg
 	go q.cancelWhenDone(ctx, finished)
 
 	frontend := s.pg.Frontend()
-	frontend.Send(&pgproto3.Query{String: text})
+	for _, message := range messages {
+		frontend.Send(message)
+	}
 	if err := frontend.Flush(); err != nil {
 		return q.lost(err)
 	}
@@ -433,6 +503,11 @@ func rightInWords(what string, count int64, example string) string {
 // Run sends the batch as one Query message and hands over everything as it
 // arrives.
 func (q *querySession) Run(ctx context.Context, batch string, receive model.QueryReceiver) error {
+	if q.careful {
+		if err := q.beCareful(ctx); err != nil {
+			return err
+		}
+	}
 	a := &answer{query: q, ctx: ctx, batch: batch, receive: receive}
 	err := q.exchange(ctx, batch, a.handle)
 	if err == nil {
@@ -544,7 +619,7 @@ func (a *answer) serverMessage(said *pgconn.PgError, isError bool) model.QueryMe
 	case severity != "NOTICE" && severity != "INFO" && severity != "LOG":
 		text = severity + ": " + text
 	}
-	message := model.QueryMessage{Text: a.clean(text), Error: isError}
+	message := model.QueryMessage{Text: a.clean(text), Error: isError, State: said.Code}
 	message.Line, message.Procedure = placeOf(a.batch, said, a.completed, isError)
 	return message
 }

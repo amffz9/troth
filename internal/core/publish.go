@@ -221,7 +221,7 @@ func (c *Core) loseConnectionLocked(profile *profileState, err error) m.Conn {
 	conn := profile.conn
 	profile.conn = nil
 	profile.session++
-	transport, message := transportFor(err)
+	transport, message := transportFor(profile.settings.Engine, err)
 	profile.transport = transport
 	profile.message = message
 	profile.noteRefusedCertificateLocked(err)

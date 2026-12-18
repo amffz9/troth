@@ -1,5 +1,5 @@
 // Package sqlite writes SQLite text for structure changes. Its plans are
-// scripts for now: Troth does not yet run changes on SQLite.
+// run by Troth when marked direct; a rebuild of a table stays a script.
 //
 // What it follows (design X26): SQLite's ALTER TABLE can rename, add a
 // column and drop a plain column. Everything else (a column's type, NULL or
@@ -85,7 +85,9 @@ func (d Changes) Plan(c change.Change, at change.Current) (change.Plan, []change
 	if len(w.Problems) > 0 {
 		return change.Plan{}, w.Problems
 	}
-	return w.Plan(plain.Shape{Comment: "--", Begin: "BEGIN;", Commit: "COMMIT;"}), nil
+	// IMMEDIATE takes the file's write lock at once, so that the table read
+	// again after it (the runner's check) stays as read until the commit.
+	return w.Plan(plain.Shape{Comment: "--", Begin: "BEGIN IMMEDIATE;", Commit: "COMMIT;"}), nil
 }
 
 type writer struct {

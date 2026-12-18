@@ -119,9 +119,12 @@ type QueryValue *string
 
 // QueryMessage is something the server said. Its text may hold data.
 type QueryMessage struct {
-	Text      string
-	Error     bool
-	Number    int
+	Text   string
+	Error  bool
+	Number int
+	// State is the engine's text code, such as PostgreSQL's SQLSTATE 25001;
+	// empty if the engine gave none.
+	State     string
 	Line      int    // within the batch, from 1; 0 if unknown
 	Procedure string // the line is one of this procedure, not of the batch
 }

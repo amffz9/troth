@@ -52,6 +52,7 @@ type ticket struct {
 	expect        *m.Object
 	ref           m.DatabaseRef
 	conn          m.Conn // the connection of the captured session; used, never compared
+	engine        m.EngineInfo
 }
 
 // gateNow is the current state, read under the core lock when a read ends.

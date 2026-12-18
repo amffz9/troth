@@ -12,6 +12,7 @@ import (
 
 	"troth/internal/api"
 	"troth/internal/change"
+	"troth/internal/dialect/pgsql"
 	"troth/internal/dialect/tsql"
 	m "troth/internal/model"
 )
@@ -21,8 +22,12 @@ import (
 // that it runs once. A plan belongs to its database: the connection's login
 // and the database's generation must be the ones it was made under. It runs
 // on a session of its own, which is checked like every query session, after
-// every step has passed the gate. The plan's first step checks again, under a
-// lock held to the end, that the table is the one it was made from.
+// every step has passed the gate. That the table is still the one the plan
+// was made from is checked as each engine can: SQL Server and PostgreSQL in
+// the plan's first step, under a lock held to the end; SQLite by reading the
+// table again once that step holds the file's write lock; MySQL, whose
+// statements each commit, by reading it again just before the first step
+// (KeptPlan.Check), which leaves a short time in which it can still change.
 
 // KeptPlan is a plan waiting to run.
 type KeptPlan struct {
@@ -35,6 +40,10 @@ type KeptPlan struct {
 	Plan   change.Plan
 	// Stamp is the table's modification stamp when the plan was made.
 	Stamp string
+	// Check, if set, reads the table again and says how it differs from what
+	// the plan was made from, or returns "". It runs after the step that
+	// begins the transaction, or before the first step where there is none.
+	Check func(context.Context) string
 
 	session, generation uint64
 	made                time.Time
@@ -48,14 +57,14 @@ const (
 var errNoPlan = errors.New("this plan has run, was put aside or is too old; make it again")
 
 // KeepPlan keeps a plan for a database until it runs, is discarded or grows old.
-func (e *Engine) KeepPlan(profile m.ProfileID, db m.DatabaseID, wanted change.Change, plan change.Plan, stamp string) (api.PlanID, error) {
+func (e *Engine) KeepPlan(profile m.ProfileID, db m.DatabaseID, wanted change.Change, plan change.Plan, stamp string, check func(context.Context) string) (api.PlanID, error) {
 	target, err := e.host.Target(profile, db)
 	if err != nil {
 		return "", err
 	}
 	var random [8]byte
 	rand.Read(random[:]) // never fails
-	kept := &KeptPlan{ID: api.PlanID("plan" + hex.EncodeToString(random[:])), Profile: profile, Database: db, Table: wanted.Table, Change: wanted, Plan: plan, Stamp: stamp,
+	kept := &KeptPlan{ID: api.PlanID("plan" + hex.EncodeToString(random[:])), Profile: profile, Database: db, Table: wanted.Table, Change: wanted, Plan: plan, Stamp: stamp, Check: check,
 		session: target.Session, generation: target.Generation, made: e.host.Now()}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -200,11 +209,24 @@ func (r *planRun) check() (Target, string) {
 		return target, why
 	}
 	for _, step := range plan.Steps {
-		for _, finding := range refusals(target, api.KeepAtOnce, step.SQL) {
+		for _, finding := range refusals(target, api.KeepAtOnce, false, step.SQL) {
 			return target, finding.Message + " Nothing was sent."
 		}
 	}
 	return target, ""
+}
+
+// checkTable reads the table again (KeptPlan.Check), and says why the plan
+// must not go on.
+func (r *planRun) checkTable() string {
+	if r.kept.Check == nil || r.kept.Table == nil {
+		return ""
+	}
+	if differs := r.kept.Check(r.ctx); differs != "" {
+		r.outcome.Replan = true
+		return strings.TrimSuffix(differs, ".") + ". Nothing was changed; make the plan again from the table as it is now."
+	}
+	return ""
 }
 
 func (r *planRun) refuse(why string) api.PlanOutcome {
@@ -215,6 +237,17 @@ func (r *planRun) refuse(why string) api.PlanOutcome {
 // steps sends the steps in order, and stops at the first that fails.
 func (r *planRun) steps() api.PlanOutcome {
 	steps := r.kept.Plan.Steps
+	checkAfter := -1 // the step after which the table is read again
+	for i, step := range steps {
+		if step.Role == change.RoleBegin {
+			checkAfter = i
+		}
+	}
+	if checkAfter < 0 {
+		if why := r.checkTable(); why != "" {
+			return r.refuse(why)
+		}
+	}
 	for i, step := range steps {
 		heard := &planHeard{}
 		err := r.session.Run(r.ctx, step.SQL, heard)
@@ -231,6 +264,14 @@ func (r *planRun) steps() api.PlanOutcome {
 		r.outcome.Steps[i].State = api.StepDone
 		if !step.InTransaction {
 			r.keptAlone++
+		}
+		if i == checkAfter {
+			if why := r.checkTable(); why != "" {
+				r.rollback()
+				r.undoTransactionSteps(i + 1)
+				r.outcome.Replan = true
+				return r.refuse(why)
+			}
 		}
 	}
 	r.outcome.State = api.OutcomeCommitted
@@ -271,7 +312,7 @@ func (r *planRun) failed(i int, heard *planHeard) api.PlanOutcome {
 	r.undoTransactionSteps(i)
 	said := strings.TrimSuffix(heard.firstError(), ".")
 	switch {
-	case step.Role == change.RoleBegin && heard.number == tsql.GuardError:
+	case step.Role == change.RoleBegin && (heard.number == tsql.GuardError || heard.state == pgsql.GuardState):
 		r.outcome.Replan = true
 		r.outcome.State = api.OutcomeRefused
 		r.outcome.Summary = said + ". Make the plan again from the table as it is now."
@@ -281,6 +322,11 @@ func (r *planRun) failed(i int, heard *planHeard) api.PlanOutcome {
 	case r.keptAlone > 0:
 		r.outcome.State = api.OutcomePartly
 		r.outcome.Summary = fmt.Sprintf("Step %d failed: %s. The steps before it that the server keeps by themselves stay done.", i+1, said)
+	case !step.InTransaction:
+		// A statement of its own, such as MySQL's, which commits itself: the
+		// server keeps nothing of one that fails.
+		r.outcome.State = api.OutcomeRolledBack
+		r.outcome.Summary = fmt.Sprintf("Step %d (%s) failed: %s. Nothing was changed.", i+1, step.About, said)
 	case step.Role == change.RoleCommit:
 		r.outcome.State = api.OutcomeRolledBack
 		r.outcome.Summary = fmt.Sprintf("The commit failed: %s. Everything was rolled back; nothing changed.", said)
@@ -325,6 +371,7 @@ type planHeard struct {
 	messages []string
 	failed   bool
 	number   int    // of the first error
+	state    string // its SQLSTATE, where the engine has one
 	said     string // the first error
 }
 
@@ -334,11 +381,15 @@ func (h *planHeard) Affected(int64)          {}
 func (h *planHeard) Database(string)         {}
 func (h *planHeard) Message(message m.QueryMessage) {
 	if message.Error && !h.failed {
-		h.failed, h.number, h.said = true, message.Number, message.Text
+		h.failed, h.number, h.state, h.said = true, message.Number, message.State, message.Text
 	}
 	text := message.Text
-	if message.Error && message.Number != 0 && message.Number != tsql.GuardError {
+	switch {
+	case !message.Error || message.Number == tsql.GuardError || message.State == pgsql.GuardState:
+	case message.Number != 0:
 		text = fmt.Sprintf("%s (error %d)", text, message.Number)
+	case message.State != "" && !strings.Contains(text, message.State):
+		text = fmt.Sprintf("%s (SQLSTATE %s)", text, message.State)
 	}
 	if !slices.Contains(h.messages, text) {
 		h.messages = append(h.messages, text)

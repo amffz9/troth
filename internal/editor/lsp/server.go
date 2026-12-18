@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -31,12 +32,26 @@ type Config struct {
 	// DrivePaths is set when Troth runs on Windows (platform.UsesDrivePaths).
 	DrivePaths bool
 	Now        func() time.Time
+	// Log receives what went wrong inside a request; nil discards it.
+	Log *slog.Logger
 }
 
 const (
 	maxRequests = 16
 	requestLife = 15 * time.Minute
 	maxSessions = 64
+	// An editor is answered at most maxInflight requests at a time, as MCP
+	// is; more are refused at once rather than queued, so a runaway client
+	// cannot hold memory or goroutines.
+	maxInflight = 8
+)
+
+// An editor's open documents: how many, and their text together, so that no
+// client can make Troth hold more than this for it. Variables only so that
+// tests need not send 64 MiB.
+var (
+	maxDocs     = 512
+	maxDocBytes = 64 << 20
 )
 
 // Server is the desktop side of every connected editor: the grants, the
@@ -186,19 +201,21 @@ func (s *Server) expireLocked() bool {
 	return dropped
 }
 
-// ask records that an editor wants to use a root. One request per root; a
-// new ask renews it. The oldest request gives way when there are too many.
-func (s *Server) ask(id scope.RootIdentity, client string) api.EditorRequestID {
+// ask records that an editor wants to use a root, or a target for one file
+// of it (file is root-relative, empty for the whole folder). One request per
+// root and file; a new ask renews it. The oldest request gives way when there
+// are too many. A folder that is granted already needs no folder request.
+func (s *Server) ask(id scope.RootIdentity, client, file string) api.EditorRequestID {
 	root := id.String()
 	s.mu.Lock()
-	if s.closed || s.grants[root] != nil {
+	if s.closed || (file == "" && s.grants[root] != nil) {
 		s.mu.Unlock()
 		return ""
 	}
 	s.expireLocked()
 	now := s.cfg.Now()
 	for _, r := range s.requests {
-		if r.Root == root {
+		if r.Root == root && r.File == file {
 			r.Expires = now.Add(requestLife)
 			if client != "" {
 				r.Client = client
@@ -213,12 +230,60 @@ func (s *Server) ask(id scope.RootIdentity, client string) api.EditorRequestID {
 	}
 	s.nextID++
 	r := &request{api.EditorRequest{ID: api.EditorRequestID(fmt.Sprintf("r%d-%d", now.Unix(), s.nextID)), Root: root,
-		RootLabel: rootLabel(id), Client: client, At: now, Expires: now.Add(requestLife)}}
+		RootLabel: rootLabel(id), Client: client, File: file, At: now, Expires: now.Add(requestLife)}}
 	s.requests = append(s.requests, r)
 	after := s.changedLocked(root)
 	s.mu.Unlock()
 	after()
 	return r.ID
+}
+
+// Ask records a request as an editor's troth/requestBinding would: for the
+// root in the form of scope.RootIdentity, and a root-relative file or "". It
+// approves nothing. The demo uses it to show a request without an editor.
+func (s *Server) Ask(root, client, file string) (api.EditorRequestID, error) {
+	id, ok := scope.ParseRootIdentity(root)
+	if !ok {
+		return "", errors.New("the root is not one Troth can place")
+	}
+	if file != "" {
+		name, ok := scope.Normalize(file)
+		if !ok {
+			return "", errors.New("the file must be a path inside the folder")
+		}
+		file = name
+	}
+	return s.ask(id, client, file), nil
+}
+
+// disconnect ends the grant of a root and drops its requests, as an editor
+// asks with troth/disconnectFolder. Taking access away needs no approval. It
+// reports whether there was anything to end.
+func (s *Server) disconnect(root string) (bool, error) {
+	s.mu.Lock()
+	kept := s.requests[:0]
+	for _, r := range s.requests {
+		if r.Root != root {
+			kept = append(kept, r)
+		}
+	}
+	dropped := len(kept) != len(s.requests)
+	s.requests = kept
+	granted := s.grants[root] != nil
+	if granted {
+		if err := s.commitLocked(root, nil); err != nil {
+			s.mu.Unlock()
+			return false, err
+		}
+	}
+	if !granted && !dropped {
+		s.mu.Unlock()
+		return false, nil
+	}
+	after := s.changedLocked(root)
+	s.mu.Unlock()
+	after()
+	return true, nil
 }
 
 // pendingFor returns the request waiting for a root, if any.
@@ -331,13 +396,29 @@ func (s *Server) ApproveEditorRequest(ctx context.Context, id api.EditorRequestI
 		return api.EditorGrant{}, errors.New("this request has expired or was answered")
 	}
 	r := s.requests[i]
-	rootID, _ := scope.ParseRootIdentity(r.Root)
-	g := &grant{root: r.Root, id: rootID, client: r.Client, approved: s.cfg.Now(), target: cloneTarget(target),
-		aliases: map[string]api.EditorTarget{}, overrides: map[string]api.EditorTarget{}}
-	if seen := s.seen[r.Root]; seen != nil && seen.problem == "" {
-		g.rules = slices.Clone(seen.rules)
+	g := s.grants[r.Root]
+	switch {
+	case g != nil && r.File == "":
+		s.mu.Unlock()
+		return api.EditorGrant{}, errors.New("this folder is approved already")
+	case g != nil:
+		// A file of a granted folder: only its override changes.
+		g = g.clone()
+	default:
+		// The folder is granted with the chosen database as its default. For a
+		// request about one file, the file also gets it as its override, so
+		// that a later rule does not move it.
+		rootID, _ := scope.ParseRootIdentity(r.Root)
+		g = &grant{root: r.Root, id: rootID, client: r.Client, approved: s.cfg.Now(), target: cloneTarget(target),
+			aliases: map[string]api.EditorTarget{}, overrides: map[string]api.EditorTarget{}}
+		if seen := s.seen[r.Root]; seen != nil && seen.problem == "" {
+			g.rules = slices.Clone(seen.rules)
+		}
+		g.print = scope.Fingerprint(g.rules)
 	}
-	g.print = scope.Fingerprint(g.rules)
+	if r.File != "" {
+		g.overrides[r.File] = cloneTarget(target)
+	}
 	if err := s.commitLocked(r.Root, g); err != nil {
 		s.mu.Unlock()
 		return api.EditorGrant{}, err

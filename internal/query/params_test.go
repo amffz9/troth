@@ -31,7 +31,7 @@ func TestParameterValues(t *testing.T) {
 		{"0x", m.ParamBytes, ""},
 	}
 	for _, c := range cases {
-		value, problem := parseLiteral(c.literal)
+		value, problem := parseLiteral(sqltext.TSQL, c.literal)
 		if problem != "" || value.Kind != c.kind || value.Text != c.text {
 			t.Errorf("%s: %+v, %q", c.literal, value, problem)
 		}
@@ -43,7 +43,7 @@ func TestParameterValues(t *testing.T) {
 		"1e999":     "too large",
 		"'a' + 'b'": "Only one value",
 	} {
-		if _, problem := parseLiteral(literal); !strings.Contains(problem, want) {
+		if _, problem := parseLiteral(sqltext.TSQL, literal); !strings.Contains(problem, want) {
 			t.Errorf("%s: %q", literal, problem)
 		}
 	}
@@ -54,7 +54,7 @@ func TestParameterValues(t *testing.T) {
 func TestPlaceholdersAreSentAsParameters(t *testing.T) {
 	text := "SELECT * FROM t WHERE a = :id AND b = ? AND c = @Code AND d = :ID\nGO\nDECLARE @P2 int = 1; SELECT ?, @P2"
 	view := api.ParameterView{}
-	_, view = withValues(text, nil)
+	_, view = withValues(sqltext.TSQL, text, nil)
 	var names []string
 	for _, parameter := range view.Parameters {
 		names = append(names, parameter.Name)
@@ -62,7 +62,7 @@ func TestPlaceholdersAreSentAsParameters(t *testing.T) {
 	if strings.Join(names, " ") != ":id ?1 @Code ?2" || view.Missing != "Give :id, ?1, @Code and ?2 a value first." {
 		t.Fatalf("%q, %q", names, view.Missing)
 	}
-	sent, view := withValues(text, map[string]string{":ID": "5", "?1": "'x'", "@code": "N'é'", "?2": "NULL"})
+	sent, view := withValues(sqltext.TSQL, text, map[string]string{":ID": "5", "?1": "'x'", "@code": "N'é'", "?2": "NULL"})
 	if view.Missing != "" {
 		t.Fatal(view.Missing)
 	}
@@ -80,7 +80,7 @@ func TestPlaceholdersAreSentAsParameters(t *testing.T) {
 			}
 		}
 	}
-	if _, view = withValues(text, map[string]string{":id": "5", "?1": "x", "@Code": "1", "?2": "2"}); view.Missing != "The value of ?1 is not one that Troth can send." || view.Parameters[1].Problem == "" {
+	if _, view = withValues(sqltext.TSQL, text, map[string]string{":id": "5", "?1": "x", "@Code": "1", "?2": "2"}); view.Missing != "The value of ?1 is not one that Troth can send." || view.Parameters[1].Problem == "" {
 		t.Errorf("%+v", view)
 	}
 }

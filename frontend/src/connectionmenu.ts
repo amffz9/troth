@@ -1,20 +1,30 @@
 // What can be done with a connection.
-import { connect, disconnect, duplicateConnection, editConnection, refreshServer } from "./connectionActions";
+import {
+  askToForgetQueries,
+  connect,
+  disconnect,
+  duplicateConnection,
+  editConnection,
+  refreshServer,
+} from "./connectionActions";
 import { acceptAll } from "./databaseActions";
 import type { Menu, MenuItem } from "./menu";
 import { copyItem, copyMenu, detailsItem, accessItem, noContact } from "./menuitems";
 import { connectionStep } from "./nextstep";
 import { newQueryOn } from "./queryActions";
+import { routeOf } from "./places";
 import type { ConnectionView } from "./types";
 
 export function connectionMenu(connection: ConnectionView): Menu {
   const { profile, transport, server } = connection;
   const isConnected = transport === "connected";
   const different = (connection.databases ?? []).filter((database) => database.difference);
+  const fileBased = connection.engine?.fileBased;
+  const route = routeOf(connection);
   return {
     head: {
       title: profile.label,
-      place: `${profile.host}:${profile.port}`,
+      place: route,
       readOnly: !profile.allowChanges,
       tag: profile.tag,
     },
@@ -41,12 +51,14 @@ export function connectionMenu(connection: ConnectionView): Menu {
         { label: "Connection settings…", keys: "Alt+Enter", run: () => editConnection(profile.id) },
         { label: "Duplicate…", run: () => duplicateConnection(profile) },
         accessItem({ profile: profile.id }),
+        { label: "Forget saved queries for this connection…", run: () => askToForgetQueries(profile.id) },
       ],
       [
         copyMenu(
           copyItem("Name", profile.label, { keys: "Ctrl+C" }),
-          copyItem("Address", `${profile.host}:${profile.port}`),
-          copyItem("Login", profile.user),
+          ...(fileBased
+            ? [copyItem("File", route)]
+            : [copyItem("Address", route), copyItem("Login", profile.user)]),
           copyItem("Message of the server", connection.message),
           copyItem("Certificate SHA-256", server?.certSha256 || profile.pinnedCert, {
             off: "None is remembered yet",

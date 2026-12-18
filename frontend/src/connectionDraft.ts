@@ -4,9 +4,21 @@ import type { Profile } from "./types";
 
 export interface ConnectionDraft extends Omit<
   Profile,
-  "port" | "allowChanges" | "tag" | "tlsName" | "namedDatabases" | "refreshMode"
+  | "port"
+  | "allowChanges"
+  | "tag"
+  | "tlsName"
+  | "namedDatabases"
+  | "refreshMode"
+  | "file"
+  | "idleMinutes"
+  | "dontKeepQueries"
 > {
   port: string;
+  file: string;
+  /** Minutes as typed; empty never ends the connection. */
+  idleMinutes: string;
+  dontKeepQueries: boolean;
   allowChanges: boolean;
   tag: string;
   refreshMode: "manual" | "focus";
@@ -17,7 +29,10 @@ export interface ConnectionDraft extends Omit<
 
 export const draftOf = (profile: Profile): ConnectionDraft => ({
   ...profile,
-  port: String(profile.port),
+  port: profile.port ? String(profile.port) : "",
+  file: profile.file ?? "",
+  idleMinutes: profile.idleMinutes ? String(profile.idleMinutes) : "",
+  dontKeepQueries: profile.dontKeepQueries ?? false,
   allowChanges: profile.allowChanges ?? false,
   tag: profile.tag ?? "",
   tlsName: profile.tlsName ?? "",
@@ -26,21 +41,30 @@ export const draftOf = (profile: Profile): ConnectionDraft => ({
   refreshMode: profile.refreshMode ?? "focus",
 });
 
-export const profileOf = (draft: ConnectionDraft): Profile => ({
+/** The profile to save. A file-based one is named after its file when no name was typed. */
+export const profileOf = (draft: ConnectionDraft, fileBased = false): Profile => ({
   ...draft,
-  label: draft.label.trim() || draft.host.trim(),
+  label: draft.label.trim() || (fileBased ? fileName(draft.file) : draft.host.trim()),
   tag: draft.tag.trim(),
   port: portNumber(draft.port.trim()),
+  file: draft.file.trim(),
+  idleMinutes: minutes(draft.idleMinutes.trim()),
   namedDatabases: typedNames(draft.namedDatabases),
 });
 
 /** The typed port, or 0, which the core refuses, for anything that is not a number. */
 const portNumber = (typed: string) => (/^\d{1,5}$/.test(typed) ? Number(typed) : 0);
 
+/** Empty is never; anything that is not a whole number is sent as -1, which the core refuses. */
+const minutes = (typed: string) => (typed === "" ? 0 : /^\d{1,5}$/.test(typed) ? Number(typed) : -1);
+
+/** The last part of a path, for a name when none was typed. */
+const fileName = (path: string) => path.trim().split(/[\\/]/).pop() ?? "";
+
 /** Exactly as typed, without the fields left empty. */
 const typedNames = (names: string[]) => [...new Set(names.filter((name) => name.trim() !== ""))];
 
-const routeFields = ["host", "port", "tlsName", "tlsPolicy", "user"] as const;
+const routeFields = ["engine", "file", "host", "port", "tlsName", "tlsPolicy", "user"] as const;
 const otherFields = [
   "label",
   "colour",
@@ -50,6 +74,8 @@ const otherFields = [
   "namedDatabases",
   "onlyLoadNamed",
   "refreshMode",
+  "idleMinutes",
+  "dontKeepQueries",
 ] as const;
 
 /** Whether saving would reach the server in another way, which ends the session. */
@@ -64,7 +90,7 @@ function differs(fields: ReadonlyArray<keyof Profile>, draft: ConnectionDraft, s
 }
 
 /** The fields that a refusal can be about. */
-export type FormField = "host" | "port" | "user" | "password" | "label" | "glyph";
+export type FormField = "host" | "port" | "user" | "password" | "label" | "glyph" | "file" | "idle";
 
 /**
  * The core says why it refused, but not which field it means, so that is read
@@ -73,6 +99,8 @@ export type FormField = "host" | "port" | "user" | "password" | "label" | "glyph
  */
 const wordsAboutField: Array<[FormField, RegExp]> = [
   ["port", /^the port\b/i],
+  ["file", /\bfile\b/i],
+  ["idle", /\bidle time\b/i],
   ["host", /\baddress\b/i],
   ["user", /^a login is required/i],
   ["password", /^a password is needed/i],

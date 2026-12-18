@@ -16,7 +16,7 @@ import (
 
 // verifyEvidence is V6. It reports whether the new session may be used.
 func (c *Core) verifyEvidence(ctx context.Context, conn m.Conn, capture verifyCapture, result *checkResult) bool {
-	result.limits = append(result.limits, "the server name is shown with the evidence but is not identity evidence on SQL Server")
+	result.limits = append(result.limits, verifyTermsOf(capture.profile.Engine).server)
 	callCtx, cancel := c.callCtx(ctx)
 	info, listed, err := conn.Server(callCtx)
 	if err != nil {
@@ -109,142 +109,6 @@ func (c *Core) verifyFreshNames(ctx context.Context, conn m.Conn, capture verify
 	return &fixed
 }
 
-// verifySecondSource is V1 and V4.
-func (c *Core) verifySecondSource(ctx context.Context, conn m.Conn, capture verifyCapture, namesCheck, columnsCheck *checkResult, findings *verifyFindings) {
-	callCtx, cancel := c.callCtx(ctx)
-	columns, readEvidence, err := conn.SecondSource(callCtx, capture.ref)
-	if err != nil {
-		err = c.normalise(callCtx, err)
-	}
-	cancel()
-	if err != nil {
-		namesCheck.skip("INFORMATION_SCHEMA could not be read: %s", errorMessage(err))
-		columnsCheck.skip("INFORMATION_SCHEMA could not be read")
-		return
-	}
-	if why := acceptFresh(readEvidence, capture); why != "" {
-		namesCheck.skip("INFORMATION_SCHEMA was not used: %s", why)
-		columnsCheck.skip("INFORMATION_SCHEMA was not used: %s", why)
-		return
-	}
-	namesCheck.checked++
-	for _, difference := range v1(*capture.names, columns) {
-		namesCheck.differ("%s", difference)
-	}
-	v4(capture, columns, columnsCheck, findings)
-}
-
-// qualifiedName is how INFORMATION_SCHEMA names an object: it has no ids.
-type qualifiedName struct{ schema, name string }
-
-// v1: tables and views in the name list against INFORMATION_SCHEMA.
-func v1(names m.NamesAndEdges, columns []m.NamedColumn) []string {
-	listed := map[qualifiedName]m.Class{}
-	for _, object := range names.Objects {
-		if object.Key.Class == m.ClassTable || object.Key.Class == m.ClassView {
-			listed[qualifiedName{object.Schema, object.Name}] = object.Key.Class
-		}
-	}
-	second := map[qualifiedName]string{}
-	for _, column := range columns {
-		second[qualifiedName{column.Schema, column.Object}] = column.ObjectType
-	}
-	var out []string
-	for object, class := range listed {
-		objectType, ok := second[object]
-		if !ok {
-			out = append(out, fmt.Sprintf("%s.%s is listed but not in INFORMATION_SCHEMA", object.schema, object.name))
-			continue
-		}
-		if (class == m.ClassTable) != (objectType == "BASE TABLE") {
-			out = append(out, fmt.Sprintf("%s.%s is a %s in the list and %s in INFORMATION_SCHEMA", object.schema, object.name, class, objectType))
-		}
-	}
-	for object := range second {
-		if _, ok := listed[object]; !ok {
-			out = append(out, fmt.Sprintf("%s.%s is in INFORMATION_SCHEMA but not in the list", object.schema, object.name))
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// v4 compares the columns of every table and view with INFORMATION_SCHEMA:
-// those of the name list's outlines, and those of each loaded detail. Name,
-// position and type are compared (review 34). The second source carries nothing
-// else, and the limit says so.
-func v4(capture verifyCapture, columns []m.NamedColumn, result *checkResult, findings *verifyFindings) {
-	result.limits = append(result.limits, "compared: column name, position and type; not compared: nullability, collation, identity, defaults and computed definitions")
-	inSecondSource := describeSecondSource(columns)
-	if capture.names != nil {
-		for _, object := range capture.names.Objects {
-			if !hasColumnsInSecondSource(object.Key.Class) {
-				continue
-			}
-			var here []string
-			for i, column := range capture.names.Outlines[object.Key].Columns {
-				here = append(here, describeColumn(column.Name, i+1, column.Type))
-			}
-			result.checked++
-			if finding := compareColumns(object, "in the list", here, inSecondSource); finding != "" {
-				result.differ("%s", finding)
-				findings.names = append(findings.names, "Verify V4: "+finding)
-			}
-		}
-	}
-	for _, key := range sortedKeys(capture.details) {
-		detail := capture.details[key]
-		if !hasColumnsInSecondSource(key.Class) {
-			continue
-		}
-		fromDetail := append([]m.Column(nil), detail.Columns...)
-		sort.Slice(fromDetail, func(i, j int) bool { return fromDetail[i].Ordinal < fromDetail[j].Ordinal })
-		var here []string
-		for i, column := range fromDetail {
-			here = append(here, describeColumn(column.Name, i+1, column.Type))
-		}
-		result.checked++
-		if finding := compareColumns(detail.Object, "here", here, inSecondSource); finding != "" {
-			result.differ("%s", finding)
-			findings.details[key] = append(findings.details[key], "Verify V4: "+finding)
-		}
-	}
-}
-
-func hasColumnsInSecondSource(class m.Class) bool {
-	return class == m.ClassTable || class == m.ClassView
-}
-
-func describeColumn(name string, position int, typeName string) string {
-	return fmt.Sprintf("%s (%d, %s)", name, position, typeName)
-}
-
-// describeSecondSource describes each object's columns in their order.
-func describeSecondSource(columns []m.NamedColumn) map[qualifiedName][]string {
-	byObject := map[qualifiedName][]m.NamedColumn{}
-	for _, column := range columns {
-		object := qualifiedName{column.Schema, column.Object}
-		byObject[object] = append(byObject[object], column)
-	}
-	described := map[qualifiedName][]string{}
-	for object, ofObject := range byObject {
-		sort.Slice(ofObject, func(i, j int) bool { return ofObject[i].Ordinal < ofObject[j].Ordinal })
-		for i, column := range ofObject {
-			described[object] = append(described[object], describeColumn(column.Column, i+1, column.Type))
-		}
-	}
-	return described
-}
-
-// compareColumns returns the difference in words, or nothing.
-func compareColumns(object m.Object, where string, here []string, inSecondSource map[qualifiedName][]string) string {
-	there := inSecondSource[qualifiedName{object.Schema, object.Name}]
-	if slices.Equal(here, there) {
-		return ""
-	}
-	return fmt.Sprintf("%s.%s: columns %s %s, %s in INFORMATION_SCHEMA", object.Schema, object.Name, strings.Join(here, ", "), where, strings.Join(there, ", "))
-}
-
 // verifyResolution is V2 and V3. Resolution returns no evidence of its own, so
 // the database's evidence is checked by a session opened after it as well as
 // the one before (V6); if they disagree, nothing resolved is used (review 21).
@@ -258,7 +122,7 @@ func (c *Core) verifyResolution(ctx context.Context, conn m.Conn, capture verify
 		return
 	}
 	checkUniqueness(capture.names.Objects, resolved, uniquenessCheck)
-	checkResolution(resolved, resolutionCheck)
+	checkResolution(resolved, sharedNames(capture.names.Objects), resolutionCheck)
 	for _, text := range skipped {
 		uniquenessCheck.skip("%s", text)
 		resolutionCheck.skip("%s", text)
@@ -286,17 +150,18 @@ func (c *Core) resolveListedNames(ctx context.Context, conn m.Conn, capture veri
 			continue
 		}
 		if len(resolved)+len(skipped) >= c.limits.VerifyResolveMax {
-			skipped = append(skipped, fmt.Sprintf("%s.%s and later names: the limit per Verify is %d", object.Schema, object.Name, c.limits.VerifyResolveMax))
+			skipped = append(skipped, fmt.Sprintf("%s and later names: the limit per Verify is %d", shownName(object), c.limits.VerifyResolveMax))
 			break
 		}
 		callCtx, cancel := c.callCtx(ctx)
-		key, result, err := conn.Resolve(callCtx, capture.ref, m.QualifiedName{Schema: object.Schema, Name: object.Name})
+		// A routine is resolved with its arguments, which tell overloads apart.
+		key, result, err := conn.Resolve(callCtx, capture.ref, m.QualifiedName{Schema: object.Schema, Name: object.Label()})
 		if err != nil {
 			err = c.normalise(callCtx, err)
 		}
 		cancel()
 		if err != nil {
-			skipped = append(skipped, fmt.Sprintf("%s.%s: %s", object.Schema, object.Name, errorMessage(err)))
+			skipped = append(skipped, fmt.Sprintf("%s: %s", shownName(object), errorMessage(err)))
 			continue
 		}
 		resolved = append(resolved, resolution{object, key, result})
@@ -309,39 +174,64 @@ func (c *Core) resolveListedNames(ctx context.Context, conn m.Conn, capture veri
 func checkUniqueness(listedObjects []m.Object, resolved []resolution, result *checkResult) {
 	result.checked++
 	result.limits = append(result.limits, "the server decides which names are equal: each listed name is resolved by the server, under the database's collation")
+	// Overloaded routines share a name and differ in their arguments, and
+	// MySQL's constraints of two types may share one: the signature is part
+	// of what must be unique.
 	type groupKey struct {
-		schema, name string
-		class        m.Class
+		schema, name, signature string
+		class                   m.Class
 	}
 	exact := map[groupKey]int{}
 	listed := map[m.ObjectKey]m.Object{}
 	for _, object := range listedObjects {
-		exact[groupKey{object.Schema, object.Name, object.Key.Class}]++
+		exact[groupKey{object.Schema, object.Name, object.Key.Signature, object.Key.Class}]++
 		listed[object.Key] = object
 	}
 	for group, count := range exact {
 		if count > 1 {
-			result.differ("%s.%s (%s) appears %d times", group.schema, group.name, group.class, count)
+			result.differ("%s (%s) appears %d times", nameOf(qualifiedName{group.schema, group.name}), group.class, count)
 		}
 	}
 	for _, answer := range resolved {
 		other, isListed := listed[answer.key]
 		sameNameToServer := answer.result == m.ResolvedFound && isListed && answer.key != answer.object.Key && other.Key.Class == answer.object.Key.Class
 		if sameNameToServer {
-			result.differ("%s.%s and %s.%s are the same name to the server", answer.object.Schema, answer.object.Name, other.Schema, other.Name)
+			result.differ("%s and %s are the same name to the server", shownName(answer.object), shownName(other))
 		}
 	}
 }
 
-// checkResolution is V3: each name resolves to the key it is listed with.
-func checkResolution(resolved []resolution, result *checkResult) {
-	result.checked += len(resolved)
+// sharedNames counts the listed objects that resolution looks for under each
+// schema and name: a table and a function, or a procedure and a function of
+// MySQL, may share one.
+func sharedNames(objects []m.Object) map[qualifiedName]int {
+	shared := map[qualifiedName]int{}
+	for _, object := range objects {
+		switch object.Key.Class {
+		case m.ClassTrigger, m.ClassDBTrigger, m.ClassConstraint:
+			continue
+		}
+		shared[qualifiedName{object.Schema, object.Label()}]++
+	}
+	return shared
+}
+
+// checkResolution is V3: each name resolves to the key it is listed with. A
+// name that several listed objects share is one the server cannot resolve to
+// one of them; that is no difference.
+func checkResolution(resolved []resolution, shared map[qualifiedName]int, result *checkResult) {
 	for _, answer := range resolved {
+		name := qualifiedName{answer.object.Schema, answer.object.Label()}
+		if answer.result == m.ResolvedCannotTell && shared[name] > 1 {
+			result.skip("%s: %d listed objects share the name, so the server cannot tell which is meant", nameOf(name), shared[name])
+			continue
+		}
+		result.checked++
 		switch {
 		case answer.result != m.ResolvedFound:
-			result.differs = append(result.differs, fmt.Sprintf("%s.%s: the server reports %s", answer.object.Schema, answer.object.Name, answer.result))
+			result.differs = append(result.differs, fmt.Sprintf("%s: the server reports %s", shownName(answer.object), answer.result))
 		case answer.key != answer.object.Key:
-			result.differs = append(result.differs, fmt.Sprintf("%s.%s: the server resolves it to a different key (%s %s)", answer.object.Schema, answer.object.Name, answer.key.Class, answer.key.ID))
+			result.differs = append(result.differs, fmt.Sprintf("%s: the server resolves it to a different key (%s %s)", shownName(answer.object), answer.key.Class, answer.key.ID))
 		}
 	}
 }
@@ -350,7 +240,7 @@ func checkResolution(resolved []resolution, result *checkResult) {
 func (c *Core) verifyDetails(ctx context.Context, conn m.Conn, capture verifyCapture, timeoutsLeft *int, result *checkResult, findings *verifyFindings) {
 	c.readAgainForVerify(ctx, conn, capture, timeoutsLeft, kindDetail, sortedKeys(capture.details), func(key m.ObjectKey, answer adapterAnswer) {
 		held := capture.details[key]
-		name := held.Object.Schema + "." + held.Object.Name
+		name := shownName(held.Object)
 		evidence := answer.read.evidence
 		if answer.err != nil {
 			result.skip("%s: the fresh read failed: %s", name, errorMessage(answer.err))
@@ -361,7 +251,8 @@ func (c *Core) verifyDetails(ctx context.Context, conn m.Conn, capture verifyCap
 			return
 		}
 		fresh := *answer.read.detail
-		if invalid := validateDetail(fresh, capture.ref, key, evidence.StatementID); invalid != nil {
+		engine, _ := m.EngineOf(capture.profile.Engine)
+		if invalid := validateDetail(fresh, capture.ref, engine, evidence.StatementID); invalid != nil {
 			result.skip("%s: the fresh read failed its checks: %s", name, errorMessage(invalid))
 			return
 		}
@@ -377,7 +268,7 @@ func (c *Core) verifyDetails(ctx context.Context, conn m.Conn, capture verifyCap
 func (c *Core) verifySources(ctx context.Context, conn m.Conn, capture verifyCapture, timeoutsLeft *int, result *checkResult, findings *verifyFindings) {
 	c.readAgainForVerify(ctx, conn, capture, timeoutsLeft, kindSource, sortedKeys(capture.sources), func(key m.ObjectKey, answer adapterAnswer) {
 		held := capture.sources[key]
-		name := held.Object.Schema + "." + held.Object.Name
+		name := shownName(held.Object)
 		evidence := answer.read.evidence
 		if answer.err != nil {
 			result.skip("%s source: the fresh read failed: %s", name, errorMessage(answer.err))
@@ -440,7 +331,7 @@ func diffNames(held, fresh m.NamesAndEdges) []string {
 		// more, so a missing one is compared as an empty one.
 		_, stillListed := freshObjects[object.Key]
 		if stillListed && !reflect.DeepEqual(held.Outlines[object.Key], fresh.Outlines[object.Key]) {
-			out = append(out, fmt.Sprintf("the columns, keys or parameters of %s.%s differ from a fresh read", object.Schema, object.Name))
+			out = append(out, fmt.Sprintf("the columns, keys or parameters of %s differ from a fresh read", shownName(object)))
 		}
 	}
 	heldEdges, freshEdges := map[m.ObjectKey]m.Edge{}, map[m.ObjectKey]m.Edge{}
@@ -485,6 +376,12 @@ func objectNames(objects []m.Object) map[m.ObjectKey]string {
 		out[object.Key] = clearName(object)
 	}
 	return out
+}
+
+// shownName is how a finding names an object: schema.name, or the name
+// alone where the engine has no schemas, with a routine's arguments.
+func shownName(object m.Object) string {
+	return nameOf(qualifiedName{object.Schema, object.Label()})
 }
 
 // clearName is schema.name, with brackets where a dot inside one of the two

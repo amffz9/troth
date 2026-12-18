@@ -16,7 +16,7 @@ func (e *Engine) CompleteQuery(ctx context.Context, id api.QueryID, wanted api.C
 	}
 	e.mu.Unlock()
 	held := e.host.Held(target.Ref.Profile)
-	catalog := complete.Catalog{User: target.User}
+	catalog := complete.Catalog{User: target.User, Dialect: target.dialect().Text()}
 	for _, neighbour := range target.Neighbours {
 		known := held[neighbour.ID]
 		refused, _ := neighbourRefusal(target, neighbour.Name)

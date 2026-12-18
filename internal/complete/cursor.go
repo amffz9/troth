@@ -57,9 +57,9 @@ type place struct {
 }
 
 // find works out what can stand at a byte position of a text.
-func find(text string, at int) place {
+func find(d *sqltext.Dialect, text string, at int) place {
 	here := place{from: at, to: at}
-	for _, token := range sqltext.Tokens(text) {
+	for _, token := range d.Tokens(text) {
 		if touches := token.Start < at && at <= token.End; !touches {
 			continue
 		}
@@ -73,10 +73,10 @@ func find(text string, at int) place {
 			return here
 		case sqltext.Word, sqltext.Quoted:
 			here.from, here.to = token.Start, token.End
-			here.typed = strings.TrimLeft(text[token.Start:at], `["`)
+			here.typed = strings.TrimLeft(text[token.Start:at], "[\"`")
 		}
 	}
-	statement, found := statementAt(text, here.from)
+	statement, found := statementAt(d, text, here.from)
 	if !found {
 		here.expects = statementStart
 		return here
@@ -88,9 +88,9 @@ func find(text string, at int) place {
 
 // statementAt returns the statement that a name at from belongs to. There is
 // none at the start of a batch and after a semicolon.
-func statementAt(text string, from int) (sqltext.Statement, bool) {
+func statementAt(d *sqltext.Dialect, text string, from int) (sqltext.Statement, bool) {
 	var found sqltext.Statement
-	for _, batch := range sqltext.Batches(text) {
+	for _, batch := range d.Batches(text) {
 		if from < batch.Start || from > batch.End {
 			continue
 		}
@@ -110,9 +110,12 @@ func statementAt(text string, from int) (sqltext.Statement, bool) {
 
 // databaseOfUse returns the database of the last USE before a place, or "" if
 // there is none or it is the tab's own.
-func databaseOfUse(text string, before int, own string) string {
+func databaseOfUse(d *sqltext.Dialect, text string, before int, own string) string {
+	if !d.CanMove {
+		return "" // the session stays in its database
+	}
 	name := ""
-	for _, batch := range sqltext.Batches(text) {
+	for _, batch := range d.Batches(text) {
 		for _, statement := range batch.Statements {
 			if statement.First == "USE" && len(statement.Tokens) > 1 && statement.Tokens[1].End < before {
 				name = statement.Tokens[1].Name

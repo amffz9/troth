@@ -60,11 +60,15 @@ Actions, one subject each:
 
 - `connectionActions.ts`: connect, disconnect and save; `connectionDraft.ts` is
   what the form holds, and `connectionSwatch.ts` suggests colour and letters.
+  `connectionextras.tsx` holds the parts of the form that follow the engine
+  (engine, file), the idle disconnect and the keeping of query texts.
 - `certificateActions.ts`: accepting a changed server certificate.
 - `databaseActions.ts`: accepting a database that became another one.
 - `environments.ts`: choosing an environment, and asking before it gets looser.
 - `nameActions.ts` and `objectActions.ts`: reading names, objects and sources.
 - `lookupActions.ts`: Verify, details and search.
+- `editorActions.ts`: the folders editors asked to use and the approved ones,
+  and showing what an editor asks the window to show (`troth/openInTroth`).
 
 Queries. The text is kept in the window; the session, the results and the
 transaction are in the program:
@@ -121,6 +125,8 @@ The window, from the outside in:
 - `overview.tsx`, `differentdatabase.tsx`, `attentionpage.tsx`,
   `certificatepage.tsx`, `verify.tsx`, `connectionform.tsx`, `settingspage.tsx`
   and `nothingopen.tsx`: the other pages.
+  `editorsettings.tsx` is the Editors section of the settings, and
+  `editornotice.tsx` the strip above the page while an editor waits.
 - `page.tsx`, `bands.tsx` and `formfields.tsx`: what pages are made of.
 - `details.tsx`, `messagelist.tsx`, `questionbar.tsx` and `statusline.tsx`:
   what stands around the page. Nothing in the window is a dialog that blocks it.

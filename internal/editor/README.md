@@ -12,6 +12,11 @@ The editor starts `troth editor` (add `--demo` for `troth --demo`) and speaks
 LSP 3.17 over its standard input and output. The proxy writes nothing else to
 standard output. It opens no window and creates no files.
 
+`troth --demo` has the connection shop-dev, whose Billing and Archive both
+have a `dbo.Orders` with other columns, and keeps its approvals apart from
+the real ones, in `demo/editor-grants.json` of the settings folder. It also
+shows a folder that waits for approval and one with changed rules.
+
 Find the executable from, in order:
 
 1. a user-level editor setting (for example `troth.path`), never a workspace
@@ -84,8 +89,20 @@ never logged, and dropped on `didClose` or disconnect.
 
 Every answer is checked before it is sent against the document version, the
 grant revision and the catalog generation of every database used. A late
-completion is an empty list with `isIncomplete: true`; a late `troth/status`
-is error -32801 (ask again).
+completion is an empty list with `isIncomplete: true`; a late `troth/status`,
+`troth/explainTarget`, `troth/objectText` or `troth/openInTroth` is error
+-32801 (ask again).
+
+Limits per editor: 8 requests answered at a time (more are refused with
+-32803 at once; MCP has the same), one request per id at a time (-32600),
+512 open documents and 64 MiB of their text together (a document beyond
+either, also by growing, is forgotten and gets no answers until it is opened
+again), 32 MiB per message and header lines of 1 KiB. A request that fails
+inside Troth is answered with -32603 and logged.
+
+`troth/objectText` names the other end of a foreign key only when it is in
+the same database; an end in another database, which the folder may not be
+approved for, is "a table in another database".
 
 `completionItem`: `detail` is `type · origin · freshness`, for example
 `datetime2 · Billing.dbo.Orders`; freshness is omitted when current.
@@ -111,15 +128,30 @@ Client to server, requests (`textDocument` is `{"uri": "..."}`):
 - `troth/explainTarget` `{"textDocument"}` → status fields plus
   `"candidates":[{"source","alias","pattern","line","won","reason","target"}]`
   and `"rules":{"fingerprint","reviewed","missing","problem","aliases":[],"paths":[]}`.
-- `troth/requestBinding` `{"rootUri"}` or `{"textDocument"}` →
-  `{"state","reason","request","root"}`. Creates a pending request that only
-  the user can answer, in Troth. One per folder; at most 16; each expires
-  after 15 minutes.
+  In a folder that is not approved yet the candidates are the rules of the
+  rule file that match, without targets, and `rules.reviewed` is false.
+- `troth/requestBinding` `{"rootUri"}` → `{"state","reason","request","root"}`.
+  Asks Troth to approve the folder. Creates a pending request that only the
+  user can answer, in Troth's Settings under Editors (a strip at the top of
+  the window says that one waits). An approved folder answers `bound`.
+- `troth/requestBinding` `{"textDocument"}` → the same, for that one file: the
+  request names the file, and approving it gives the file a database of its
+  own (an override, which wins over every rule). In a folder that is not
+  approved yet, approving also approves the folder with the same database.
+  One request per folder and file; at most 16 in all; each expires after 15
+  minutes. Completion in a folder that is not approved asks for the folder by
+  itself.
+- `troth/disconnectFolder` `{"rootUri"}` or `{"textDocument"}` →
+  `{"state":"unbound","reason","root"}`. Ends the folder's approval at once,
+  with its aliases and file overrides, and drops its waiting requests. Taking
+  access away needs no approval, so the editor may do it; it can name only
+  one of its own workspace folders (`state: "no-root"` otherwise).
 - `troth/objectText` `{"uri":"troth://object/..."}` →
   `{"uri","languageId":"plaintext","text"}`. Error -32902 if the object is not
   in a database granted to one of this editor's folders.
 - `troth/openInTroth` `{"uri"}` or `{"textDocument","position"}` →
-  `{"delivered":bool}`. Asks Troth's window to show the object.
+  `{"delivered":bool}`. Brings Troth's window forward and opens the object
+  in a tab that stays. `delivered` is false while no window listens.
 - `troth/previewStatement` `{"textDocument","range"?|"position"?,"show"?:bool}` →
   `{"text","uri","range","file","target","rule","complete","runnable":false,"reasons":[],"shown"}`.
   The exact selection, or the one statement at the position; never the whole
@@ -139,7 +171,7 @@ it read-only; do not try to open it as a file.
 | `not-running` | `start-troth` | offer to start Troth |
 | `unsupported`, `no-root` | `none` | nothing |
 | `unmapped` | `connect-workspace` | explain: the path or WSL distribution is unknown |
-| `unbound`, `no-target` | `bind-folder` | offer `troth/requestBinding` |
+| `unbound`, `no-target` | `bind-folder` | offer `troth/requestBinding` for the folder or the file |
 | `pending` | `wait` | say "approve this folder in Troth" |
 | `rules-unknown` | `send-rules` | send `troth/rules` |
 | `rules-invalid` | `fix-rules` | show `reason` at the rule file |
@@ -157,8 +189,10 @@ The gates are about real editors; Go tests cover the server side only.
 | S3–S6 | dot completion in SQL and all four PHP forms; silence on prose | `lsp.TestPHPFormsEscaping`, `lsp.TestPHPExtractionTable`, `lsp.TestRegressionTwoOrdersDemo` |
 | S7–S9 | escaped edits, filtering after typing, stale state, hover | `lsp.TestPHPFormsEscaping`, `lsp.TestCRLFAndEmojiOffsets`, `lsp.TestConcatenationBoundaries`, `lsp.TestHoverDefinitionAndObjectText`, `lsp.TestIdentityChangeClearsNames`. No diagnostics are produced. |
 | S10–S11 | WSL routing, two distributions apart | `lsp.TestWSLDistributionsKeptApart`, `lsp.TestPlaceOf`, `platform.TestWSLOrigin` |
-| S12 | none; VS Code runs are manual | — |
+| S12 | VS Code's own integration test, against `troth --demo` with the shop-dev Billing/Archive data | `editors/vscode`: `npm run test:integration` |
 | Real project | rule change, revoke, late answers, disconnect, recreation | `lsp.TestRuleFileChangeSuspends`, `lsp.TestRevokeWhileRequestPending`, `lsp.TestLateAnswerDroppedAfterChange`, `lsp.TestDisconnectDropsSession`, `core.TestEditorCatalog` |
+| Approvals | a file's own request, disconnect from the editor, explain before approval, the window's calls | `lsp.TestRequestBindingForOneFile`, `lsp.TestDisconnectFolderFromEditor`, `lsp.TestExplainTargetForUnboundFolder`, `shell.TestEditorCallsWithoutTheLink`, `shell.TestEditorEventsReachTheWindow`, `frontend/tests/editors.test.mjs` |
+| Limits and late answers | other databases in object text, rechecks before sending, requests, documents, headers, ids, panics, folder matching, pipe instances and clients | `lsp.TestObjectTextNamesNoOtherDatabase`, `lsp.TestAnswersCheckedAgainBeforeSending`, `lsp.TestRequestsInFlightAreBounded`, `lsp.TestOpenDocumentsAreBounded`, `lsp.TestHeaderReadIsBounded`, `lsp.TestDuplicateRequestIDRefused`, `lsp.TestHandlerPanicAnswered`, `lsp.TestWithinKeepsByteOffsets`, `platform.TestEditorPipeClientOfAnotherAccountRefused`, `platform.TestEditorPipeJoinsNoForeignPipe` |
 
 Link security: `platform.TestEditorPipeOnlyForUser`,
 `platform.TestEditorPipeForeignRefused` (Windows),

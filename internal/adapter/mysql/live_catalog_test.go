@@ -175,8 +175,8 @@ func TestLiveColumns(t *testing.T) {
 		if !strings.EqualFold(properties["Column ts: on update"], "CURRENT_TIMESTAMP(3)") || properties["Column s: comment"] != "a comment" {
 			t.Errorf("properties %v", properties)
 		}
-		if len(detail.NotShown) == 0 {
-			t.Errorf("AUTO_INCREMENT's seed and step are not said to be missing")
+		if id := byName["id"]; id.Identity == nil || id.Identity.Seed != "" || id.Identity.Numbering != autoIncrementNumbering {
+			t.Errorf("AUTO_INCREMENT is not said to number from the table's counter: %+v", id.Identity)
 		}
 		outline := listing.Outlines[table.Key]
 		if len(outline.Columns) != 10 || !outline.Columns[0].Identity || !outline.Columns[8].Computed || !outline.Columns[1].HasDefault || outline.Columns[7].HasDefault {
@@ -223,7 +223,7 @@ func TestLiveIndexesChecksTriggers(t *testing.T) {
 			t.Errorf("primary key %+v", pk)
 		}
 		ua := indexes["ua"]
-		if !ua.UniqueConstraint || len(ua.Parts) != 2 || ua.Parts[0] != (model.IndexPart{Kind: model.PartExpression, Text: "`a`(10)"}) ||
+		if !ua.UniqueConstraint || len(ua.Parts) != 2 || ua.Parts[0] != (model.IndexPart{Kind: model.PartColumn, Text: "a", PrefixLength: 10}) ||
 			ua.Parts[1] != (model.IndexPart{Kind: model.PartColumn, Text: "b", Descending: true}) {
 			t.Errorf("ua %+v", ua)
 		}
@@ -259,7 +259,7 @@ func TestLiveIndexesChecksTriggers(t *testing.T) {
 			t.Errorf("check detail %+v", checkDetail.Object)
 		}
 		outline := listing.Outlines[table.Key]
-		if len(outline.Keys) != 2 || !outline.Keys[0].Primary || outline.Keys[1].Name != "ua" || !slices.Equal(outline.Keys[1].Columns, []string{"`a`(10)", "b"}) {
+		if len(outline.Keys) != 2 || !outline.Keys[0].Primary || outline.Keys[1].Name != "ua" || !slices.Equal(outline.Keys[1].Columns, []string{"a", "b"}) {
 			t.Errorf("outline keys %+v", outline.Keys)
 		}
 	})
@@ -302,7 +302,7 @@ func TestLiveForeignKeys(t *testing.T) {
 			!slices.Equal(e.From.Columns, []string{"s"}) || !slices.Equal(e.To.Columns, []string{"id"}) || e.Key.Parent != "child" || e.From.ObjectID != "child" {
 			t.Errorf("fk_same %+v", e)
 		}
-		if e := edges["fk_other"]; e.To.State != model.EndOutsideScope || e.To.Schema != other || e.To.Name != "parent" || e.To.Key != (model.ObjectKey{}) {
+		if e := edges["fk_other"]; e.To.State != model.EndOutsideScope || e.To.Database != other || e.To.Schema != "" || e.To.Name != "parent" || e.To.Key != (model.ObjectKey{}) {
 			t.Errorf("fk_other %+v", e)
 		}
 		if e := edges["fk_gone"]; e.To.State != model.EndMissing || e.To.Name != "gone" {

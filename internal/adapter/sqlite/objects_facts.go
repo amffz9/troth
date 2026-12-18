@@ -314,7 +314,7 @@ func buildIndexes(db model.DatabaseID, s *schema, facts *objectFacts, lines *not
 				shown.Kind = model.PartExpression
 			}
 			if part.collation != "" && !strings.EqualFold(part.collation, "BINARY") {
-				lines.add("Index %s compares %s with COLLATE %s.", found.name, describePart(shown), part.collation)
+				shown.Collation = part.collation
 			}
 			index.Parts = append(index.Parts, shown)
 			position++
@@ -334,13 +334,6 @@ func buildIndexes(db model.DatabaseID, s *schema, facts *objectFacts, lines *not
 // rowidKeyID keys the primary key that a rowid alias is. Names that begin
 // with sqlite_ are SQLite's own, so no index of the user's can have it.
 const rowidKeyID = "sqlite_rowid_primary_key"
-
-func describePart(part model.IndexPart) string {
-	if part.Kind == model.PartExpression {
-		return "the expression " + part.Text
-	}
-	return "column " + part.Text
-}
 
 // ---------------------------------------------------------------- checks and triggers
 

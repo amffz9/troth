@@ -21,8 +21,9 @@ import (
 // socket did. A cause is never inferred; anything else is ErrOther.
 //
 // model.Error.Code is a number and a SQLSTATE is five characters, so Code
-// stays 0. The SQLSTATE goes into the message, and into Err as a sqlState,
-// which carries the code and nothing of the server's text.
+// stays 0 and the SQLSTATE is model.Error.State. It also goes into the
+// message, and into Err as a sqlState, which carries the code and nothing of
+// the server's text.
 
 // sqlState is the SQLSTATE of a server error, kept in model.Error.Err so that
 // the adapter (and its tests) can tell errors apart without parsing text.
@@ -83,7 +84,7 @@ func classify(ctx context.Context, err error, during phase, attempt *loginAttemp
 // "PostgreSQL Error Codes"). The message keeps the server's text with its
 // detail, which may be shown but never logged.
 func classifyServerError(e *pgconn.PgError, during phase, deadlinePassed bool) *model.Error {
-	out := &model.Error{Kind: model.ErrOther, Message: serverText(e), Err: sqlState(e.Code)}
+	out := &model.Error{Kind: model.ErrOther, State: e.Code, Message: serverText(e), Err: sqlState(e.Code)}
 	class := e.Code
 	if len(class) >= 2 {
 		class = class[:2]
@@ -161,6 +162,10 @@ func classifyLoginFailure(err error, attempt *loginAttempt, deadlinePassed bool)
 	// login did not complete because the protocol never completed.
 	if evidence.answeredTLSRequest == 'N' && evidence.tlsRequested {
 		return &model.Error{Kind: model.ErrTLS, Message: "the server answered that it does not offer TLS; the profile's TLS policy requires it"}
+	}
+	if !evidence.tlsRequested && strings.Contains(err.Error(), "authentication method requirement") {
+		// pgconn refused the server's request under plainRequireAuth.
+		return &model.Error{Kind: model.ErrTLS, Message: "the server does not offer TLS and asked for the password in clear text or as an MD5 hash; without TLS the adapter does not send it"}
 	}
 	var handshake tls.AlertError
 	var recordHeader tls.RecordHeaderError
@@ -297,7 +302,7 @@ func withoutPassword(e *model.Error, password string) *model.Error {
 	if state := stateOf(e.Err); state != "" {
 		kept = sqlState(state)
 	}
-	return &model.Error{Kind: e.Kind, Code: e.Code, Message: message, Blocker: e.Blocker, PresentedCert: e.PresentedCert, Err: kept}
+	return &model.Error{Kind: e.Kind, Code: e.Code, State: e.State, Message: message, Blocker: e.Blocker, PresentedCert: e.PresentedCert, Err: kept}
 }
 
 // invalidRead reports a read whose shape cannot be trusted; it is never

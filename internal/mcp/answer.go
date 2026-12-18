@@ -121,11 +121,38 @@ func database(sc *scope, h string) (*entry, *outcome) {
 		out := problem(notConfirmed, e)
 		return nil, &out
 	}
-	if e.held.Problem != "" {
-		out := problem(e.held.Problem, e)
+	if why := problemOf(e.held); why != "" {
+		out := problem(why, e)
 		return nil, &out
 	}
 	return e, nil
+}
+
+// notAvailable stands for any problem the core words in its own way, which
+// may name another database or carry a server's message.
+const notAvailable = "Troth cannot give the structure of this database now. The user can check it in Troth."
+
+// problemOf says in fixed words why a database's structure cannot be given,
+// or "".
+func problemOf(held api.MCPHeld) string {
+	switch {
+	case !held.Known:
+		return notConfirmed
+	case held.Problem == "":
+		return ""
+	case held.Problem == api.MCPNoNames:
+		return held.Problem
+	}
+	return notAvailable
+}
+
+// connectionOf is what the assistant is told the connection is called: never
+// its label as such, which can be its host.
+func connectionOf(e *entry) string {
+	if e.held.AssistantConnection != "" {
+		return e.held.AssistantConnection
+	}
+	return api.MCPConnectionName(m.Profile{ID: e.ref.Profile})
 }
 
 // --- what an answer is based on ---
@@ -175,8 +202,22 @@ func stateOf(u api.Unit) string {
 	return "current"
 }
 
+// stateNotes say what a state means, in fixed words. The core's own reasons
+// are never passed on: they can name another database, one that is not
+// shared, or carry a server's error text.
+var stateNotes = map[string]string{
+	"stale":        "Troth read this earlier; it may have changed since.",
+	"partial":      "The read is known to be incomplete: some objects were not read, or this login may not see them all.",
+	"inconsistent": "Troth found that two reads of it did not agree.",
+	"failed":       "The last read failed. The user can read it again in Troth.",
+	"loading":      "Troth is reading it now.",
+}
+
 func freshnessOf(u api.Unit, held api.MCPHeld) freshness {
-	f := freshness{State: stateOf(u), Notes: clipList(u.Mark.Reasons, 10)}
+	f := freshness{State: stateOf(u)}
+	if note := stateNotes[f.State]; note != "" && held.Known {
+		f.Notes = []string{note} // nothing more of a database Troth cannot confirm
+	}
 	var parts []string
 	if u.Mark.At != nil && f.State != "not-read" {
 		at := u.Mark.At.UTC()
@@ -210,7 +251,7 @@ func basisOf(e *entry) basis {
 	if e.held.Coverage == m.CoverageFull {
 		coverage = "full"
 	}
-	return basis{Database: e.handle, Connection: e.held.Connection, DatabaseName: e.held.Name, Engine: engineOf(e.held.Engine),
+	return basis{Database: e.handle, Connection: connectionOf(e), DatabaseName: e.held.Name, Engine: engineOf(e.held.Engine),
 		Connected: e.held.Connected, Coverage: coverage, Names: freshnessOf(e.held.Names, e.held)}
 }
 
@@ -255,12 +296,7 @@ func listDatabases(sc *scope, args json.RawMessage) outcome {
 	list := []databaseOut{}
 	for _, e := range sc.entries {
 		d := databaseOut{basis: basisOf(e), Available: e.available()}
-		switch {
-		case !e.held.Known:
-			d.Problem = notConfirmed
-		case e.held.Problem != "":
-			d.Problem = e.held.Problem
-		}
+		d.Problem = problemOf(e.held)
 		list = append(list, d)
 	}
 	out := success(struct {
@@ -278,10 +314,13 @@ type objectRef struct {
 	Schema string `json:"schema"`
 	Name   string `json:"name"`
 	Class  string `json:"class"`
+	// Signature is the argument list of a routine whose name has overloads
+	// (PostgreSQL), such as "integer, text". It tells them apart.
+	Signature string `json:"signature,omitempty"`
 }
 
 func refOf(o m.Object) objectRef {
-	return objectRef{Schema: o.Schema, Name: o.Name, Class: string(o.Key.Class)}
+	return objectRef{Schema: o.Schema, Name: o.Name, Class: string(o.Key.Class), Signature: o.Key.Signature}
 }
 
 type listedObject struct {
@@ -374,7 +413,10 @@ func listObjects(ctx context.Context, st Structure, sc *scope, args json.RawMess
 		if !strings.EqualFold(a.Name, b.Name) {
 			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
 		}
-		return a.Class < b.Class
+		if a.Class != b.Class {
+			return a.Class < b.Class
+		}
+		return a.Signature < b.Signature
 	})
 	total := len(found)
 	page := []listedObject{}
@@ -403,15 +445,35 @@ func listObjects(ctx context.Context, st Structure, sc *scope, args json.RawMess
 // --- finding one object ---
 
 type objectArgs struct {
-	Database string `json:"database"`
-	Schema   string `json:"schema"`
-	Name     string `json:"name"`
-	Class    string `json:"class"`
+	Database  string  `json:"database"`
+	Schema    string  `json:"schema"`
+	Name      string  `json:"name"`
+	Class     string  `json:"class"`
+	Signature *string `json:"signature"`
+}
+
+// sameSignature compares argument lists as written by people: case and
+// spaces do not count.
+func sameSignature(a, b string) bool {
+	squeeze := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
+	return squeeze(a) == squeeze(b)
 }
 
 // findObject finds the one held object the arguments name: the exact name
-// first, then the name in any case.
-func findObject(names api.NamesView, schema, name, class string, e *entry) (m.Object, *outcome) {
+// first, then the name in any case. A routine with overloads is told apart by
+// its signature, given on its own or as name(arguments); nil leaves it open.
+func findObject(names api.NamesView, schema, name, class string, signature *string, e *entry) (m.Object, *outcome) {
+	if signature == nil {
+		if open := strings.IndexByte(name, '('); open > 0 && strings.HasSuffix(strings.TrimSpace(name), ")") && !holdsName(names, name) {
+			args := strings.TrimSpace(name)
+			args = args[open+1 : len(args)-1]
+			name, signature = strings.TrimSpace(name[:open]), &args
+		}
+	}
+	if signature != nil && len(*signature) > maxNameArg {
+		out := problem("The signature is too long.", e)
+		return m.Object{}, &out
+	}
 	if strings.TrimSpace(name) == "" {
 		out := problem("Give the object's name.", e)
 		return m.Object{}, &out
@@ -428,7 +490,8 @@ func findObject(names api.NamesView, schema, name, class string, e *entry) (m.Ob
 		var hits []m.Object
 		for _, row := range names.Objects {
 			o := row.Object
-			if !equal(o.Name, name) || (schema != "" && !equal(o.Schema, schema)) || (class != "" && string(o.Key.Class) != class) {
+			if !equal(o.Name, name) || (schema != "" && !equal(o.Schema, schema)) || (class != "" && string(o.Key.Class) != class) ||
+				(signature != nil && !sameSignature(o.Key.Signature, *signature)) {
 				continue
 			}
 			hits = append(hits, o)
@@ -450,11 +513,22 @@ func findObject(names api.NamesView, schema, name, class string, e *entry) (m.Ob
 	for _, o := range hits[:min(len(hits), 20)] {
 		candidates = append(candidates, refOf(o))
 	}
-	out := problemWith("Several objects match. Give the schema or the class.", struct {
+	out := problemWith("Several objects match. Give the schema, the class, or the signature of the one meant.", struct {
 		Candidates []objectRef `json:"candidates"`
 		Total      int         `json:"total"`
 	}{candidates, len(hits)}, e)
 	return m.Object{}, &out
+}
+
+// holdsName reports whether an object is held under exactly this name, so a
+// name that itself ends in parentheses is never taken for name(arguments).
+func holdsName(names api.NamesView, name string) bool {
+	for _, row := range names.Objects {
+		if strings.EqualFold(row.Object.Name, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- describe_object ---
@@ -643,6 +717,11 @@ func endOf(end m.EdgeEnd, db m.DatabaseID, objects map[m.ObjectKey]m.Object) end
 	if out.Columns == nil {
 		out.Columns = []string{}
 	}
+	if end.Database != "" {
+		// In another database (a MySQL foreign key across databases): that
+		// database may not be shared, so neither it nor the table is named.
+		return endOut{State: "outside-database", Columns: []string{}}
+	}
 	switch end.State {
 	case m.EndResolved:
 		if end.Key.DB != db {
@@ -693,7 +772,7 @@ func describeObject(ctx context.Context, st Structure, sc *scope, args json.RawM
 	if why != nil {
 		return *why
 	}
-	o, why := findObject(names, in.Schema, in.Name, in.Class, e)
+	o, why := findObject(names, in.Schema, in.Name, in.Class, in.Signature, e)
 	if why != nil {
 		return *why
 	}
@@ -768,7 +847,7 @@ func getDefinition(ctx context.Context, st Structure, sc *scope, args json.RawMe
 	if why != nil {
 		return *why
 	}
-	o, why := findObject(names, in.Schema, in.Name, in.Class, e)
+	o, why := findObject(names, in.Schema, in.Name, in.Class, in.Signature, e)
 	if why != nil {
 		return *why
 	}
@@ -863,8 +942,8 @@ func search(st Structure, sc *scope, args json.RawMessage) outcome {
 			continue
 		}
 		touched = append(touched, e)
-		s := searchedOut{Database: e.handle, Connection: e.held.Connection, DatabaseName: e.held.Name, Searched: e.held.Problem == "",
-			Reason: e.held.Problem, Names: freshnessOf(e.held.Names, e.held)}
+		s := searchedOut{Database: e.handle, Connection: connectionOf(e), DatabaseName: e.held.Name, Searched: e.held.Problem == "",
+			Reason: problemOf(e.held), Names: freshnessOf(e.held.Names, e.held)}
 		if s.Searched {
 			searched++
 		}
@@ -881,7 +960,7 @@ func search(st Structure, sc *scope, args json.RawMessage) outcome {
 		if !ok || !allowed[e.ref] {
 			continue // never shown, whatever the core returned
 		}
-		h := hitOut{Database: e.handle, Connection: e.held.Connection, DatabaseName: e.held.Name, Object: refOf(hit.Object), State: stateOf(api.Unit{State: api.UnitRead, Mark: hit.Mark})}
+		h := hitOut{Database: e.handle, Connection: connectionOf(e), DatabaseName: e.held.Name, Object: refOf(hit.Object), State: stateOf(api.Unit{State: api.UnitRead, Mark: hit.Mark})}
 		if hit.Column != nil {
 			h.Column = &columnHitOut{Name: hit.Column.Name, Type: hit.Column.Type, Nullable: hit.Column.Nullable}
 		}

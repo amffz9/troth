@@ -33,3 +33,14 @@ func MatchName(name, needle string) Match {
 func (o Object) Match(needle string) Match {
 	return min(MatchName(o.Name, needle), MatchName(o.Schema+"."+o.Name, needle))
 }
+
+// Label is how an object is named to a person. Overloaded routines share
+// their name, so a routine's identity arguments, kept in its key's
+// Signature, follow it in parentheses. Text that is inserted into SQL uses
+// Name alone.
+func (o Object) Label() string {
+	if (o.Key.Class == ClassFunction || o.Key.Class == ClassProcedure) && o.Key.Signature != "" {
+		return o.Name + "(" + o.Key.Signature + ")"
+	}
+	return o.Name
+}

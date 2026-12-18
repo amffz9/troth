@@ -231,8 +231,9 @@ func (r *namesReader) decodeEdges() ([]model.Edge, string, error) {
 		edge.To = model.EdgeEnd{Columns: toColumns}
 		switch target, visible := r.relations[referencedTable]; {
 		case referencedSchema != r.database:
-			edge.To.State, edge.To.Schema, edge.To.Name = model.EndOutsideScope, referencedSchema, referencedTable
-			edge.To.Reason = "a table of database " + referencedSchema
+			// A MySQL database has no schemas, so the other database is
+			// the end's Database and its Schema stays empty.
+			edge.To.State, edge.To.Database, edge.To.Name = model.EndOutsideScope, referencedSchema, referencedTable
 		case visible:
 			edge.To.State, edge.To.ObjectID, edge.To.Key, edge.To.Name = model.EndResolved, target.Key.ID, target.Key, target.Name
 		case f.isNull("referenced_key"):

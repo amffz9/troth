@@ -23,7 +23,8 @@ func (f *Fake) MCPDatabases() []api.MCPHeld {
 			view := f.dbView(conn, db)
 			held := api.MCPHeld{
 				Profile: conn.profile.ID, Database: db.id, Connection: conn.profile.Label, Name: db.name,
-				Engine: conn.profile.Engine, Identity: api.MCPIdentity(db.known), Connected: conn.transport == api.Connected,
+				AssistantConnection: api.MCPConnectionName(conn.profile),
+				Engine:              conn.profile.Engine, Identity: api.MCPIdentity(db.known), Connected: conn.transport == api.Connected,
 				Names: view.Names, Coverage: db.coverage, Generation: editorGeneration(conn, db),
 			}
 			switch {
@@ -35,7 +36,7 @@ func (f *Fake) MCPDatabases() []api.MCPHeld {
 				}
 			case !db.loaded:
 				held.Known = true
-				held.Problem = "Troth holds no names of this database. The user can load them in Troth."
+				held.Problem = api.MCPNoNames
 			default:
 				held.Known = true
 			}

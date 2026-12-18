@@ -88,7 +88,7 @@ func names(t *testing.T, c *conn) model.NamesAndEdges {
 	if err != nil {
 		t.Fatalf("names: %v", err)
 	}
-	if !evidence.PassesMatched || evidence.Stamp.Coverage != model.CoverageFull || evidence.Stamp.Evidence.CreateDate == "" || evidence.Stamp.Principal == "" {
+	if !evidence.PassesMatched || evidence.Method != model.ReadSnapshot || evidence.Stamp.Coverage != model.CoverageFull || evidence.Stamp.Evidence.CreateDate == "" || evidence.Stamp.Principal == "" {
 		t.Fatalf("names evidence incomplete: %+v", evidence)
 	}
 	checkNamesShape(t, found)

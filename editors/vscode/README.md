@@ -21,7 +21,7 @@ The extension is a *workspace* extension (`extensionKind: ["workspace"]`) and mu
 
 1. Open a `.sql` or `.php` file. The status bar shows `Troth · Not bound`.
 2. Click it and choose **Bind this folder...** (or run **Troth: Bind this folder...**).
-3. In Troth, approve the request: choose the connection and database for the folder. Nothing is approved from the editor.
+3. In Troth, approve the request: a strip at the top of the window says that an editor waits; **Review in Settings** opens the **Editors** section, where you choose the connection and database for the folder. Nothing is approved from the editor.
 4. The status bar becomes, for example, `Troth · Local SQL / Billing · Read-only`.
 
 A shared `.troth/scope.toml` in the folder can map paths to targets; the extension sends its content to Troth when it opens and whenever it changes. Changed rules must be reviewed in Troth before they take effect.
@@ -51,10 +51,10 @@ Untitled documents get nothing until they are saved as a file.
 All are in the Command Palette under **Troth**, and in the Quick Pick that opens when you click the status bar item:
 
 - **Explain target for this file** (writes to the *Troth* output channel: every rule that matched and why one won)
-- **Bind this folder...** and **Bind this file...** (ask Troth to approve; a target for one file is chosen in Troth)
+- **Bind this folder...** and **Bind this file...** (ask Troth to approve the folder, or to give this one file a database of its own; you choose the database in Troth's Settings, under Editors. A file asked for in a folder that is not approved yet approves the folder too, with the same database)
 - **Open object in Troth** (the name at the cursor)
 - **Preview statement in Troth** (the selection, or the one statement at the cursor; nothing is run)
-- **Disconnect this folder** (explains where: Troth holds the approval)
+- **Disconnect this folder** (ends the folder's approval in Troth at once, with its aliases and file databases; taking access away needs no approval)
 - **Complete here** (asks Troth alone and offers its names in a list; use it where another SQL extension owns suggestions)
 - **Start Troth**, **Restart the language server**
 
@@ -70,7 +70,6 @@ All are user-level (application scope).
 | `troth.suggestions.sql` | `false` | Offer Troth names automatically in `.sql` files. Off so another SQL extension can own suggestions; **Complete here** still works |
 | `troth.suggestions.php` | `true` | Offer Troth names automatically in SQL strings of PHP files |
 | `troth.builders` | `[]` | Query builder methods whose argument holds SQL: `{ "method": "where", "argument": 0, "kind": "condition" }`; `kind` is `table`, `columns`, `condition` or `raw`. Nothing is assumed to take SQL unless listed |
-| `troth.demo` | `false` | Development: reach `troth --demo` |
 
 ## Privacy
 
@@ -86,3 +85,5 @@ npm test             # unit tests (node's test runner)
 npm run test:integration   # builds the Go program, starts `troth --demo`, runs VS Code
 npm run package      # package/troth-vscode.vsix
 ```
+
+The integration test sets `TROTH_VSCODE_DEMO=1` for the extension host, which makes the extension start the proxy with `--demo`. The variable is read only when VS Code runs the extension's tests (`ExtensionMode.Test`); there is no setting for it.

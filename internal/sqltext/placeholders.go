@@ -14,9 +14,11 @@ import "strings"
 type PlaceholderStyle int
 
 const (
-	AtName    PlaceholderStyle = iota + 1 // @name, a variable that the batch does not declare
-	ColonName                             // :name
-	Question                              // ?
+	AtName     PlaceholderStyle = iota + 1 // @name, a variable that the batch does not declare
+	ColonName                              // :name
+	Question                               // ?
+	Numbered                               // $1 in PostgreSQL, ?1 in SQLite
+	DollarName                             // $name in SQLite
 )
 
 // Placeholder is one place in a text that stands for a value.
@@ -28,12 +30,23 @@ type Placeholder struct {
 	Batch      int // the index of its batch in Batches(text)
 }
 
-// Placeholders finds the placeholders of a T-SQL text. Strings, comments,
+// Placeholders finds the placeholders of a T-SQL text.
+func Placeholders(text string) []Placeholder { return TSQL.Placeholders(text) }
+
+// Placeholders finds the placeholders of a text in this dialect.
+func (d *Dialect) Placeholders(text string) []Placeholder {
+	if d.or() != TSQL {
+		return d.otherPlaceholders(text)
+	}
+	return tsqlPlaceholders(text)
+}
+
+// tsqlPlaceholders finds the placeholders of a T-SQL text. Strings, comments,
 // quoted names and @@ functions never hold one. A variable is one only in a
 // batch that does not declare it: each batch is sent on its own, so a
 // DECLARE in another batch does not count. The text of a procedure, function
 // or trigger that a batch defines holds none.
-func Placeholders(text string) []Placeholder {
+func tsqlPlaceholders(text string) []Placeholder {
 	var found []Placeholder
 	for index, batch := range Batches(text) {
 		declared := declaredIn(batch.Statements)

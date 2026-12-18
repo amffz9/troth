@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"time"
 
 	m "troth/internal/model"
@@ -117,9 +118,12 @@ type MCPEvent struct {
 type MCPHeld struct {
 	Profile    m.ProfileID  `json:"profile"`
 	Database   m.DatabaseID `json:"database"`
-	Connection string       `json:"connection"`
-	Name       string       `json:"name"`
-	Engine     string       `json:"engine"`
+	Connection string       `json:"connection"` // the connection's label, for the window
+	// AssistantConnection is what assistants are told the connection is
+	// called: MCPConnectionName of its profile, never its host or file.
+	AssistantConnection string `json:"-"`
+	Name                string `json:"name"`
+	Engine              string `json:"engine"`
 	// Identity is MCPIdentity of the remembered evidence; empty when nothing
 	// is remembered.
 	Identity string `json:"identity"`
@@ -155,4 +159,38 @@ func MCPIdentity(e *m.DatabaseEvidence) string {
 		h.Write([]byte(e.Name))
 	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+// MCPNoNames is the problem of a database whose names Troth does not hold.
+// It is one of the few sentences an assistant may be given as it is.
+const MCPNoNames = "Troth holds no names of this database. The user can load them in Troth."
+
+// MCPConnectionName is what assistants are told a connection is called. The
+// form names a connection after its host when it is given no label, and
+// assistants are never told hosts or file paths, so a label that holds the
+// host, the file or the file's name gives way to the tag, and a tag that
+// does too to a name made from the connection's id.
+func MCPConnectionName(p m.Profile) string {
+	for _, name := range []string{p.Label, p.Tag} {
+		if name = strings.TrimSpace(name); name != "" && !tellsWhere(name, p) {
+			return name
+		}
+	}
+	sum := sha256.Sum256([]byte(p.ID))
+	return "connection " + hex.EncodeToString(sum[:3])
+}
+
+// tellsWhere reports whether a name holds the profile's host or file.
+func tellsWhere(name string, p m.Profile) bool {
+	lower := strings.ToLower(name)
+	places := []string{p.Host, p.TLSName, p.File}
+	if p.File != "" {
+		places = append(places, p.File[strings.LastIndexAny(p.File, `/\`)+1:]) // the file's name, whichever system wrote it
+	}
+	for _, place := range places {
+		if place = strings.ToLower(strings.TrimSpace(place)); place != "" && place != "." && strings.Contains(lower, place) {
+			return true
+		}
+	}
+	return false
 }

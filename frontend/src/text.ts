@@ -105,6 +105,19 @@ export function quoteName(name: string): string {
   return PLAIN_IDENTIFIER.test(name) ? name : "[" + name.replaceAll("]", "]]") + "]";
 }
 
+/** "schema.name" as read, or the name alone where the engine has no schemas. */
+export const dottedName = ({ schema, name }: { schema: string; name: string }) =>
+  schema ? `${schema}.${name}` : name;
+
+/**
+ * A routine's identity arguments in parentheses, from its key. Overloads share
+ * their name, so these follow it wherever it is shown; text written into SQL
+ * uses the name alone.
+ */
+export function argumentsOf(key: { class: string; signature?: string }): string {
+  return key.signature && (key.class === "function" || key.class === "procedure") ? `(${key.signature})` : "";
+}
+
 /** "schema.name", or the name alone for an object without a schema. */
 export function qualifiedName(schema: string | undefined, name: string | undefined): string {
   return (schema ? quoteName(schema) + "." : "") + quoteName(name ?? "");

@@ -12,6 +12,7 @@ import type {
   ConnectionView,
   DatabaseView,
   DetailsView,
+  EngineInfo,
   Info,
   NamesView,
   ObjectKey,
@@ -26,8 +27,9 @@ import type { OpenPalette } from "./palette";
 import type { Message } from "./messages";
 import type { Question } from "./questions";
 import type { Wait } from "./waits";
+import type { EditorsView, MCPState } from "./types";
 import { dbKey, keyFromId, keyId, nodeParts } from "./ids";
-import { qualifiedName } from "./text";
+import { argumentsOf, qualifiedName } from "./text";
 import { defaultSettings, type Settings } from "./settings";
 
 /** The ways to look at an object. */
@@ -95,6 +97,10 @@ export interface ConnectionTab {
   focus?: "password" | "host";
   /** True once the user chose the colour or glyph; until then both are suggested. */
   swatchChosen: boolean;
+  /** True once the user typed a port; until then it follows the engine. */
+  portTyped?: boolean;
+  /** Whether the form asks before it forgets the connection's query texts. */
+  confirmForget?: boolean;
 }
 export interface VerifyTab {
   id: string;
@@ -176,6 +182,8 @@ export interface Place {
 export interface State {
   info: Info | null;
   conns: ConnectionView[];
+  /** The engines a connection can have, as the program lists them; empty until asked. */
+  engines: EngineInfo[];
   started: boolean;
   expanded: Set<string>;
   names: Map<string, NamesView>;
@@ -218,11 +226,18 @@ export interface State {
   outdated: Map<string, string>;
   /** Held views whose fetch has been under way for longer than a moment, by view id. */
   awaited: Set<string>;
+  /** What AI assistants may read, as the program last said, or why it could not say. See mcpActions.ts. */
+  mcp: { view?: MCPState; error?: string };
+  /** The folders editors asked to use and those approved, as the program last said. See editorActions.ts. */
+  editors: { view?: EditorsView; error?: string };
+  /** Requests whose notice was put away with "Later"; a new request brings it back. */
+  editorRequestsSeen: Set<string>;
 }
 
 export const state: State = {
   info: null,
   conns: [],
+  engines: [],
   started: false,
   expanded: new Set(),
   names: new Map(),
@@ -250,6 +265,9 @@ export const state: State = {
   warnings: [],
   outdated: new Map(),
   awaited: new Set(),
+  mcp: {},
+  editors: {},
+  editorRequestsSeen: new Set(),
 };
 
 const listeners = new Set<() => void>();
@@ -373,7 +391,7 @@ export const openObjectTab = (profileId: string, key: ObjectKey) =>
   );
 
 /** "dbo.Orders": the name an open object has now. */
-export const objectTitle = (tab: ObjectTab) => qualifiedName(tab.schema, tab.name);
+export const objectTitle = (tab: ObjectTab) => qualifiedName(tab.schema, tab.name) + argumentsOf(tab.key);
 
 /** The name a tab was opened under, when the object has another name now. */
 export const formerName = (tab: ObjectTab) => (tab.openedAs === objectTitle(tab) ? undefined : tab.openedAs);

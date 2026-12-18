@@ -40,6 +40,11 @@ func (q *querySession) Run(ctx context.Context, batch string, receive model.Quer
 
 // RunWith is Run with parameters (model.ParameterRunner).
 func (q *querySession) RunWith(ctx context.Context, batch model.QueryBatch, receive model.QueryReceiver) error {
+	if q.careful {
+		if err := q.beCareful(ctx); err != nil {
+			return err
+		}
+	}
 	if err := q.setParameters(ctx, batch.Parameters); err != nil {
 		return err
 	}
@@ -58,15 +63,30 @@ func (q *querySession) RunWith(ctx context.Context, batch model.QueryBatch, rece
 // cancelConfirmedWithin is how long a statement gets to end after KILL QUERY.
 const cancelConfirmedWithin = 5 * time.Second
 
-// setParameters gives each parameter its user variable.
+// setParameters gives each parameter its user variable. A text value would
+// take the driver's connection collation, and a user variable compared with
+// a column of another collation fails with error 1267 ("Illegal mix of
+// collations"), because both count as implicit. So text values take the
+// character set and collation of the session's database, which its columns
+// have unless they were given others.
 func (q *querySession) setParameters(ctx context.Context, parameters []model.QueryParameter) error {
+	textAs := ""
 	for _, parameter := range parameters {
 		value, err := parameterValue(parameter)
 		if err != nil {
 			return err
 		}
+		assign := "?"
+		if parameter.Kind == model.ParamText || parameter.Kind == model.ParamNText {
+			if textAs == "" {
+				if textAs, err = q.databaseCollation(ctx); err != nil {
+					return err
+				}
+			}
+			assign = textAs
+		}
 		err = q.bounded(ctx, func(ctx context.Context) error {
-			_, err := q.session.ExecContext(ctx, "SET @"+quoteName(parameter.Name)+" = ?", value)
+			_, err := q.session.ExecContext(ctx, "SET @"+quoteName(parameter.Name)+" = "+assign, value)
 			return err
 		})
 		if err != nil {
@@ -74,6 +94,37 @@ func (q *querySession) setParameters(ctx context.Context, parameters []model.Que
 		}
 	}
 	return nil
+}
+
+// databaseCollation is "CONVERT(? USING charset) COLLATE collation" for the
+// session's database, or "?" when there is none or the server's answer is
+// not a plain name, which is then never written into the text.
+func (q *querySession) databaseCollation(ctx context.Context) (string, error) {
+	var charset, collation sql.NullString
+	err := q.bounded(ctx, func(ctx context.Context) error {
+		return q.session.QueryRowContext(ctx, "SELECT @@character_set_database, @@collation_database").Scan(&charset, &collation)
+	})
+	if err != nil {
+		return "", err
+	}
+	if !plainName(charset.String) || !plainName(collation.String) {
+		return "?", nil
+	}
+	return "CONVERT(? USING " + charset.String + ") COLLATE " + collation.String, nil
+}
+
+// plainName reports whether a server's name of a character set or collation
+// is letters, digits and underscores only.
+func plainName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if !(r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return false
+		}
+	}
+	return true
 }
 
 // parameterValue converts one parameter for the driver. A decimal goes as
@@ -410,7 +461,7 @@ func (r *statementRunner) serverError(err error, line int) (bool, error) {
 	if !errors.As(err, &serverErr) {
 		return false, r.lost(err)
 	}
-	r.receive.Message(model.QueryMessage{Text: r.clean(serverErr.Message), Error: true, Number: int(serverErr.Number), Line: line})
+	r.receive.Message(model.QueryMessage{Text: r.clean(serverErr.Message), Error: true, Number: int(serverErr.Number), State: stateOf(serverErr), Line: line})
 	if !r.killed.Load() {
 		if err := r.warnings(serverErr.Number, line); err != nil {
 			return true, err
@@ -531,4 +582,13 @@ func (c *conn) killQuery(ctx context.Context, facts *serverFacts) error {
 		_, err := readAll(ctx, session, fmt.Sprintf("KILL QUERY %d", facts.connectionID))
 		return err
 	})
+}
+
+// stateOf is the SQLSTATE of a server error, such as 42S02, or "" when the
+// server gave none.
+func stateOf(err *mysqldrv.MySQLError) string {
+	if err.SQLState == [5]byte{} {
+		return ""
+	}
+	return string(err.SQLState[:])
 }

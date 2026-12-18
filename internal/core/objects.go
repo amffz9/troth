@@ -11,6 +11,7 @@ import (
 
 // OpenObject reads the object live and marks it displayed.
 func (c *Core) OpenObject(ctx context.Context, profileID m.ProfileID, key m.ObjectKey) (api.ObjectView, error) {
+	c.touch(profileID)
 	view, err := c.readDetail(ctx, profileID, key, true, byUser)
 	waited := false
 	for _, wait := range c.limits.ReopenAfter {
@@ -207,7 +208,7 @@ func (c *Core) objectViewLocked(profile *profileState, database *databaseState, 
 // neither was read.
 func (c *Core) heldSourceLocked(profile *profileState, database *databaseState, key m.ObjectKey) *api.SourceView {
 	var view api.SourceView
-	if sourceIsGenerated(key.Class) {
+	if sourceIsGenerated(profile.settings.Engine, key.Class) {
 		if unit := database.details[key]; unit == nil || !unit.hasData {
 			return nil
 		}
@@ -223,14 +224,32 @@ func (c *Core) heldSourceLocked(profile *profileState, database *databaseState, 
 	return &view
 }
 
-// sourceIsGenerated reports whether the server stores no text for this class,
-// so that its source is generated from the detail.
-func sourceIsGenerated(class m.Class) bool {
+// sourceIsGenerated reports whether the engine stores no text for this
+// class, so that its source is generated from the detail. MySQL (SHOW CREATE)
+// and SQLite (sqlite_schema) keep a table's text; SQL Server and PostgreSQL
+// do not.
+func sourceIsGenerated(engine string, class m.Class) bool {
+	switch engine {
+	case m.EngineMySQL, m.EngineSQLite:
+		return false
+	case m.EnginePostgres:
+		return class == m.ClassTable || class == m.ClassSequence
+	}
 	switch class {
 	case m.ClassTable, m.ClassSynonym, m.ClassSequence:
 		return true
 	}
 	return false
+}
+
+// engineOf is the engine of a connection, or "" when there is none.
+func (c *Core) engineOf(profileID m.ProfileID) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if profile, ok := c.profiles[profileID]; ok {
+		return profile.settings.Engine
+	}
+	return ""
 }
 
 // addEdges adds the foreign keys of the name list that touch the object.
@@ -256,7 +275,8 @@ func addEdges(view *api.ObjectView, names *unitState, key m.ObjectKey) {
 
 // Source returns the object's definition, or DDL generated from its detail.
 func (c *Core) Source(ctx context.Context, profileID m.ProfileID, key m.ObjectKey) (api.SourceView, error) {
-	if sourceIsGenerated(key.Class) {
+	c.touch(profileID)
+	if sourceIsGenerated(c.engineOf(profileID), key.Class) {
 		return c.generatedSource(ctx, profileID, key)
 	}
 	if err := c.enter(); err != nil {

@@ -1,7 +1,8 @@
 // Made-up data for the editor link: one connection whose Billing and Archive
 // databases both have a dbo.Orders, with different columns. It is the
-// regression case of design/editor-plugins.md. It is not part of New, so the
-// window's demo is unchanged; tests and experiments add it.
+// regression case of design/editor-plugins.md. NewDemo, which `troth --demo`
+// and the window's demo server use, adds it to New; New alone, which the
+// unit tests use, does not have it.
 
 package fakecore
 
@@ -11,6 +12,31 @@ import (
 	"troth/internal/api"
 	m "troth/internal/model"
 )
+
+// NewDemo is New with the editor demo added: the data of `troth --demo`.
+func NewDemo() *Fake {
+	f := New()
+	AddEditorDemo(f)
+	AddFileDemo(f)
+	return f
+}
+
+// EditorDemoOf finds what AddEditorDemo added to f, if it was.
+func EditorDemoOf(f *Fake) (EditorDemo, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	conn, err := f.conn(editorDemoProfile)
+	if err != nil {
+		return EditorDemo{}, false
+	}
+	byName := map[string]m.DatabaseID{}
+	for _, db := range conn.dbs {
+		byName[db.name] = db.id
+	}
+	return EditorDemo{Profile: editorDemoProfile, Billing: byName["Billing"], Archive: byName["Archive"], Reports: byName["Reports"]}, true
+}
+
+const editorDemoProfile m.ProfileID = "p-shop"
 
 // EditorDemo names what AddEditorDemo added.
 type EditorDemo struct {
@@ -27,7 +53,7 @@ func AddEditorDemo(f *Fake) EditorDemo {
 	now := f.now()
 	readTime := now.Add(-3 * time.Minute).Truncate(time.Second)
 	knownSince := time.Date(2026, 11, 20, 9, 30, 0, 0, time.Local)
-	conn := f.addConn(m.Profile{ID: "p-shop", AllowChanges: true, Tag: "dev", Label: "shop-dev", Colour: "teal", Glyph: "sD",
+	conn := f.addConn(m.Profile{ID: editorDemoProfile, AllowChanges: true, Tag: "dev", Label: "shop-dev", Colour: "teal", Glyph: "sD",
 		Host: "127.0.0.1", Port: 1480, TLSPolicy: m.TLSPinFirstUse, User: "dev"},
 		api.Connected, now.Add(-20*time.Minute), "", &m.ServerInfo{ServerName: "shop01", Version: "16.00.4165",
 			Edition: "Developer Edition (64-bit)", Principal: "dev", PeerAddress: "127.0.0.1:1480",

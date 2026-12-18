@@ -217,7 +217,7 @@ func billingDatabase(conn *fakeConnection, readTime, knownSince time.Time) {
 	refundsKey := &billingDB.edges[len(billingDB.edges)-1]
 	refundsKey.OnDelete, refundsKey.Disabled, refundsKey.Trusted = "CASCADE", true, false
 	refundsKey.From.Reason = "Seen in the catalog of this read only."
-	billingDB.addForeignKey("FK_Customers_Regions", resolvedEnd(customers, "RegionId"), m.EdgeEnd{State: m.EndOutsideScope, ObjectID: "", Schema: "ref", Name: "Regions", Columns: []string{"Id"}, Reason: "In database Reference, which is not loaded."})
+	billingDB.addForeignKey("FK_Customers_Regions", resolvedEnd(customers, "RegionId"), m.EdgeEnd{State: m.EndOutsideScope, ObjectID: "", Database: "Reference", Schema: "ref", Name: "Regions", Columns: []string{"Id"}, Reason: "Troth has not loaded the database Reference."})
 	billingDB.loadedAt(readTime)
 }
 

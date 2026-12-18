@@ -23,7 +23,9 @@
 //	extract.go     the SQL at the cursor and how far it can be trusted
 //	completion.go  completion items with escaped, verified edits
 //	lookup.go      hover, definition, troth://object text, open in Troth
-//	custom.go      troth/status, explainTarget, requestBinding, previewStatement
+//	custom.go      troth/status, explainTarget, requestBinding, disconnectFolder,
+//	               previewStatement
+//	demo.go        what the demo's editor link shows without an editor
 //	grants.go      editor-grants.json
 //	uri.go         file URIs, WSL roots and labels
 //	text.go        positions in UTF-8, UTF-16 or UTF-32, and edits

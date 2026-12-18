@@ -274,8 +274,8 @@ func secondSourceSections(serverFeatures) []section {
 // ---------------------------------------------------------------- resolve
 
 // resolveSQL finds an object by schema and name, compared by the server
-// (§2 R7). A routine is found by the name the tree shows, with its identity
-// arguments, or by its bare name; a bare name of overloaded routines finds
+// (§2 R7). A routine is found by its name followed by its identity arguments
+// in parentheses, as the views show it, or by its bare name; a bare name of overloaded routines finds
 // them all, and the caller cannot tell which is meant. The two values are
 // written in as literals (quoteLiteral).
 func resolveSQL(schema, name string) string {

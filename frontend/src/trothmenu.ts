@@ -4,6 +4,8 @@ import { newConnection } from "./connectionActions";
 import { openAttention } from "./databaseActions";
 import { refetchConnections } from "./heldViews";
 import type { Menu, MenuItem } from "./menu";
+import { openEditorSettings, requestsOf } from "./editorActions";
+import { openAssistantSettings } from "./mcpActions";
 import { groupItem, noContact } from "./menuitems";
 import { openPalette } from "./palette";
 import { choosePlace, newQuery } from "./queryActions";
@@ -51,7 +53,17 @@ export function trothMenu(): Menu {
           })),
         },
       ],
-      [{ label: "Settings", keys: "Ctrl+,", run: openSettings }],
+      [
+        { label: "Settings", keys: "Ctrl+,", run: openSettings },
+        { label: "AI assistants (MCP)…", run: openAssistantSettings },
+        {
+          label: "Editors…",
+          note: requestsOf(state.editors.view).length
+            ? String(requestsOf(state.editors.view).length)
+            : undefined,
+          run: openEditorSettings,
+        },
+      ],
     ],
   };
 }

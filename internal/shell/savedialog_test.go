@@ -45,3 +45,33 @@ func TestChooseExportFile(t *testing.T) {
 		t.Error("a format that does not exist was offered")
 	}
 }
+
+// The file dialog starts in the folder of the path typed, and its answer
+// only fills the field.
+func TestChooseDatabaseFile(t *testing.T) {
+	bridge := NewBridge(&recorder{}, Info{})
+	defer bridge.Close()
+	folder := t.TempDir()
+	var startedIn string
+	answer := filepath.Join(folder, "shop.db")
+	bridge.openDialog = func(start string) (string, error) {
+		startedIn = start
+		return answer, nil
+	}
+	choose := func(args string) FileChoice {
+		t.Helper()
+		reply := bridge.Invoke(context.Background(), "chooseDatabaseFile", json.RawMessage(args))
+		if reply.Error != "" {
+			t.Fatal(reply.Error)
+		}
+		return reply.Value.(FileChoice)
+	}
+	current, _ := json.Marshal(map[string]string{"current": filepath.Join(folder, "old.db")})
+	if choice := choose(string(current)); startedIn != folder || choice.Path != answer {
+		t.Errorf("started in %q, chose %+v", startedIn, choice)
+	}
+	answer = ""
+	if choice := choose(`{"current":"relative.db"}`); startedIn != "" || !choice.Cancelled {
+		t.Errorf("started in %q, chose %+v", startedIn, choice)
+	}
+}

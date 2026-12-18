@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -212,8 +214,13 @@ func (sess *session) handle(msg Message) bool {
 		var p DidOpenParams
 		if json.Unmarshal(msg.Params, &p) == nil && p.TextDocument.URI != "" {
 			sess.mu.Lock()
-			sess.docs[p.TextDocument.URI] = &document{uri: p.TextDocument.URI, lang: p.TextDocument.LanguageID,
-				version: p.TextDocument.Version, text: p.TextDocument.Text}
+			delete(sess.docs, p.TextDocument.URI)
+			// Beyond the limits the document is not kept: its requests get
+			// no answers, as for a document that was never opened.
+			if len(sess.docs) < maxDocs && sess.docBytes()+len(p.TextDocument.Text) <= maxDocBytes {
+				sess.docs[p.TextDocument.URI] = &document{uri: p.TextDocument.URI, lang: p.TextDocument.LanguageID,
+					version: p.TextDocument.Version, text: p.TextDocument.Text}
+			}
 			sess.mu.Unlock()
 		}
 	case "textDocument/didChange":
@@ -350,11 +357,13 @@ func (sess *session) didChange(msg Message) {
 		return
 	}
 	text := doc.text
+	room := maxDocBytes - (sess.docBytes() - len(doc.text))
 	for _, ch := range p.ContentChanges {
 		var err error
-		if text, err = ApplyChange(text, ch, sess.enc); err != nil {
-			// The editor and Troth no longer agree on the text: forget it
-			// rather than complete in a wrong one.
+		if text, err = ApplyChange(text, ch, sess.enc); err != nil || len(text) > min(room, maxMessage) {
+			// The editor and Troth no longer agree on the text, or it grew
+			// past what Troth holds for an editor: forget it rather than
+			// complete in a wrong one.
 			delete(sess.docs, p.TextDocument.URI)
 			return
 		}
@@ -387,27 +396,33 @@ func (sess *session) didSendRules(msg Message) {
 	if target == nil {
 		return
 	}
-	seen := &seenRules{}
-	switch {
-	case p.Text == nil:
-		seen.missing = true
-		seen.print = scope.Fingerprint(nil)
-	case len(*p.Text) > maxRulesFile:
-		seen.problem = "The rule file is too large."
-	default:
-		rules, err := scope.Parse([]byte(*p.Text))
-		if err != nil {
-			seen.problem = err.Error()
-		} else {
-			seen.rules, seen.print = rules, scope.Fingerprint(rules)
-		}
-	}
+	seen := readRules(p.Text)
 	sess.mu.Lock()
 	sess.rules[target.key] = seen
 	sess.epoch++
 	sess.mu.Unlock()
 	sess.srv.sawRules(target.key, seen)
 	sess.notifyStatus("rules")
+}
+
+// readRules reads a rule file as an editor sent it; nil is no file.
+func readRules(text *string) *seenRules {
+	seen := &seenRules{}
+	switch {
+	case text == nil:
+		seen.missing = true
+		seen.print = scope.Fingerprint(nil)
+	case len(*text) > maxRulesFile:
+		seen.problem = "The rule file is too large."
+	default:
+		rules, err := scope.Parse([]byte(*text))
+		if err != nil {
+			seen.problem = err.Error()
+		} else {
+			seen.rules, seen.print = rules, scope.Fingerprint(rules)
+		}
+	}
+	return seen
 }
 
 func (sess *session) configure(opts Options) {
@@ -493,6 +508,7 @@ func init() {
 		"troth/status":            (*session).status,
 		"troth/explainTarget":     (*session).explainTarget,
 		"troth/requestBinding":    (*session).requestBinding,
+		"troth/disconnectFolder":  (*session).disconnectFolder,
 		"troth/objectText":        (*session).objectText,
 		"troth/openInTroth":       (*session).openInTroth,
 		"troth/previewStatement":  (*session).previewStatement,
@@ -501,6 +517,15 @@ func init() {
 
 // spawn answers a request in the background. Its snapshot is taken now, so a
 // change that arrives meanwhile is not mixed into it.
+// docBytes is the text of every open document together. Called with sess.mu.
+func (sess *session) docBytes() int {
+	n := 0
+	for _, d := range sess.docs {
+		n += len(d.text)
+	}
+	return n
+}
+
 func (sess *session) spawn(msg Message, h handler) {
 	var doc struct {
 		TextDocument TextDocumentIdentifier `json:"textDocument"`
@@ -515,12 +540,26 @@ func (sess *session) spawn(msg Message, h handler) {
 		cancel()
 		return
 	}
+	if _, ok := sess.inflight[id]; ok {
+		// A second request under the same id would take the first one's
+		// cancel handle; the editor reuses ids only by mistake.
+		sess.mu.Unlock()
+		cancel()
+		_ = sess.w.ReplyError(msg.ID, CodeInvalidRequest, "a request with this id is still being answered")
+		return
+	}
+	if len(sess.inflight) >= maxInflight {
+		sess.mu.Unlock()
+		cancel()
+		_ = sess.w.ReplyError(msg.ID, CodeRequestFailed, fmt.Sprintf("Troth is answering %d requests of this editor already; ask again when one has an answer.", maxInflight))
+		return
+	}
 	sess.inflight[id] = cancel
 	sess.work.Add(1)
 	sess.mu.Unlock()
 	go func() {
 		defer sess.work.Done()
-		result, rerr := h(sess, ctx, snap, msg.Params)
+		result, rerr := sess.run(h, ctx, snap, msg)
 		sess.mu.Lock()
 		delete(sess.inflight, id)
 		wasCancelled := sess.cancelled[id]
@@ -536,6 +575,20 @@ func (sess *session) spawn(msg Message, h handler) {
 			_ = sess.w.Reply(msg.ID, result)
 		}
 	}()
+}
+
+// run calls a handler. A panic in one is answered as an internal error and
+// logged, rather than ending the whole program with every editor and window.
+func (sess *session) run(h handler, ctx context.Context, snap snapshot, msg Message) (result any, rerr *ResponseError) {
+	defer func() {
+		if p := recover(); p != nil {
+			if log := sess.srv.cfg.Log; log != nil {
+				log.Error("An editor request failed.", "method", msg.Method, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			}
+			result, rerr = nil, &ResponseError{Code: CodeInternalError, Message: "Troth failed to answer this request; the log says why."}
+		}
+	}()
+	return h(sess, ctx, snap, msg.Params)
 }
 
 // beforeAnswer lets a test hold an answer between working it out and

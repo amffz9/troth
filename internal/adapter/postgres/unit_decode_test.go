@@ -44,7 +44,7 @@ func TestDecodeObjectsKeysAndOverloads(t *testing.T) {
 		t.Fatalf("%d objects", len(list))
 	}
 	f := visible["p21"]
-	if f.Name != "f(text, text)" || f.Key.Signature != "text, text" || f.Key.Class != model.ClassFunction || f.Key.ID != "21" {
+	if f.Name != "f" || f.Key.Signature != "text, text" || f.Key.Class != model.ClassFunction || f.Key.ID != "21" {
 		t.Errorf("overload %+v", f)
 	}
 	if visible["t30"].Key.Parent != "10" || visible["k40"].Key.Parent != "10" || visible["r10"].Key.Parent != "" {
@@ -347,7 +347,7 @@ func TestDatabaseEvidence(t *testing.T) {
 		t.Errorf("%+v", evidence)
 	}
 	evidence = c.databaseEvidence("shop", "16500", nil, false)
-	if *evidence.GUID != "127.0.0.1:5432/16500" || !strings.Contains(evidence.ServerName, "may not read the system identifier") || evidence.State == "ONLINE" {
+	if *evidence.GUID != "127.0.0.1:5432/16500" || evidence.ServerName != "127.0.0.1:5432" || !strings.Contains(evidence.Note, "may not read the cluster's system identifier") || evidence.State == "ONLINE" {
 		t.Errorf("%+v", evidence)
 	}
 }

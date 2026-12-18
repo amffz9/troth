@@ -14,5 +14,8 @@
 //	columns.go   columns and aliases
 //	joins.go     joins and their conditions, from foreign keys
 //	tables.go    databases, schemas, tables, procedures
-//	words.go     keywords, data types and names in brackets
+//	names_others.go  how names are qualified on the other engines
+//	overloads.go routines with several argument lists, offered once
+//	words.go     keywords, data types and quoted names
+//	words_dialects.go  each engine's keywords and types
 package complete

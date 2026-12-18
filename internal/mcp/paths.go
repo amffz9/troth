@@ -72,11 +72,11 @@ func findRelationships(ctx context.Context, st Structure, sc *scope, args json.R
 	if why != nil {
 		return *why
 	}
-	from, why := findObject(names, in.From.Schema, in.From.Name, string(m.ClassTable), e)
+	from, why := findObject(names, in.From.Schema, in.From.Name, string(m.ClassTable), nil, e)
 	if why != nil {
 		return *why
 	}
-	to, why := findObject(names, in.To.Schema, in.To.Name, string(m.ClassTable), e)
+	to, why := findObject(names, in.To.Schema, in.To.Name, string(m.ClassTable), nil, e)
 	if why != nil {
 		return *why
 	}

@@ -9,7 +9,7 @@ import { dismissWarnings } from "./heldViews";
 import { classIcon, Icon } from "./icons";
 import { openPageOf } from "./navigation";
 import { EmptyPage, Row, Section } from "./page";
-import { placeName } from "./places";
+import { placeName, routeOf } from "./places";
 import { placeId, type State } from "./store";
 import { qualifiedName, vis } from "./text";
 import { Btn, Glyph, T } from "./ui";
@@ -91,7 +91,7 @@ function ConcernRow(props: { concern: Concern }) {
   const name = object
     ? qualifiedName(object.object.schema, object.object.name)
     : (database?.name ?? profile.label);
-  const where = object ? placeName(place) : database ? profile.label : `${profile.host}:${profile.port}`;
+  const where = object ? placeName(place) : database ? profile.label : routeOf(connection);
   const sign = object ? (
     <Icon name={classIcon[object.object.key.class] ?? "info"} />
   ) : database ? (

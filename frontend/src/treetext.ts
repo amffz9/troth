@@ -1,8 +1,8 @@
 // An explorer row in words, in full: for its tooltip and for assistive
 // technology, because the row itself cuts long names and keeps reasons out.
 import { connectionState, databaseState, type ItemState } from "./states";
-import { qualifiedName, vis } from "./text";
-import { placeName } from "./places";
+import { argumentsOf, qualifiedName, vis } from "./text";
+import { placeName, routeOf } from "./places";
 import { objectRowState, type Row, rowPlace } from "./treerows";
 import { accessWord, classWord, counted } from "./words";
 
@@ -18,7 +18,7 @@ export function describeRow(row: Row): string {
       const { profile } = row.connection;
       return about(
         profile.label,
-        `${profile.host}:${profile.port}`,
+        routeOf(row.connection),
         profile.tag,
         accessWord(!profile.allowChanges),
         state(connectionState(row.connection)) ?? "connected",
@@ -38,7 +38,7 @@ export function describeRow(row: Row): string {
     case "obj": {
       const { object } = row.object;
       return about(
-        `${placeName(rowPlace(row))} › ${qualifiedName(object.schema, object.name)}`,
+        `${placeName(rowPlace(row))} › ${qualifiedName(object.schema, object.name)}${argumentsOf(object.key)}`,
         classWord[object.key.class] ?? object.key.class,
         row.isHistory ? "read from the database seen before" : undefined,
         state(objectRowState(row)),

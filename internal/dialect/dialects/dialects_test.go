@@ -28,7 +28,7 @@ func TestEveryEngineHasADialect(t *testing.T) {
 	if _, ok := For("oracle"); ok {
 		t.Errorf("a dialect for an unknown engine")
 	}
-	if !Runs("") || !Runs(m.EngineSQLServer) || Runs(m.EnginePostgres) {
+	if !Runs("") || !Runs(m.EngineSQLServer) || !Runs(m.EnginePostgres) || !Runs(m.EngineMySQL) || !Runs(m.EngineSQLite) || Runs("oracle") {
 		t.Errorf("Runs")
 	}
 }

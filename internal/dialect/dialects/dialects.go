@@ -27,6 +27,9 @@ func For(engine string) (change.Dialect, bool) {
 	return nil, false
 }
 
-// Runs reports whether Troth runs the plans of an engine. Only SQL Server's
-// do in this version; the others are scripts to copy.
-func Runs(engine string) bool { return engine == "" || engine == m.EngineSQLServer }
+// Runs reports whether Troth runs the plans of an engine: those marked
+// direct, on each engine it writes for. A rebuild script stays a script.
+func Runs(engine string) bool {
+	_, ok := For(engine)
+	return ok
+}

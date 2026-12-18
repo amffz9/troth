@@ -88,7 +88,7 @@ func PlanViewOf(plan change.Plan, problems []change.Problem, place ChangePlace, 
 	case plan.Mark == change.Unsupported:
 		view.NoRun = plan.Why
 	case !place.Runs:
-		view.NoRun = "Troth runs changes on SQL Server only in this version. Copy the script, or open it in a query tab."
+		view.NoRun = "Troth does not run changes on this engine. Copy the script, or open it in a query tab."
 	case place.Refused != "":
 		view.NoRun = place.Refused
 	case id == "":

@@ -83,10 +83,10 @@ func (e *Engine) RunQuery(ctx context.Context, id api.QueryID, input api.QueryIn
 		return tab.view(e, target), errors.New("Troth is still asking the server about this login; try again in a moment")
 	}
 	chosen := chosenFrom(input)
-	if len(sqltext.Statements(chosen.text)) == 0 {
+	if len(target.dialect().Text().Statements(chosen.text)) == 0 {
 		return tab.view(e, target), errors.New("there is nothing to run")
 	}
-	sent, parameters := withValues(chosen.text, input.Values)
+	sent, parameters := withValues(target.dialect().Text(), chosen.text, input.Values)
 	if parameters.Missing != "" {
 		return tab.view(e, target), errors.New(strings.TrimSuffix(parameters.Missing, "."))
 	}
@@ -207,7 +207,8 @@ func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenTe
 	}
 
 	e.waitFor(tab, on, "Waiting for %s to finish the statement", target.Connection)
-	batches, sentBatches := sqltext.Batches(chosen.text), sqltext.Batches(sent.text)
+	text := target.dialect().Text()
+	batches, sentBatches := text.Batches(chosen.text), text.Batches(sent.text)
 	database := target.Ref.Name
 	var last *sqltext.Batch // the one sent before
 	for i, batch := range batches {
@@ -262,7 +263,7 @@ func (e *Engine) refused(tab *tab, on *run, target Target, chosen chosenText, se
 		on.add(api.RunMessage{Text: right.Reason, Error: true, Refused: true})
 		return true
 	}
-	findings := refusals(target, tab.mode, sent.text)
+	findings := refusals(target, tab.mode, tab.transaction != nil, sent.text)
 	for _, finding := range findings {
 		on.failed = true
 		start, end := sent.original(finding.Start), sent.original(finding.End)
@@ -275,6 +276,9 @@ func (e *Engine) refused(tab *tab, on *run, target Target, chosen chosenText, se
 // the server runs it through sp_executesql, as a batch of its own inside the
 // session's.
 func (e *Engine) tellOfParameters(on *run, batch sqltext.Batch) {
+	if !batch.Dialect().IsTSQL() {
+		return // only SQL Server runs a batch with parameters as one of its own
+	}
 	for _, statement := range batch.Statements {
 		setting := statement.First == "SET" && len(statement.Tokens) > 1 && statement.Tokens[1].Kind != sqltext.Variable
 		temporary := statement.First == "CREATE" && slices.ContainsFunc(statement.Tokens, func(token sqltext.Token) bool { return strings.HasPrefix(token.Name, "#") })
@@ -333,9 +337,9 @@ func (e *Engine) noteStatements(receiver *receiver) {
 	}
 	for _, statement := range receiver.batch.Statements {
 		switch {
-		case statement.First == "COMMIT":
+		case statement.First == "COMMIT", statement.First == "END" && !statement.Dialect().IsTSQL():
 			receiver.run.commits = true
-		case statement.First == "ROLLBACK":
+		case statement.First == "ROLLBACK" && !(statement.Has("TO") && !statement.Dialect().IsTSQL()), statement.First == "ABORT":
 			receiver.run.rollsBack = true
 		case isPartOf(statement, "CATCH"):
 			receiver.run.catches = true

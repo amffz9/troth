@@ -10,14 +10,16 @@ import (
 
 // refusals returns what in a text stops it from being sent. Every way of
 // running goes through this, with the text exactly as it would be sent.
-// Positions are bytes in that text.
-func refusals(target Target, mode api.TransactionMode, text string) []sqltext.Finding {
+// Positions are bytes in that text. open is set when the tab holds a
+// transaction open.
+func refusals(target Target, mode api.TransactionMode, open bool, text string) []sqltext.Finding {
 	var findings []sqltext.Finding
+	d := target.dialect().Text()
 	live := target.ReadOnly
 	if live {
-		findings = sqltext.OnlyReads(text)
+		findings = d.OnlyReads(text)
 	}
-	for _, name := range sqltext.DatabaseNames(text) {
+	for _, name := range d.DatabaseNames(text) {
 		reason, readOnly := "", false
 		if name.Server {
 			reason = "Troth does not follow names on another server."
@@ -29,7 +31,7 @@ func refusals(target Target, mode api.TransactionMode, text string) []sqltext.Fi
 		// cannot tell which statement would: so with a read-only database in
 		// it, the whole text may only read.
 		if reason == "" && readOnly && !live {
-			if changing := sqltext.OnlyReads(text); len(changing) > 0 {
+			if changing := d.OnlyReads(text); len(changing) > 0 {
 				reason = fmt.Sprintf("%s is read-only, so a text that names it may only read. Run the statements that change data on their own.", name.Name)
 				findings = append(findings, changing...)
 				live = true // said once
@@ -39,8 +41,11 @@ func refusals(target Target, mode api.TransactionMode, text string) []sqltext.Fi
 			findings = append(findings, sqltext.Finding{Start: name.Token.Start, End: name.Token.End, Message: reason})
 		}
 	}
+	if d == sqltext.SQLite {
+		findings = append(findings, fileRefusals(target, text)...)
+	}
 	if !target.ReadOnly && mode != api.KeepAtOnce {
-		findings = append(findings, keptUnasked(text)...)
+		findings = append(findings, keptUnasked(d, text, open)...)
 	}
 	return findings
 }
@@ -83,13 +88,28 @@ func databasesNamed(neighbours []Neighbour, name string) []Neighbour {
 
 // keptUnasked finds changes that would be kept at once although the user chose
 // to be asked: the text itself ends the transaction, and goes on changing.
-func keptUnasked(text string) []sqltext.Finding {
+func keptUnasked(d *sqltext.Dialect, text string, open bool) []sqltext.Finding {
 	var findings []sqltext.Finding
-	for _, batch := range sqltext.Batches(text) {
-		for _, late := range transactionsIn(batch).late {
+	apart := "Put GO between them"
+	if !d.IsTSQL() {
+		apart = "Run them one after the other"
+	}
+	for _, batch := range d.Batches(text) {
+		use := transactionsIn(batch)
+		for _, late := range use.late {
 			first := late.change.Tokens[0]
 			findings = append(findings, sqltext.Finding{Start: first.Start, End: first.End,
-				Message: fmt.Sprintf("The %s in this batch can end the transaction before this change, which would then be kept at once. Put GO between them, or choose “Keep each change at once”.", late.end.First)})
+				Message: fmt.Sprintf("The %s in this batch can end the transaction before this change, which would then be kept at once. %s, or choose “Keep each change at once”.", late.end.First, apart)})
+		}
+		// MySQL would commit the transaction under way, unasked.
+		committing := use.inOpen
+		if committing == nil && open {
+			committing = use.atOnce
+		}
+		if committing != nil {
+			first := committing.Tokens[0]
+			findings = append(findings, sqltext.Finding{Start: first.Start, End: first.End,
+				Message: fmt.Sprintf("MySQL commits the open transaction before %s, and keeps %s at once. Commit or roll back first, or choose “Keep each change at once”.", committing.First, committing.First)})
 		}
 	}
 	return findings

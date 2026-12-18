@@ -32,8 +32,12 @@ import (
 // A server that does not offer TLS at all is refused under verify and
 // pin-first-use, before anything of the login is sent (the driver's ErrNoTLS).
 // Only trust-unverified lets the login go on unencrypted, and TLSState then
-// says so. Even then the driver's password plugins never send the password
-// itself: cleartext and old-password authentication stay off (session.go).
+// says so. Even then the password is not sent where someone posing as the
+// server could read it: cleartext and old-password authentication stay off,
+// and the server's RSA key is never asked for (session.go, plainkey.go).
+// Over TLS with a certificate that is not verified, the password does reach
+// whoever holds that certificate when the server asks for it in full
+// (caching_sha2_password after a cache miss); only verify and pin prevent it.
 
 type tlsPolicy struct {
 	mode   model.TLSPolicy
@@ -106,7 +110,7 @@ func (p tlsPolicy) allowsPlaintext() bool { return p.mode == model.TLSTrustAnywa
 // tlsState describes one session's connection in plain words (§3.1).
 func (t *transport) tlsState(link linkEvidence) string {
 	if link.tlsVersion == 0 {
-		return "NOT encrypted: the server does not offer TLS; allowed only because the profile trusts unverified connections"
+		return "NOT encrypted: the server does not offer TLS; allowed only because the profile trusts unverified connections. The password is not sent, but statements and rows can be read on the way"
 	}
 	version := tls.VersionName(link.tlsVersion)
 	switch t.policy.mode {

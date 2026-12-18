@@ -25,7 +25,8 @@ func (c *Core) MCPDatabases() []api.MCPHeld {
 		view := c.databaseViewLocked(profile, database)
 		held := api.MCPHeld{
 			Profile: profile.settings.ID, Database: database.id, Connection: profile.settings.Label, Name: database.name,
-			Engine: profile.settings.Engine, Connected: profile.transport == api.Connected && profile.conn != nil,
+			AssistantConnection: api.MCPConnectionName(profile.settings),
+			Engine:              profile.settings.Engine, Connected: profile.transport == api.Connected && profile.conn != nil,
 			Names: view.Names, Coverage: view.Coverage, Generation: editorGeneration(profile, database),
 		}
 		if database.known != nil {
@@ -37,7 +38,7 @@ func (c *Core) MCPDatabases() []api.MCPHeld {
 			held.Problem = why
 		case database.names == nil || !database.names.hasData:
 			held.Known = true
-			held.Problem = "Troth holds no names of this database. The user can load them in Troth."
+			held.Problem = api.MCPNoNames
 		default:
 			held.Known = true
 		}

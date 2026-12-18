@@ -245,6 +245,7 @@ func (h *Hub) SetMCPEnabled(ctx context.Context, enabled bool) (api.MCPState, er
 	for _, s := range ending {
 		h.end(s, "off", refusalOff)
 	}
+	settle(ending)
 	h.emit("switch")
 	if err != nil {
 		return h.MCPState(ctx), fmt.Errorf("the MCP permissions file could not be written: %w", err)
@@ -297,6 +298,7 @@ func (h *Hub) RevokeMCPDatabase(ctx context.Context, profile m.ProfileID, databa
 	h.perm.Databases = kept
 	err := savePermissions(h.dir, h.perm)
 	h.mu.Unlock()
+	settle(h.open())
 	h.emit("approvals")
 	if err != nil {
 		return h.MCPState(ctx), fmt.Errorf("the MCP permissions file could not be written: %w", err)
@@ -312,6 +314,7 @@ func (h *Hub) EndMCPSession(ctx context.Context, id api.MCPSessionID) error {
 		return errors.New("there is no such session")
 	}
 	h.end(s, "ended", sessionEnded)
+	settle([]*session{s})
 	return nil
 }
 
@@ -373,10 +376,32 @@ func (h *Hub) admit(hello ClientHello, conn io.ReadWriteCloser) (*session, strin
 }
 
 func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
+	s, _ = cut(s, n)
+	return s
+}
+
+// settle waits until no answer that passed its last check before a change
+// is still being written, so that the change holds for everything written
+// after the call that made it returns. A proxy that does not read is cut off
+// after two seconds.
+func settle(sessions []*session) {
+	for _, s := range sessions {
+		timer := time.AfterFunc(2*time.Second, func() { s.conn.Close() })
+		s.wmu.Lock()
+		s.wmu.Unlock()
+		timer.Stop()
 	}
-	return s[:n]
+}
+
+// open lists the sessions there are now.
+func (h *Hub) open() []*session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]*session, 0, len(h.sessions))
+	for _, s := range h.sessions {
+		out = append(out, s)
+	}
+	return out
 }
 
 // end closes a session after telling the proxy why. A proxy that does not

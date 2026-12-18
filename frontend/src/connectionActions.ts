@@ -1,6 +1,6 @@
 // Connection actions: connect, disconnect, and the connection form tab.
-import { invoke, type Reply } from "./bridge";
-import type { ConnectionView, Profile } from "./types";
+import { invoke, invokeHeld, type Reply } from "./bridge";
+import type { ConnectionView, EngineInfo, Profile } from "./types";
 import { connNode } from "./ids";
 import { changed, conn, type ConnectionTab, isOpen, state } from "./store";
 import { say, sayError } from "./messages";
@@ -14,6 +14,7 @@ import { askBeforeAllowingChanges } from "./access";
 import { focusSoon } from "./focus";
 import { freeSwatch } from "./connectionSwatch";
 import { forgetConnection, refetchConnections, refetchWarnings } from "./heldViews";
+import { forgetQueriesOf, keptSettingChanged } from "./savedQueries";
 
 /** Connects, or opens the form at the password when one is needed first, and says what went wrong. */
 export async function connect(profileId: string) {
@@ -102,16 +103,64 @@ export async function refreshServer(profileId: string) {
 const NEW = "conn:new";
 
 export function newConnection() {
+  const first = state.engines[0];
   openNew({
     id: "",
     label: "",
     ...freeSwatch("", state.conns),
-    engine: "sqlserver",
+    engine: first?.id ?? "sqlserver",
     host: "127.0.0.1",
-    port: 1433,
+    port: first?.defaultPort ?? 1433,
     tlsPolicy: "pin-first-use",
     user: "",
   });
+  void loadEngines();
+}
+
+/** Asks the program once which engines it knows. The form offers those and no others. */
+export async function loadEngines() {
+  if (state.engines.length) return;
+  const reply = await invokeHeld<EngineInfo[]>("engines");
+  if (!reply.value?.length || state.engines.length) return;
+  state.engines = reply.value;
+  changed();
+}
+
+/** The engine of a connection being edited, once the program has listed the engines. */
+export const engineOf = (id: string): EngineInfo | undefined =>
+  state.engines.find((engine) => engine.id === id) ?? (id === "" ? state.engines[0] : undefined);
+
+/**
+ * Changes the engine of the form. The port follows, unless the user typed one:
+ * each engine has its own, and a port meant for another one would only fail.
+ */
+export function chooseEngine(tab: ConnectionTab, id: string) {
+  const engine = engineOf(id);
+  if (!engine) return;
+  tab.draft.engine = engine.id;
+  if (!tab.portTyped) tab.draft.port = engine.defaultPort ? String(engine.defaultPort) : "";
+  changed();
+}
+
+interface FileChoice {
+  path: string;
+  cancelled: boolean;
+  noDialog: boolean;
+}
+
+/** Shows the system's dialog for the database file. Without one, as in a browser, the path is typed. */
+export async function browseForFile(tab: ConnectionTab) {
+  const reply = await invoke<FileChoice>("chooseDatabaseFile", { current: tab.draft.file });
+  if (reply.error) return sayError(reply.error);
+  const choice = reply.value;
+  if (choice?.noDialog) {
+    say("There is no file dialog here. Type the whole path of the file.");
+    focusSoon(() => document.getElementById("conn-file"));
+    return;
+  }
+  if (!choice || choice.cancelled || !isOpen(tab)) return;
+  tab.draft.file = choice.path;
+  changed();
 }
 
 function openNew(profile: Profile) {
@@ -126,6 +175,7 @@ function openNew(profile: Profile) {
     confirmDelete: false,
     focus: "host",
     swatchChosen: false,
+    portTyped: false,
   });
 }
 
@@ -162,7 +212,9 @@ export function editConnection(profileId: string, focus?: "password") {
     confirmDelete: false,
     focus,
     swatchChosen: true,
+    portTyped: true,
   });
+  void loadEngines();
 }
 
 /** Saves the form, and then connects if asked. Asks first if a read-only connection would allow changes. */
@@ -190,7 +242,7 @@ async function save(tab: ConnectionTab, andConnect: boolean) {
   const submittedText = JSON.stringify(submitted);
   const reply = await invoke<ConnectionView>("saveConnection", {
     input: {
-      profile: profileOf(tab.draft),
+      profile: profileOf(tab.draft, !!engineOf(tab.draft.engine)?.fileBased),
       password: tab.password,
       savePassword: tab.savePassword,
     },
@@ -205,6 +257,7 @@ async function save(tab: ConnectionTab, andConnect: boolean) {
   // Saved. An error beside it is about the password only.
   if (tab.password === typedPassword) tab.password = "";
   await refetchConnections(); // first, so the tab never names a connection the list lacks
+  keptSettingChanged();
   tab.busy = false;
   changed();
   if (!isOpen(tab)) return; // closed meanwhile
@@ -258,6 +311,32 @@ export async function deleteConnection(tab: ConnectionTab) {
   await Promise.all([refetchConnections(), refetchWarnings()]);
   // Deleted, but with a problem: the form that would show it is gone.
   if (reply.error && !isOpen(tab)) sayError(reply.error);
+}
+
+/** Opens the form of a connection at the question whether to forget the texts of its queries. */
+export function askToForgetQueries(profileId: string) {
+  editConnection(profileId);
+  const tab = state.tabs.find((open) => open.id === "conn:" + profileId) as ConnectionTab | undefined;
+  if (!tab) return;
+  tab.confirmForget = true;
+  changed();
+  focusSoon(() => document.getElementById("keep-queries"), 2);
+}
+
+/** Forgets the texts that the form counted, and says so. */
+export function forgetQueries(tab: ConnectionTab, count: number) {
+  if (!tab.profile) return;
+  forgetQueriesOf(tab.profile);
+  tab.confirmForget = false;
+  say(`${count} query text${count === 1 ? " was" : "s were"} forgotten.`, { about: `forget:${tab.profile}` });
+  focusSoon(() => document.getElementById("forget-queries"));
+  changed();
+}
+
+export function keepQueryTexts(tab: ConnectionTab) {
+  tab.confirmForget = false;
+  changed();
+  focusSoon(() => document.getElementById("forget-queries"));
 }
 
 export function keepConnection(tab: ConnectionTab) {

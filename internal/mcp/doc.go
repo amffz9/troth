@@ -30,4 +30,5 @@
 //	jsonrpc.go      JSON-RPC lines, with a size cap
 //	link.go         the hello and messages between proxy and program
 //	proxy.go        `troth mcp`
+//	demo.go         a made-up assistant for the demo server
 package mcp

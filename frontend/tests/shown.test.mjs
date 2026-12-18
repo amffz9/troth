@@ -143,7 +143,7 @@ describe("Structure shows every part of the contract it has", { skip }, () => {
     assert.ok(text.includes("([first, second], [odd]]name] DESC)"), "index columns: " + text);
     const escaped = "SET\\u202ELLUN\\u0007";
     const lower = "set\\u202Ellun\\u0007";
-    assert.ok(text.includes(`identity ${escaped},${escaped}`), "identity");
+    assert.ok(text.includes(`identity ${escaped}, ${escaped}`), "identity");
     assert.ok(text.includes(`${lower} ${lower}, delete`), "trigger timing and events");
     assert.ok(text.includes(`on update ${lower}`), "foreign key rules");
     assert.equal(

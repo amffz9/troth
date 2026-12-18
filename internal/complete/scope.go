@@ -142,15 +142,9 @@ func (r resolver) object(parts []string) (*Database, *m.Object, string) {
 	case len(parts) > 3:
 		return nil, nil, written + " is on another server, which Troth does not follow."
 	}
-	if len(parts) < 3 && r.movedTo != "" {
-		return nil, nil, r.unclear(written)
-	}
-	database, schema := r.own, ""
-	if len(parts) > 1 {
-		schema = parts[len(parts)-2]
-	}
-	if len(parts) == 3 {
-		database = r.catalog.database(parts[0])
+	database, schema, why := r.placeOf(parts)
+	if why != "" {
+		return nil, nil, why
 	}
 	switch {
 	case database == nil:
@@ -162,7 +156,7 @@ func (r resolver) object(parts []string) (*Database, *m.Object, string) {
 	}
 	tried := []string{schema}
 	if schema == "" { // the server looks in the login's schema, then in dbo
-		tried = []string{database.defaultSchema(), standardSchema}
+		tried = []string{database.defaultSchema(), database.standardSchema()}
 	}
 	for _, schema := range tried {
 		if object, ok := database.object(schema, name); ok {
@@ -272,6 +266,14 @@ func (s seen) isNamedBy(path []string) bool {
 		schema = s.object.Schema
 	}
 	full := []string{s.database.Name, schema, s.called}
+	switch s.database.dialect {
+	case sqltext.PostgreSQL:
+		full = full[1:]
+	case sqltext.MySQL:
+		full = []string{s.database.Name, s.called}
+	case sqltext.SQLite:
+		full = []string{"main", s.called}
+	}
 	if len(path) > len(full) {
 		return false
 	}
@@ -299,6 +301,7 @@ type OutputColumn struct {
 // OutputOf returns what the first query of a statement puts out.
 func OutputOf(statement sqltext.Statement, catalog Catalog) Output {
 	var out Output
+	catalog = catalog.prepared()
 	r := resolver{catalog: catalog, own: catalog.own(), reading: sqltext.Read(statement), busy: map[*sqltext.Block]bool{}}
 	first := r.reading.Blocks[0]
 	for _, source := range r.allOf(first) {

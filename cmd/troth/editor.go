@@ -12,10 +12,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 
 	"troth/internal/api"
 	"troth/internal/editor/link"
 	"troth/internal/editor/lsp"
+	"troth/internal/fakecore"
 	"troth/internal/platform"
 )
 
@@ -51,10 +53,28 @@ func startEditorLink(core api.Core, configDir, name string, logger *slog.Logger)
 	if !ok {
 		return nil, func() {}
 	}
-	srv, err := lsp.NewServer(lsp.Config{Catalogs: catalogs, Dir: configDir, Version: version, DrivePaths: platform.UsesDrivePaths()})
+	// The demo keeps its approvals apart from the real ones, whose connections
+	// it does not have, and gets something to show in the Editors settings.
+	dir := configDir
+	fake, isDemo := core.(*fakecore.Fake)
+	if isDemo {
+		dir = filepath.Join(configDir, "demo")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			logger.Warn("The editor link is off: the demo's folder could not be made.")
+			return nil, func() {}
+		}
+	}
+	srv, err := lsp.NewServer(lsp.Config{Catalogs: catalogs, Dir: dir, Version: version, DrivePaths: platform.UsesDrivePaths(), Log: logger})
 	if err != nil {
 		logger.Warn("The editor link is off: the editor grants file could not be read.")
 		return nil, func() {}
+	}
+	if isDemo {
+		if demo, ok := fakecore.EditorDemoOf(fake); ok {
+			if err := srv.SeedDemo(demo.Profile, demo.Billing, demo.Archive); err != nil {
+				logger.Warn("The demo's editor requests could not be made.")
+			}
+		}
 	}
 	l, err := link.Listen(name, configDir, srv, version)
 	if err != nil {

@@ -45,6 +45,11 @@ func (r *recorder) Connections(context.Context) []api.ConnectionView {
 	return []api.ConnectionView{labelled("Connections")}
 }
 
+func (r *recorder) Engines(context.Context) []m.EngineInfo {
+	_ = r.note("Engines")
+	return []m.EngineInfo{{ID: "Engines"}}
+}
+
 func (r *recorder) SaveConnection(_ context.Context, in api.ProfileInput) (api.ConnectionView, error) {
 	return labelled("SaveConnection"), r.note("SaveConnection", in.Profile.Label, in.Password, in.SavePassword)
 }

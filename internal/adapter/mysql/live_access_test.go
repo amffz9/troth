@@ -169,6 +169,9 @@ func TestLiveConsistency(t *testing.T) {
 		if result.err != nil {
 			t.Fatalf("names: %v", result.err)
 		}
+		if want := map[bool]model.ReadMethod{true: model.ReadTwoPass, false: model.ReadSnapshot}[mariaDB]; result.evidence.Method != want {
+			t.Errorf("the read says it was made by %q, want %q", result.evidence.Method, want)
+		}
 		if mariaDB {
 			if result.evidence.PassesMatched || result.evidence.Mismatch == "" || len(result.listing.Objects) != 0 {
 				t.Errorf("MariaDB: the passes should differ: %+v, %d objects", result.evidence, len(result.listing.Objects))

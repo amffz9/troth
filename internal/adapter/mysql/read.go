@@ -72,6 +72,9 @@ func (c *conn) runRead(ctx context.Context, database, statementID string, sectio
 		finished = *result
 	}
 	evidence.Stamp = finished.stamp
+	if finished.facts != nil {
+		evidence.Method = finished.facts.readMethod()
+	}
 	if err != nil {
 		return readResult{}, evidence, err
 	}
@@ -177,7 +180,16 @@ func databaseEvidence(f *fields, facts *serverFacts) model.DatabaseEvidence {
 		CreateDate: notRecorded,
 		State:      "ONLINE", // a listed database is open; the engine has no other state
 		ServerName: f.text("server_name"),
+		Note:       facts.evidenceNote(),
 	}
+}
+
+// evidenceNote says what the GUID cannot tell apart (identity).
+func (f *serverFacts) evidenceNote() string {
+	if f.mariaDB {
+		return "MariaDB has no identity of its own for a server or a database, so the GUID is the host name, port and data directory with the database's name: a server set up again in the same place, or a database made again under its name, looks the same."
+	}
+	return "MySQL has no identity of its own for a database, so the GUID is the server's UUID with the database's name: a database dropped and made again under its name looks the same."
 }
 
 // ---------------------------------------------------------------- result sets

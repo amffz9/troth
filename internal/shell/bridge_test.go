@@ -59,6 +59,8 @@ type dispatchCase struct {
 var dispatchCases = map[string]dispatchCase{
 	"info":                {args: `null`, reply: `"version":"test"`},
 	"connections":         {args: `null`, call: "Connections()", reply: `"label":"Connections"`},
+	"engines":             {args: `null`, call: "Engines()", reply: `"id":"Engines"`},
+	"chooseDatabaseFile":  {args: `{"current":"C:/data/shop.db"}`, reply: `"noDialog":true`}, // no dialog without a desktop window
 	"saveConnection":      {args: `{"input":{"profile":{"label":"L"},"password":"pw","savePassword":true}}`, call: "SaveConnection(L, pw, true)", reply: `"label":"SaveConnection"`, fails: true},
 	"deleteConnection":    {args: `{"profile":"p"}`, call: "DeleteConnection(p)", fails: true},
 	"connect":             {args: `{"profile":"p","password":"pw"}`, call: "Connect(p, pw)", reply: `"label":"Connect"`, fails: true},
@@ -121,6 +123,7 @@ func TestEveryMethodDispatches(t *testing.T) {
 			// Set up and act: one call against a core that writes calls down.
 			core := &recorder{fail: fail}
 			bridge := NewBridge(core, Info{Version: "test"})
+			bridge.Attach(core.services())
 			reply := bridge.Invoke(context.Background(), name, json.RawMessage(want.args))
 			bridge.Close()
 

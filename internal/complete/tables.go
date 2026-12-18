@@ -6,12 +6,17 @@ import (
 
 	"troth/internal/api"
 	m "troth/internal/model"
+	"troth/internal/sqltext"
 )
 
 // tables offers what can stand after FROM and JOIN. The names already written
 // before the cursor say on which level that is: Database.schema.table.
 func (a *answer) tables() {
 	path := a.place.path
+	if !a.d.IsTSQL() {
+		a.otherTables()
+		return
+	}
 	switch len(path) {
 	case 0:
 		a.tablesOf(a.own, "")
@@ -20,7 +25,7 @@ func (a *answer) tables() {
 		}
 		a.databases(rankAside, ".")
 		for _, with := range a.place.reading.With {
-			a.offer(rankExact, with.Name, api.Suggestion{Kind: api.SuggestWith, Label: with.Name, Insert: quoteName(with.Name), Source: "defined in WITH"})
+			a.offer(rankExact, with.Name, api.Suggestion{Kind: api.SuggestWith, Label: with.Name, Insert: a.quote(with.Name), Source: "defined in WITH"})
 		}
 	case 1: // the name can be a schema, a database, or both
 		isSchema := a.own.hasSchema(path[0])
@@ -102,7 +107,7 @@ func (a *answer) tablesOf(database *Database, schema string) {
 		outline := database.Names.Outlines[object.Key]
 		// A function without columns returns one value, not a table.
 		isTable := isReadable(object.Key.Class) && (object.Key.Class != m.ClassFunction || len(outline.Columns) > 0)
-		if !isTable || (schema != "" && !same(object.Schema, schema)) {
+		if !isTable || (schema != "" && !same(object.Schema, schema)) || a.isOverload(database, object) {
 			continue
 		}
 		rank := float64(rankOther)
@@ -113,7 +118,7 @@ func (a *answer) tablesOf(database *Database, schema string) {
 		if object.Key.Class == m.ClassFunction {
 			insert += "("
 		}
-		a.offerObject(rank, object, api.Suggestion{Kind: kindOfClass[object.Key.Class], Label: a.nameOf(database, object), Insert: insert,
+		a.offerRoutine(rank, database, object, api.Suggestion{Kind: kindOfClass[object.Key.Class], Label: a.nameOf(database, object), Insert: insert,
 			Type: string(object.Key.Class), Facts: listColumns(outline)})
 		if len(a.place.path) == 0 && a.place.last.Is("JOIN") {
 			a.wholeJoins(database, object, insert)
@@ -127,7 +132,7 @@ func (a *answer) offerObject(rank float64, object m.Object, item api.Suggestion)
 	name, withSchema := object.Name, object.Schema+"."+object.Name
 	byName, nameFits := fit(name, a.place.typed)
 	bySchema, schemaFits := fit(withSchema, a.place.typed)
-	if len(a.place.path) == 0 && schemaFits && (!nameFits || bySchema < byName) {
+	if len(a.place.path) == 0 && object.Schema != "" && schemaFits && (!nameFits || bySchema < byName) {
 		name = withSchema
 	}
 	a.offer(rank, name, item)
@@ -149,11 +154,23 @@ func listColumns(outline m.Outline) []string {
 // the query writes full names.
 func (a *answer) written(database *Database, object m.Object) string {
 	if len(a.place.path) > 0 {
-		return quoteName(object.Name)
+		return a.quote(object.Name)
 	}
-	name := quoteName(object.Schema) + "." + quoteName(object.Name)
+	switch {
+	case a.d == sqltext.PostgreSQL:
+		return a.quote(object.Schema) + "." + a.quote(object.Name)
+	case a.d == sqltext.SQLite:
+		return a.quote(object.Name)
+	case a.d == sqltext.MySQL:
+		name := a.quote(object.Name)
+		if database != a.own || a.fullNames || a.movedTo != "" || a.usesFullNames() {
+			name = a.quote(database.Name) + "." + name
+		}
+		return name
+	}
+	name := a.quote(object.Schema) + "." + a.quote(object.Name)
 	if database != a.own || a.fullNames || a.movedTo != "" || a.usesFullNames() {
-		name = quoteName(database.Name) + "." + name
+		name = a.quote(database.Name) + "." + name
 	}
 	return name
 }
@@ -163,7 +180,7 @@ func (a *answer) written(database *Database, object m.Object) string {
 func (a *answer) usesFullNames() bool {
 	for _, block := range a.place.reading.Blocks {
 		for _, source := range block.Sources {
-			if len(source.Parts) == 3 && source.Parts[0] != "" {
+			if len(source.Parts) == a.fullParts() && source.Parts[0] != "" {
 				return true
 			}
 		}
@@ -177,7 +194,7 @@ func (a *answer) schemasOf(database *Database) {
 		source = database.Name
 	}
 	for _, schema := range database.schemas() {
-		a.offer(rankAside, schema, api.Suggestion{Kind: api.SuggestSchema, Label: schema, Insert: quoteName(schema) + ".", Type: "schema", Source: source, Again: true})
+		a.offer(rankAside, schema, api.Suggestion{Kind: api.SuggestSchema, Label: schema, Insert: a.quote(schema) + ".", Type: "schema", Source: source, Again: true})
 	}
 }
 
@@ -190,7 +207,7 @@ func (a *answer) databases(rank float64, end string) {
 			a.leaveOut(database.Name, database.Refused)
 			continue
 		}
-		a.offer(rank, database.Name, api.Suggestion{Kind: api.SuggestDatabase, Label: database.Name, Insert: quoteName(database.Name) + end, Type: "database", Again: end == "."})
+		a.offer(rank, database.Name, api.Suggestion{Kind: api.SuggestDatabase, Label: database.Name, Insert: a.quote(database.Name) + end, Type: "database", Again: end == "."})
 	}
 }
 
@@ -207,7 +224,7 @@ func (a *answer) procedures() {
 		return
 	}
 	for _, object := range database.Names.Objects {
-		if object.Key.Class != m.ClassProcedure || (schema != "" && !same(object.Schema, schema)) {
+		if object.Key.Class != m.ClassProcedure || (schema != "" && !same(object.Schema, schema)) || a.isOverload(database, object) {
 			continue
 		}
 		var parameters []string
@@ -217,6 +234,6 @@ func (a *answer) procedures() {
 			}
 		}
 		insert := strings.TrimSuffix(a.written(database, object)+" "+strings.Join(parameters, ", "), " ")
-		a.offerObject(rankFirst, object, api.Suggestion{Kind: api.SuggestProcedure, Label: a.nameOf(database, object), Insert: insert, Type: "procedure"})
+		a.offerRoutine(rankFirst, database, object, api.Suggestion{Kind: api.SuggestProcedure, Label: a.nameOf(database, object), Insert: insert, Type: "procedure"})
 	}
 }

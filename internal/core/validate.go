@@ -182,7 +182,7 @@ func endLabelProblem(end m.EdgeEnd, object m.Object) string {
 // validateDetail applies the checks of section 5.2 to a detail read. Every
 // child must be keyed under this database and this object, and every index
 // part must name a column of this object once (review 15).
-func validateDetail(detail m.ObjectDetail, ref m.DatabaseRef, requested m.ObjectKey, statement string) error {
+func validateDetail(detail m.ObjectDetail, ref m.DatabaseRef, engine m.EngineInfo, statement string) error {
 	object := detail.Object
 	if object.Key.DB != ref.ID {
 		return invalidRead(statement, "the detail answered for another database entry")
@@ -191,7 +191,7 @@ func validateDetail(detail m.ObjectDetail, ref m.DatabaseRef, requested m.Object
 		return invalidRead(statement, "the detail returned no object key")
 	}
 	hasColumns := object.Key.Class == m.ClassTable || object.Key.Class == m.ClassView
-	if hasColumns && len(detail.Columns) == 0 {
+	if hasColumns && len(detail.Columns) == 0 && !engine.EmptyTables {
 		return invalidRead(statement, "%s.%s returned no columns; a %s has at least one column, so the read is treated as failed", object.Schema, object.Name, object.Key.Class)
 	}
 	children := childChecker{ref: ref, parent: object.Key.ID, statement: statement}

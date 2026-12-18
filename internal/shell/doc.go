@@ -13,6 +13,8 @@
 //   - origin.go: keeping pages other than the program's own away from the core.
 //   - bridge.go: method dispatch, argument checking and the event queue.
 //   - closing.go: asking before the window closes on an open transaction.
+//   - services.go: the editor link and MCP beside the core, and their events;
+//     bridge_mcp.go holds the window's calls for AI assistants.
 //   - savedialog.go: the system's dialog for where an exported result goes;
 //     without a desktop window there is none, and the window copies instead.
 //   - assets.go: serving the embedded files with a strict content security

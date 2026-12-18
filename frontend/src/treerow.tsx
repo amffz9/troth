@@ -7,7 +7,7 @@ import { rowMenu } from "./explorermenu";
 import { rowDomId } from "./domids";
 import { classIcon, Icon } from "./icons";
 import { connectionState, databaseState, type ItemState } from "./states";
-import { hasSpecial, vis } from "./text";
+import { argumentsOf, hasSpecial, vis } from "./text";
 import { activateRow, toggle } from "./treeactions";
 import {
   filterText,
@@ -154,7 +154,12 @@ function rowFace(row: Row, appState: State): Face {
       const quiet = appState.contactLost !== undefined && state?.word === "unconfirmed";
       return {
         icon: <Icon name={classIcon[object.key.class] ?? "info"} />,
-        name: name(object.name),
+        name: (
+          <>
+            {name(object.name)}
+            {argumentsOf(object.key) && <T text={argumentsOf(object.key)} cls="quiet" />}
+          </>
+        ),
         isOld: !!state?.old || holdsOldNames(row),
         end: !quiet && <Word state={state} row={row} />,
       };

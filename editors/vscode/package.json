@@ -137,12 +137,6 @@
             },
             "additionalProperties": false
           }
-        },
-        "troth.demo": {
-          "type": "boolean",
-          "scope": "application",
-          "default": false,
-          "markdownDescription": "For development: start the proxy with `--demo` so it reaches `troth --demo`."
         }
       }
     }

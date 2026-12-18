@@ -1,5 +1,5 @@
-// Package mysql writes MySQL and MariaDB text for structure changes. Its plans
-// are scripts for now: Troth does not yet run changes on MySQL.
+// Package mysql writes MySQL and MariaDB text for structure changes. Troth
+// runs the plans marked direct, one statement after the other.
 //
 // What it follows (design X25): MySQL commits every statement that changes
 // structure by itself, so each step is kept as soon as it has run and is

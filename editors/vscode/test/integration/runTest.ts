@@ -71,11 +71,14 @@ async function main(): Promise<void> {
     fs.mkdirSync(local, { recursive: true });
 
     // The one thing the desktop window would do: approve a folder. The grants file
-    // is the app's own format (internal/editor/lsp/grants.go); only `bound` is
-    // approved, for the demo's billing-dev / Billing.
+    // is the app's own format (internal/editor/lsp/grants.go), in the folder the
+    // demo keeps apart from real approvals (cmd/troth/editor.go). Only `bound` is
+    // approved, for the demo's shop-dev / Billing with Archive as a further
+    // database: both have a dbo.Orders, with different columns.
     const fingerprintOfNoRules = createHash('sha256').update('troth scope rules v1\n').digest('hex');
+    fs.mkdirSync(path.join(roaming, 'Troth', 'demo'), { recursive: true });
     fs.writeFileSync(
-      path.join(roaming, 'Troth', 'editor-grants.json'),
+      path.join(roaming, 'Troth', 'demo', 'editor-grants.json'),
       JSON.stringify({
         version: 1,
         grants: [
@@ -83,7 +86,7 @@ async function main(): Promise<void> {
             root: rootIdentity(bound),
             client: 'vscode integration test',
             approved: new Date().toISOString(),
-            target: { profile: 'p-billing', database: 'p-billing/billing', also: [] },
+            target: { profile: 'p-shop', database: 'p-shop/billing', also: ['p-shop/archive'] },
             aliases: {},
             overrides: {},
             rules: { fingerprint: fingerprintOfNoRules, rules: [] },
@@ -111,7 +114,6 @@ async function main(): Promise<void> {
       path.join(userData, 'User', 'settings.json'),
       JSON.stringify({
         'troth.path': exe,
-        'troth.demo': true,
         'security.workspace.trust.enabled': false,
         'telemetry.telemetryLevel': 'off',
         'update.mode': 'none',
@@ -124,7 +126,7 @@ async function main(): Promise<void> {
       vscodeExecutablePath: vscodeExe,
       extensionDevelopmentPath: extensionRoot,
       extensionTestsPath: path.join(extensionRoot, 'out', 'test', 'suite.js'),
-      extensionTestsEnv: { ...env, TROTH_IT_UNBOUND: unbound, TROTH_IT_BOUND: bound },
+      extensionTestsEnv: { ...env, TROTH_VSCODE_DEMO: '1', TROTH_IT_UNBOUND: unbound, TROTH_IT_BOUND: bound },
       launchArgs: [workspaceFile, '--user-data-dir', userData, '--extensions-dir', path.join(tmp, 'extensions'), '--disable-extensions', '--skip-welcome', '--skip-release-notes', '--disable-gpu-sandbox'],
     });
   } finally {

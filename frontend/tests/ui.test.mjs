@@ -634,10 +634,10 @@ describe("Layout: places are named in full and nothing that tells two things apa
     assert.equal(cut, false, "part of a name is cut");
   });
 
-  it("the tooltip of a connection names its host and port", async () => {
+  it("the tooltip of a connection names its host and port, or its file", async () => {
     for (const { profile } of (await page.core("connections")).value) {
       const title = await rowTitle(page, profile.label);
-      assert.ok(title.includes(`${profile.host}:${profile.port}`), title);
+      assert.ok(title.includes(profile.file ? profile.file : `${profile.host}:${profile.port}`), title);
     }
   });
 
@@ -783,16 +783,29 @@ describe("Object extras, warnings, a narrow page and the connection form", { ski
 
   it("in a narrow window the place, the open tab and the views of the object stay in sight", async () => {
     // Set up: details open and the explorer widened, so the page is narrow.
-    await page.press("i", ["Ctrl"]);
+    // Each step is waited for, as far as it takes from where the tests before
+    // left the explorer.
+    const detailsWereOpen = await page.eval(`!!document.querySelector('.details')`);
+    if (!detailsWereOpen) await page.press("i", ["Ctrl"]);
     await page.waitFor(`document.querySelector('.details')`);
     await page.eval(`document.getElementById('splitter').focus()`);
-    for (let i = 0; i < 4; i++) await page.press("ArrowRight", ["Shift"]);
+    let steps = 0;
+    while (steps < 12 && !(await page.eval(`document.getElementById('panel').clientWidth < 620`))) {
+      const before = await page.eval(`document.getElementById('panel').clientWidth`);
+      await page.press("ArrowRight", ["Shift"]);
+      steps++;
+      await page.waitFor(
+        `document.getElementById('panel').clientWidth !== ${before}`,
+        3000,
+        "the explorer widens",
+      );
+    }
     await page.waitFor(`document.getElementById('panel').clientWidth < 620`, 3000, "a narrow page");
     // Expect: each ends inside the page's width, once the rows have been drawn for it.
     await page.waitFor(`(() => { const right = document.getElementById('panel').getBoundingClientRect().right + 1;
       return ['.place.here', '.tab.on', '.views', '.place-side'].filter(one => document.querySelector(one).getBoundingClientRect().right > right).length === 0; })()`);
-    for (let i = 0; i < 4; i++) await page.press("ArrowLeft", ["Shift"]);
-    await page.press("i", ["Ctrl"]);
+    for (let i = 0; i < steps; i++) await page.press("ArrowLeft", ["Shift"]);
+    if (!detailsWereOpen) await page.press("i", ["Ctrl"]);
   });
 
   it("the connection form explains its fields in text under them, and nothing is cut", async () => {

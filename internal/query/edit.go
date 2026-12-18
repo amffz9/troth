@@ -8,8 +8,8 @@ import (
 	"unicode/utf8"
 
 	"troth/internal/api"
-	"troth/internal/dialect/tsql"
 	m "troth/internal/model"
+	"troth/internal/sqltext"
 )
 
 // Changing a row of a result whose table and key are proven (source.go). The
@@ -23,26 +23,30 @@ const savepointName = "troth_edit"
 
 // editPlan is a change, written out before anything is sent.
 type editPlan struct {
-	kind   api.RowEditKind
-	run    *run
-	held   *result
-	row    int // of held, for update and delete
-	source *origin
-	// change is the statement with its parameters, followed by a SELECT of the
-	// rows it changed and, for an insert, the identity value it made.
-	change m.QueryBatch
-	shown  string // the statement and its values, as the messages show it
-	// reread reads the row back by its key; key holds the key's values, and
-	// identity is the key column whose value the server gives, or -1.
-	reread   string
+	kind    api.RowEditKind
+	run     *run
+	held    *result
+	row     int // of held, for update and delete
+	source  *origin
+	dialect Dialect
+	table   string // as the statements name it
+	// change is the statement with its parameters, written so that the
+	// answer counts the rows it touched (Dialect.Counted), which counted
+	// reads.
+	change  m.QueryBatch
+	counted func(*editHeard) (int64, string)
+	shown   string // the statement and its values, as the messages show it
+	// key holds the values that find the row again afterwards, and identity
+	// is the key column whose value the server gives, or -1.
 	key      []keyValue
 	identity int
 	look     string // a SELECT of the row with literals, for the notice after a lost commit
+	numbered int    // parameters written so far
 }
 
 type keyValue struct {
 	column int // of the result
-	param  m.QueryParameter
+	text   string
 }
 
 // EditRow checks a change and starts it.
@@ -104,9 +108,11 @@ func (t *tab) planEdit(wanted api.RowEdit) (*editPlan, error) {
 	case source.view.Fixed != "":
 		return nil, errors.New(strings.TrimSuffix(source.view.Fixed, "."))
 	}
-	plan := &editPlan{kind: wanted.Kind, run: t.run, held: held, row: wanted.Row, source: source, identity: -1}
-	table := tsql.FullName(source.database, source.view.Object.Schema, source.view.Object.Name)
-	var statement string
+	d := dialectOr(source.dialect)
+	plan := &editPlan{kind: wanted.Kind, run: t.run, held: held, row: wanted.Row, source: source, identity: -1, dialect: d}
+	plan.table = d.Table(source.database, source.view.Object.Schema, source.view.Object.Name)
+	column := func(at int) string { return d.Text().Quote(source.columns[at].Name) }
+	change := rowChange{table: plan.table}
 	var params []m.QueryParameter
 	switch wanted.Kind {
 	case api.EditUpdate, api.EditDelete:
@@ -114,54 +120,66 @@ func (t *tab) planEdit(wanted api.RowEdit) (*editPlan, error) {
 			return nil, errors.New(strings.TrimSuffix(why, "."))
 		}
 		where, keyParams := plan.keyCondition(held, row)
+		change.where = where
 		if wanted.Kind == api.EditDelete {
-			statement = fmt.Sprintf("DELETE FROM %s\nWHERE %s;", table, where)
+			change.statement = fmt.Sprintf("DELETE FROM %s\nWHERE %s;", plan.table, where)
 			params = keyParams
 			break
 		}
-		sets, values, err := plan.values(held, wanted.Values, "v")
+		values, err := plan.values(held, wanted.Values)
 		if err != nil {
 			return nil, err
 		}
 		var assignments []string
-		for i, value := range values {
-			assignments = append(assignments, tsql.QuoteIdent(source.columns[value.column].Name)+" = "+sets[i])
+		for _, value := range values {
+			assignments = append(assignments, column(value.column)+" = "+value.written)
 		}
-		statement = fmt.Sprintf("UPDATE %s\nSET %s\nWHERE %s;", table, strings.Join(assignments, ", "), where)
+		change.statement = fmt.Sprintf("UPDATE %s\nSET %s\nWHERE %s;", plan.table, strings.Join(assignments, ", "), where)
+		change.update = true
 		params = append(values.params(), keyParams...)
 		plan.keyAfter(values)
 	case api.EditInsert:
 		if why, _ := newColumns(source, held); why != "" {
 			return nil, errors.New(strings.TrimSuffix(why, "."))
 		}
-		sets, values, err := plan.values(held, wanted.Values, "v")
+		values, err := plan.values(held, wanted.Values)
 		if err != nil {
 			return nil, err
 		}
-		statement = fmt.Sprintf("INSERT INTO %s DEFAULT VALUES;", table)
-		if len(values) > 0 {
-			var names []string
-			for _, value := range values {
-				names = append(names, tsql.QuoteIdent(source.columns[value.column].Name))
-			}
-			statement = fmt.Sprintf("INSERT INTO %s (%s)\nVALUES (%s);", table, strings.Join(names, ", "), strings.Join(sets, ", "))
+		change.statement = fmt.Sprintf("INSERT INTO %s DEFAULT VALUES;", plan.table)
+		if d.Text() == sqltext.MySQL {
+			change.statement = fmt.Sprintf("INSERT INTO %s () VALUES ();", plan.table)
 		}
+		if len(values) > 0 {
+			var names, written []string
+			for _, value := range values {
+				names, written = append(names, column(value.column)), append(written, value.written)
+			}
+			change.statement = fmt.Sprintf("INSERT INTO %s (%s)\nVALUES (%s);", plan.table, strings.Join(names, ", "), strings.Join(written, ", "))
+		}
+		change.insert = true
 		params = values.params()
 		plan.keyOfNew(values)
+		if plan.identity >= 0 {
+			change.identity = column(plan.key[plan.identity].column)
+		}
 	default:
 		return nil, errors.New("there is no such change")
 	}
-	plan.change = m.QueryBatch{Text: statement + "\nSELECT @@ROWCOUNT AS [rows], SCOPE_IDENTITY() AS [id];", Parameters: params}
-	plan.shown = statement + valuesComment(params)
-	plan.writeReread(table)
+	text, counted := d.Counted(change)
+	plan.change, plan.counted = m.QueryBatch{Text: text, Parameters: params}, counted
+	plan.shown = change.statement + valuesComment(d, params)
+	plan.writeLook()
 	return plan, nil
 }
 
 // cellValue is a new value for one column, ready to be sent.
 type cellValue struct {
-	column int
-	param  m.QueryParameter
-	null   bool
+	column  int
+	text    string
+	written string            // as the statement has it
+	param   *m.QueryParameter // nil for NULL and literals
+	null    bool
 }
 
 type cellValues []cellValue
@@ -169,30 +187,35 @@ type cellValues []cellValue
 func (values cellValues) params() []m.QueryParameter {
 	var params []m.QueryParameter
 	for _, value := range values {
-		if !value.null {
-			params = append(params, value.param)
+		if value.param != nil {
+			params = append(params, *value.param)
 		}
 	}
 	return params
 }
 
+// value writes one value of the change, the number-th of its kind (prefix).
+func (p *editPlan) value(prefix string, number int, text, columnType string) (string, *m.QueryParameter) {
+	p.numbered++
+	return p.dialect.Value(p.dialect.ParameterName(prefix, number, p.numbered), text, columnType)
+}
+
 // values checks the new values of a change and returns how each is written.
-func (p *editPlan) values(held *result, given []api.CellValue, prefix string) ([]string, cellValues, error) {
-	var written []string
+func (p *editPlan) values(held *result, given []api.CellValue) (cellValues, error) {
 	var values cellValues
 	seen := map[string]bool{}
 	for _, value := range given {
 		if value.Column < 0 || value.Column >= len(held.columns) {
-			return nil, nil, errors.New("there is no such column")
+			return nil, errors.New("there is no such column")
 		}
 		why := ""
 		if table := p.source.columns[value.Column]; table == nil {
 			why = cellFixed(p.source, held, -1, value.Column)
 		} else {
-			why = columnFixed(table)
+			why = p.source.columnFixed(table)
 		}
 		if why != "" {
-			return nil, nil, errors.New(strings.TrimSuffix(why, "."))
+			return nil, errors.New(strings.TrimSuffix(why, "."))
 		}
 		name := strings.ToLower(p.source.columns[value.Column].Name)
 		if seen[name] {
@@ -200,46 +223,22 @@ func (p *editPlan) values(held *result, given []api.CellValue, prefix string) ([
 		}
 		seen[name] = true
 		if p.kind == api.EditUpdate && p.held.isCut(p.row, value.Column) {
-			return nil, nil, errors.New("this value is longer than what Troth holds, so it cannot be changed here")
+			return nil, errors.New("this value is longer than what Troth holds, so it cannot be changed here")
 		}
 		if value.Null {
 			if !p.source.columns[value.Column].Nullable {
-				return nil, nil, fmt.Errorf("%s does not take NULL", p.source.columns[value.Column].Name)
+				return nil, fmt.Errorf("%s does not take NULL", p.source.columns[value.Column].Name)
 			}
-			written = append(written, "NULL")
-			values = append(values, cellValue{column: value.Column, null: true})
+			values = append(values, cellValue{column: value.Column, written: "NULL", null: true})
 			continue
 		}
-		expression, param := asParameter(fmt.Sprintf("%s%d", prefix, len(values)+1), value.Text, held.columns[value.Column].Type)
-		written = append(written, expression)
-		values = append(values, cellValue{column: value.Column, param: param})
+		written, param := p.value("v", len(values)+1, value.Text, held.columns[value.Column].Type)
+		values = append(values, cellValue{column: value.Column, text: value.Text, written: written, param: param})
 	}
 	if len(values) == 0 && p.kind == api.EditUpdate {
-		return nil, nil, errors.New("there is nothing to change")
+		return nil, errors.New("there is nothing to change")
 	}
-	return written, values, nil
-}
-
-// asParameter sends a value as text, which the server converts to the
-// column's type where it meets it. Two kinds of column need help: bytes are
-// read from their 0x... text, and datetime is written in the one form that
-// every language of a session reads alike.
-func asParameter(name, text, columnType string) (string, m.QueryParameter) {
-	expression := "@" + name
-	switch {
-	case tsql.IsBytesType(columnType):
-		expression = "CONVERT(varbinary(max), @" + name + ", 1)"
-	case tsql.IsOldDateType(columnType):
-		text = tsql.DateText(text)
-	}
-	kind := m.ParamNText
-	switch tsql.BaseType(columnType) {
-	case "char", "varchar", "text":
-		if isASCII(text) {
-			kind = m.ParamText // so that an index of the column can be used
-		}
-	}
-	return expression, m.QueryParameter{Name: name, Kind: kind, Text: text}
+	return values, nil
 }
 
 // keyCondition finds the row by its whole key, with the values it has now.
@@ -247,10 +246,12 @@ func (p *editPlan) keyCondition(held *result, row []m.QueryValue) (string, []m.Q
 	var conditions []string
 	var params []m.QueryParameter
 	for i, column := range p.source.view.Key.Columns {
-		expression, param := asParameter(fmt.Sprintf("k%d", i+1), *row[column], held.columns[column].Type)
-		conditions = append(conditions, tsql.QuoteIdent(p.source.columns[column].Name)+" = "+expression)
-		params = append(params, param)
-		p.key = append(p.key, keyValue{column: column, param: param})
+		written, param := p.value("k", i+1, *row[column], held.columns[column].Type)
+		conditions = append(conditions, p.dialect.Text().Quote(p.source.columns[column].Name)+" = "+written)
+		if param != nil {
+			params = append(params, *param)
+		}
+		p.key = append(p.key, keyValue{column: column, text: *row[column]})
 	}
 	return strings.Join(conditions, " AND "), params
 }
@@ -264,9 +265,7 @@ func (p *editPlan) keyAfter(values cellValues) {
 					p.key = nil // a key of NULL finds nothing
 					return
 				}
-				param := value.param
-				param.Name = key.param.Name
-				p.key[i].param = param
+				p.key[i].text = value.text
 			}
 		}
 	}
@@ -275,64 +274,80 @@ func (p *editPlan) keyAfter(values cellValues) {
 // keyOfNew finds the key of a new row: from its values, or the identity
 // value the server gives it.
 func (p *editPlan) keyOfNew(values cellValues) {
-	for i, column := range p.source.view.Key.Columns {
-		name := fmt.Sprintf("k%d", i+1)
+	for _, column := range p.source.view.Key.Columns {
 		found := false
 		for _, value := range values {
 			if strings.EqualFold(p.source.columns[value.column].Name, p.source.columns[column].Name) && !value.null {
-				param := value.param
-				param.Name = name
-				p.key = append(p.key, keyValue{column: column, param: param})
+				p.key = append(p.key, keyValue{column: column, text: value.text})
 				found = true
 			}
 		}
 		if !found && p.source.columns[column].Identity && p.identity < 0 {
 			p.identity = len(p.key)
-			p.key = append(p.key, keyValue{column: column, param: m.QueryParameter{Name: name, Kind: m.ParamDecimal}})
+			p.key = append(p.key, keyValue{column: column})
 			found = true
 		}
 		if !found {
 			p.key = nil // the server makes up a value that Troth does not learn
+			p.identity = -1
 			return
 		}
 	}
 }
 
-// writeReread writes the SELECT that reads the row back by its key, and the
-// same with literals for the notice after a lost commit.
-func (p *editPlan) writeReread(table string) {
+// reread writes the SELECT that reads the row back by its key, with the
+// identity value the server gave, if the key has one.
+func (p *editPlan) reread(identity string) m.QueryBatch {
 	if p.kind == api.EditDelete || len(p.key) == 0 {
-		return
+		return m.QueryBatch{}
 	}
-	var columns, conditions, literal []string
+	d := p.dialect
+	var columns, conditions []string
+	var params []m.QueryParameter
 	seen := map[string]bool{}
 	for _, column := range p.source.columns {
 		if column != nil && !seen[strings.ToLower(column.Name)] {
 			seen[strings.ToLower(column.Name)] = true
-			columns = append(columns, tsql.QuoteIdent(column.Name))
+			columns = append(columns, d.Text().Quote(column.Name))
 		}
 	}
+	for i, key := range p.key {
+		text := key.text
+		if i == p.identity {
+			text = identity
+		}
+		written, param := d.Value(d.ParameterName("k", i+1, i+1), text, p.held.columns[key.column].Type)
+		conditions = append(conditions, d.Text().Quote(p.source.columns[key.column].Name)+" = "+written)
+		if param != nil {
+			params = append(params, *param)
+		}
+	}
+	text := fmt.Sprintf("SELECT %s\nFROM %s\nWHERE %s;", strings.Join(columns, ", "), p.table, strings.Join(conditions, " AND "))
+	return m.QueryBatch{Text: text, Parameters: params}
+}
+
+// writeLook writes the SELECT of the row with literals, for the notice after
+// a lost commit.
+func (p *editPlan) writeLook() {
+	if p.kind == api.EditDelete || len(p.key) == 0 || p.identity >= 0 {
+		return
+	}
+	var literal []string
 	for _, key := range p.key {
-		columnType := p.held.columns[key.column].Type
-		name := tsql.QuoteIdent(p.source.columns[key.column].Name)
-		expression, _ := asParameter(key.param.Name, "", columnType)
-		conditions = append(conditions, name+" = "+expression)
-		literal = append(literal, name+" = "+tsql.Literal(key.param.Text, columnType))
+		name := p.dialect.Text().Quote(p.source.columns[key.column].Name)
+		literal = append(literal, name+" = "+p.dialect.Literal(key.text, p.held.columns[key.column].Type))
 	}
-	p.reread = fmt.Sprintf("SELECT %s\nFROM %s\nWHERE %s;", strings.Join(columns, ", "), table, strings.Join(conditions, " AND "))
-	if p.identity < 0 {
-		p.look = fmt.Sprintf("-- The row that the change was about.\nSELECT *\nFROM %s\nWHERE %s;\n", table, strings.Join(literal, " AND "))
-	}
+	p.look = fmt.Sprintf("-- The row that the change was about.\nSELECT *\nFROM %s\nWHERE %s;\n", p.table, strings.Join(literal, " AND "))
 }
 
 // valuesComment writes the values of a change after it, as SQL would.
-func valuesComment(params []m.QueryParameter) string {
+func valuesComment(d Dialect, params []m.QueryParameter) string {
 	if len(params) == 0 {
 		return ""
 	}
 	var shown []string
 	for _, param := range params {
-		shown = append(shown, "@"+param.Name+" = "+shortLiteral(param))
+		shown = append(shown, d.Shown(param.Name)+" = "+shortLiteral(d, param))
 	}
 	// A value can hold a line break, which would end the comment.
 	return "\n-- " + strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(strings.Join(shown, ", "))
@@ -340,14 +355,17 @@ func valuesComment(params []m.QueryParameter) string {
 
 const longestShownValue = 200
 
-func shortLiteral(param m.QueryParameter) string {
+func shortLiteral(d Dialect, param m.QueryParameter) string {
 	text := param.Text
 	if utf8.RuneCountInString(text) > longestShownValue {
 		text = string([]rune(text)[:longestShownValue]) + "…"
 	}
 	text = strings.ReplaceAll(text, "'", "''")
-	if param.Kind == m.ParamText {
-		return "'" + text + "'"
+	switch {
+	case param.Kind == m.ParamBytes:
+		return "0x" + text
+	case param.Kind == m.ParamNText && d.Text().IsTSQL():
+		return "N'" + text + "'"
 	}
-	return "N'" + text + "'"
+	return "'" + text + "'"
 }

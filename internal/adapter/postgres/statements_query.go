@@ -29,11 +29,14 @@ WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()`
 
 // rightsSQL lists what the current role may change here, as (what, count,
 // example) rows; query.go puts them into words. It is empty when the server
-// refuses every change: a standby, or a transaction that is read-only. Rights
+// refuses every change: a standby. A read-only transaction does not count:
+// the careful session's default_transaction_read_only is Troth's own setting,
+// which the role could switch off, so it says nothing of what the role may
+// do (model.QuerySession.Rights). Rights
 // that come from membership in another role are included (has_*_privilege
 // and pg_has_role look through memberships).
 const rightsSQL = `WITH writable AS (
-  SELECT NOT pg_catalog.pg_is_in_recovery() AND pg_catalog.current_setting('transaction_read_only') OPERATOR(pg_catalog.=) 'off' AS yes
+  SELECT NOT pg_catalog.pg_is_in_recovery() AS yes
 ), me AS (
   SELECT r.rolsuper, r.rolcreatedb, r.rolcreaterole FROM pg_catalog.pg_roles AS r WHERE r.rolname OPERATOR(pg_catalog.=) current_user
 ), relations AS (

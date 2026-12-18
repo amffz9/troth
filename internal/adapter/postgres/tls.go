@@ -31,7 +31,13 @@ import (
 //
 // A server that answers the SSLRequest with 'N' has no TLS. That is refused
 // under verify and pin-first-use; under trust-unverified the login is made
-// again without TLS (transport.go), and the TLS state says so.
+// again without TLS (transport.go), and the TLS state says so. That login
+// never sends the password: a server that asks for it in clear text or as an
+// MD5 hash is refused, and SCRAM proves it without sending it. Someone in the
+// middle still sees every statement and row, and could try to guess the
+// password from the SCRAM exchange. Over TLS with a certificate that is not
+// verified, a server that asks for the password in clear text gets it, and so
+// does whoever holds that certificate; only verify and pin prevent that.
 
 type tlsPolicy struct {
 	mode   model.TLSPolicy
@@ -102,7 +108,7 @@ func (t *transport) checkCertificate(state tls.ConnectionState) error {
 // tlsState describes one session's connection in plain words (§3.1).
 func (t *transport) tlsState(link linkEvidence) (description string) {
 	if link.plain {
-		return "NOT encrypted: the server does not offer TLS; allowed only because the profile trusts unverified connections"
+		return "NOT encrypted: the server does not offer TLS; allowed only because the profile trusts unverified connections. The password is not sent, but statements and rows can be read on the way"
 	}
 	version := tls.VersionName(link.tlsVersion)
 	switch t.policy.mode {

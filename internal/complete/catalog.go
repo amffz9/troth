@@ -1,15 +1,32 @@
 package complete
 
 import (
+	"slices"
 	"strings"
 
 	m "troth/internal/model"
+	"troth/internal/sqltext"
 )
 
 // Catalog is what is held of one connection, as seen from a query tab.
 type Catalog struct {
 	User      string
 	Databases []Database
+	// Dialect is the engine's (sqltext.DialectOf); nil is T-SQL's.
+	Dialect *sqltext.Dialect
+}
+
+// prepared returns the catalog with its dialect given to each database. The
+// caller's databases are not changed.
+func (c Catalog) prepared() Catalog {
+	if c.Dialect == nil {
+		c.Dialect = sqltext.TSQL
+	}
+	c.Databases = slices.Clone(c.Databases)
+	for i := range c.Databases {
+		c.Databases[i].dialect = c.Dialect
+	}
+	return c
 }
 
 // Database is one database of the connection.
@@ -24,6 +41,8 @@ type Database struct {
 	Old string
 	// OnlyVisible is set when the login may not see everything.
 	OnlyVisible bool
+
+	dialect *sqltext.Dialect // the catalog's (prepared)
 }
 
 func (c Catalog) own() *Database {
@@ -44,13 +63,24 @@ func (c Catalog) database(name string) *Database {
 	return nil
 }
 
-const standardSchema = "dbo"
-
+// defaultSchema is where a name without a schema is looked for first: the
+// login's, or else the engine's (dbo, public). MySQL and SQLite have none.
 func (d *Database) defaultSchema() string {
-	if d.Names != nil && d.Names.DefaultSchema != "" {
+	switch {
+	case !d.dialect.Schemas:
+		return ""
+	case d.Names != nil && d.Names.DefaultSchema != "":
 		return d.Names.DefaultSchema
 	}
-	return standardSchema
+	return d.dialect.DefaultSchema
+}
+
+// standardSchema is where a name without a schema is looked for next.
+func (d *Database) standardSchema() string {
+	if !d.dialect.Schemas {
+		return ""
+	}
+	return d.dialect.DefaultSchema
 }
 
 func (d *Database) schemas() []string {

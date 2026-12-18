@@ -46,7 +46,7 @@ type reader struct {
 // read runs content inside one read transaction and returns the evidence. A
 // nil content reads only the stamp, as Probe does.
 func (c *conn) read(ctx context.Context, db model.DatabaseRef, statementID string, content func(*reader) error) (model.ReadEvidence, error) {
-	evidence := model.ReadEvidence{StatementID: statementID, StartedAt: time.Now()}
+	evidence := model.ReadEvidence{StatementID: statementID, Method: model.ReadSnapshot, StartedAt: time.Now()}
 	if c.isClosed() {
 		return evidence, errConnectionClosed
 	}

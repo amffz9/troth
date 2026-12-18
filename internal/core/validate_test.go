@@ -60,7 +60,7 @@ func TestDetailChildrenAreValidated(t *testing.T) {
 			Triggers: []m.Trigger{{Key: child(m.ClassTrigger, "40"), Name: "TR"}},
 		}
 	}
-	if err := validateDetail(base(), ref, object, "q"); err != nil {
+	if err := validateDetail(base(), ref, sqlServer, "q"); err != nil {
 		t.Fatalf("setup: a consistent detail is accepted: %v", err)
 	}
 	cases := map[string]func(*m.ObjectDetail){
@@ -83,8 +83,28 @@ func TestDetailChildrenAreValidated(t *testing.T) {
 	for name, change := range cases {
 		detail := base()
 		change(&detail)
-		if err := validateDetail(detail, ref, object, "q"); err == nil {
+		if err := validateDetail(detail, ref, sqlServer, "q"); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+var sqlServer, _ = m.EngineOf(m.EngineSQLServer)
+
+// A table without columns is legal only where the engine says so: PostgreSQL
+// has CREATE TABLE t (). Elsewhere it is a read that went wrong.
+func TestTableWithoutColumnsOnlyWhereLegal(t *testing.T) {
+	ref := m.DatabaseRef{Profile: "p", ID: "db"}
+	for _, class := range []m.Class{m.ClassTable, m.ClassView} {
+		empty := m.ObjectDetail{Object: m.Object{Key: m.ObjectKey{DB: "db", Class: class, ID: "10"}, Schema: "s", Name: "t"}}
+		for _, engine := range m.Engines() {
+			err := validateDetail(empty, ref, engine, "q")
+			if engine.EmptyTables != (err == nil) {
+				t.Errorf("%s %s without columns: %v", engine.ID, class, err)
+			}
+		}
+	}
+	if postgres, _ := m.EngineOf(m.EnginePostgres); !postgres.EmptyTables {
+		t.Error("PostgreSQL must accept CREATE TABLE t ()")
 	}
 }

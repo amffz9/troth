@@ -15,10 +15,12 @@ const maxItems = 300
 
 // At returns the suggestions for one place of a text.
 func At(wanted api.CompletionWanted, catalog Catalog) api.Completion {
-	a := &answer{catalog: catalog, own: catalog.own(), fullNames: wanted.FullNames, lowerCase: writesLowerCase(wanted.Text)}
-	a.place = find(wanted.Text, sqltext.ByteAt(wanted.Text, wanted.At))
+	catalog = catalog.prepared()
+	d := catalog.Dialect
+	a := &answer{catalog: catalog, own: catalog.own(), d: d, words: wordsOf(d), fullNames: wanted.FullNames, lowerCase: writesLowerCase(d, wanted.Text)}
+	a.place = find(d, wanted.Text, sqltext.ByteAt(wanted.Text, wanted.At))
 	if a.own != nil {
-		a.movedTo = databaseOfUse(wanted.Text, a.place.from, a.own.Name)
+		a.movedTo = databaseOfUse(d, wanted.Text, a.place.from, a.own.Name)
 		a.scope = a.findScope()
 		a.fill()
 	}
@@ -33,6 +35,8 @@ type answer struct {
 	api.Completion
 	catalog   Catalog
 	own       *Database
+	d         *sqltext.Dialect
+	words     *wordSet
 	place     place
 	scope     scope
 	fullNames bool
@@ -42,6 +46,8 @@ type answer struct {
 	// run only a part of the text.
 	movedTo string
 	ranks   []float64
+	// routines is where each routine's name was offered (overloads.go).
+	routines map[string]int
 }
 
 // Ranks of the groups: the lowest is shown first. Within a group a better match
@@ -153,8 +159,8 @@ func beginsWord(name, lowName string, at int) bool {
 }
 
 // writesLowerCase reports a text whose first keyword is in small letters.
-func writesLowerCase(text string) bool {
-	for _, token := range sqltext.Tokens(text) {
+func writesLowerCase(d *sqltext.Dialect, text string) bool {
+	for _, token := range d.Tokens(text) {
 		if token.IsKeyword() && len(token.Text) > 2 {
 			return token.Text == strings.ToLower(token.Text)
 		}
@@ -167,18 +173,18 @@ func (a *answer) fill() {
 	clause := a.place.state.Clause
 	switch a.place.expects {
 	case statementStart:
-		a.keywords(startWords, rankExact)
+		a.keywords(a.words.start, rankExact)
 	case somethingUnknown:
-		a.keywords(anyWords, rankExact)
+		a.keywords(a.words.any, rankExact)
 		a.leaveOut("Tables and columns", "Troth cannot place the text here, so it offers keywords only.")
 	case afterSource:
 		// An alias can be typed here too. A single letter is one, rather than
 		// the beginning of a keyword.
 		if len(a.place.typed) != 1 {
-			a.keywords(sourceWords, rankExact)
+			a.keywords(a.words.source, rankExact)
 		}
 	case afterValue:
-		a.keywords(wordsAfterValue[clause], rankExact)
+		a.keywords(a.words.afterValue[clause], rankExact)
 	case databaseName:
 		a.databases(rankFirst, ";")
 	case procedureName:
@@ -195,10 +201,10 @@ func (a *answer) fill() {
 	case columnName:
 		a.columns()
 		if a.place.typed != "" {
-			a.keywords(wordsInside[clause], rankKeyword)
+			a.keywords(a.words.inside[clause], rankKeyword)
 		}
 	case typeName:
-		for _, name := range dataTypes {
+		for _, name := range a.words.types {
 			a.offer(rankFirst, name, api.Suggestion{Kind: api.SuggestType, Label: name, Insert: name})
 		}
 	}

@@ -335,6 +335,9 @@ func (w *writer) indexStatement(index m.Index) (string, bool) {
 		switch part.Kind {
 		case m.PartColumn:
 			text := quote.Name(part.Text)
+			if part.Collation != "" {
+				text += " COLLATE " + quote.Name(part.Collation)
+			}
 			if part.Descending {
 				text += " DESC"
 			}

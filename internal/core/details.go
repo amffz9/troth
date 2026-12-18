@@ -11,17 +11,6 @@ import (
 	m "troth/internal/model"
 )
 
-// Limits stated for every SQL Server read (section 5.2). Shown, never hidden.
-var sqlServerLimits = []string{
-	"SQL Server does not version its catalog. The content was read twice in one batch and both passes matched, so there was a moment at which all of it was true together, unless a change was made and undone between the passes.",
-	"The modification date is used only as a hint; it is never used to accept a read or to skip one.",
-	"A copy of a database's data volume cannot be told apart from the original: equal evidence does not prove it is the same database.",
-}
-
-// unreadKinds is stated for every object, because nothing in the read itself
-// would show that the object has any of these.
-const unreadKinds = "Not read in this version, so their absence here means nothing: extended properties, permissions, user-created statistics and full-text indexes."
-
 // Details describes a connection, a database or an object (section 7). No I/O.
 func (c *Core) Details(ctx context.Context, profileID m.ProfileID, databaseID m.DatabaseID, key *m.ObjectKey) (api.DetailsView, error) {
 	c.mu.Lock()
@@ -41,14 +30,25 @@ func (c *Core) Details(ctx context.Context, profileID m.ProfileID, databaseID m.
 	}
 	view.Title = profile.settings.Label + " > " + database.name
 	addDatabaseFields(view, profile, database)
-	view.Limits = append(view.Limits, sqlServerLimits...)
+	engine := profile.settings.Engine
 	unit := database.names
 	if key != nil {
-		view.Limits = append(view.Limits, unreadKinds)
 		unit = database.details[*key]
 		if unit != nil && unit.detail != nil {
-			view.Title += " > " + unit.detail.Object.Schema + "." + unit.detail.Object.Name
+			view.Title += " > " + strings.TrimPrefix(unit.detail.Object.Schema+".", ".") + unit.detail.Object.Label()
 		}
+	}
+	// The limits are those of the read shown, or of the names when the
+	// object was not read: MySQL and MariaDB read in different ways.
+	method := m.ReadMethod("")
+	for _, shown := range []*unitState{unit, database.names} {
+		if shown != nil && shown.hasData && method == "" {
+			method = shown.evidence.Method
+		}
+	}
+	view.Limits = append(view.Limits, readLimits(engine, method)...)
+	if key != nil {
+		view.Limits = append(view.Limits, unreadKinds(engine))
 	}
 	addReadFields(view, unit)
 	return *view, nil
@@ -114,7 +114,7 @@ func addDatabaseFields(view *api.DetailsView, profile *profileState, database *d
 	}
 	if database.observed != nil {
 		addField(view, "Observed evidence", evidenceText(*database.observed))
-		addField(view, "Evidence strength", strength(database.observed))
+		addField(view, "Evidence strength", strength(profile.settings.Engine, database.observed))
 	}
 	if known := database.known; known != nil {
 		addField(view, "Remembered evidence", evidenceText(known.Evidence))
@@ -126,7 +126,7 @@ func addDatabaseFields(view *api.DetailsView, profile *profileState, database *d
 	}
 	addField(view, "Availability", string(database.availability)+" "+database.engineState)
 	if database.coverage == m.CoverageFull {
-		addField(view, "Coverage", "full: the login is sysadmin or enters as dbo")
+		addField(view, "Coverage", fullCoverageWord(profile.settings.Engine))
 	} else {
 		addField(view, "Coverage", "not proven: only what this login can see is listed; the number of hidden objects is unknown")
 	}
@@ -139,7 +139,7 @@ func addReadFields(view *api.DetailsView, unit *unitState) {
 		return
 	}
 	addField(view, "Read at", unit.readStart.Format("2006-01-02 15:04:05"))
-	addField(view, "Consistency", "read twice in one batch; both passes matched")
+	addField(view, "Consistency", consistencyWord(unit.evidence.Method))
 	addField(view, "Session", fmt.Sprintf("%d", unit.evidence.Stamp.SessionID))
 	view.Statement = unit.evidence.StatementSQL
 	if unit.evidence.StatementID != "" {

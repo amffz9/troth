@@ -150,7 +150,7 @@ func (c *conn) read(ctx context.Context, op string, ref m.DatabaseRef, content f
 	if err != nil {
 		return nil, m.ReadEvidence{}, err
 	}
-	evidence := m.ReadEvidence{StatementID: "fake." + op, StatementSQL: "-- fake " + op + " batch", StartedAt: c.s.clock.Now()}
+	evidence := m.ReadEvidence{StatementID: "fake." + op, StatementSQL: "-- fake " + op + " batch", Method: m.ReadTwoPass, StartedAt: c.s.clock.Now()}
 	evidence.Stamp = c.stamp(database)
 	if err := c.point(ctx, op+":after-stamp", ref.Name); err != nil {
 		return nil, m.ReadEvidence{}, err

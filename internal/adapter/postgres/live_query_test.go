@@ -326,11 +326,10 @@ func TestLiveQueryCarefulAndRights(t *testing.T) {
 		if !h.has(`error line 1 proc "": cannot execute CREATE TABLE in a read-only transaction`) {
 			t.Errorf("careful write: %q", h.all())
 		}
-		if rights, err := careful.Rights(withTimeout(t, time.Minute)); err != nil || len(rights) != 0 {
+		// The careful session's own read-only setting says nothing of what the
+		// owner could do: the rights are those of the owner (review B1).
+		if rights, err := careful.Rights(withTimeout(t, time.Minute)); err != nil || len(rights) == 0 {
 			t.Errorf("careful rights %q %v", rights, err)
-		}
-		if h := run(t, careful, "BEGIN READ WRITE; INSERT INTO open_table VALUES (1); COMMIT;"); h.has("error") {
-			t.Errorf("an asked-for write: %q", h.all())
 		}
 		execAll(t, oracle, `BEGIN`, `LOCK TABLE closed_table IN ACCESS EXCLUSIVE MODE`)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"troth/internal/api"
 	"troth/internal/config"
@@ -59,6 +60,7 @@ func captureLocked(profile *profileState, database *databaseState, unit *unitSta
 		ref:           database.ref(profile.settings.ID),
 		conn:          profile.conn,
 	}
+	captured.engine, _ = m.EngineOf(profile.settings.Engine)
 	if unit.ref.kind != kindNames {
 		if object, ok := database.lookup(unit.ref.key); ok {
 			captured.expect = &object
@@ -304,7 +306,7 @@ func checkContent(read payload, captured ticket) (payload, string, error) {
 		}
 		read.names = &checked
 	case kindDetail:
-		if invalid := validateDetail(*read.detail, captured.ref, captured.unit.key, statement); invalid != nil {
+		if invalid := validateDetail(*read.detail, captured.ref, captured.engine, statement); invalid != nil {
 			return payload{}, "", invalid
 		}
 	case kindSource:
@@ -365,8 +367,10 @@ func connectionLost(kind m.ErrorKind) bool {
 	return false
 }
 
-// transportFor describes a connection failure for the connection view.
-func transportFor(err error) (api.Transport, string) {
+// transportFor describes a connection failure for the connection view. An
+// engine without a server has no port: there, "engine silent" means that the
+// file is there but holds no database of the kind, or an encrypted one.
+func transportFor(engineID string, err error) (api.Transport, string) {
 	var modelErr *m.Error
 	if !errors.As(err, &modelErr) {
 		return api.Unreachable, "unreachable: " + unknownErrorText(err)
@@ -379,6 +383,9 @@ func transportFor(err error) (api.Transport, string) {
 	}
 	switch modelErr.Kind {
 	case m.ErrEngineSilent:
+		if engine, _ := m.EngineOf(engineID); engine.FileBased {
+			return api.EngineSilent, fileNotDatabase(engine, modelErr.Message)
+		}
 		return api.EngineSilent, text("the port answers but no database engine does")
 	case m.ErrLoginRefused:
 		return api.LoginRefused, text("login refused")
@@ -390,6 +397,19 @@ func transportFor(err error) (api.Transport, string) {
 		return api.Unreachable, text("no answer within the limit")
 	}
 	return api.Unreachable, text("unreachable")
+}
+
+// fileNotDatabase words "engine silent" for a file. The adapter's message
+// already says it when it says "not a"; otherwise it follows the core's words.
+func fileNotDatabase(engine m.EngineInfo, message string) string {
+	words := "the file is not a " + engine.Name + " database, or it is encrypted"
+	switch {
+	case message == "":
+		return words
+	case strings.Contains(message, "not a "+engine.Name+" database"):
+		return message
+	}
+	return words + ": " + message
 }
 
 // finishFlightLocked ends a flight, releases units beyond the memory limit and

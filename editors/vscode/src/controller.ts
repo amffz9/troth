@@ -49,6 +49,9 @@ export class Troth implements vscode.Disposable {
   private readonly out: vscode.OutputChannel;
   private readonly rules: RulesSync;
 
+  /** Set only when VS Code runs the extension's own tests (see demo()). */
+  private testMode = false;
+
   constructor() {
     this.out = vscode.window.createOutputChannel('Troth');
     this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
@@ -72,6 +75,7 @@ export class Troth implements vscode.Disposable {
   // ---- lifecycle -------------------------------------------------------
 
   register(context: vscode.ExtensionContext): void {
+    this.testMode = context.extensionMode === vscode.ExtensionMode.Test;
     const reg = (id: string, fn: () => unknown) => this.subs.push(vscode.commands.registerCommand(id, fn));
     reg('troth.showActions', () => this.showActions());
     reg('troth.explainTarget', () => this.explainTarget());
@@ -88,7 +92,7 @@ export class Troth implements vscode.Disposable {
       vscode.workspace.registerTextDocumentContentProvider(TROTH_SCHEME, { provideTextDocumentContent: (uri) => this.objectText(uri) }),
       vscode.window.onDidChangeActiveTextEditor(() => this.scheduleRefresh()),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('troth.path') || e.affectsConfiguration('troth.demo')) void this.restart();
+        if (e.affectsConfiguration('troth.path')) void this.restart();
         else if (e.affectsConfiguration('troth.builders')) void this.configure();
       }),
       vscode.workspace.onDidGrantWorkspaceTrust(() => void this.start()),
@@ -122,8 +126,13 @@ export class Troth implements vscode.Disposable {
     );
   }
 
+  /**
+   * Reach `troth --demo` instead of Troth. Only the extension's own tests can
+   * ask for it, with TROTH_VSCODE_DEMO=1 in the test host's environment; it is
+   * no setting, so no user or workspace can turn it on.
+   */
   private demo(): boolean {
-    return this.settings().inspect<boolean>('demo')?.globalValue === true;
+    return this.testMode && process.env['TROTH_VSCODE_DEMO'] === '1';
   }
 
   private suggestions(language: string): boolean {
@@ -540,23 +549,34 @@ export class Troth implements vscode.Disposable {
     o.show(true);
   }
 
+  /** The protocol form of the workspace folder that holds the current document, if any. */
+  private folderOf(cur: { client: LanguageClient; editor: vscode.TextEditor }): string | undefined {
+    const folder = vscode.workspace.getWorkspaceFolder(cur.editor.document.uri);
+    return folder ? cur.client.code2ProtocolConverter.asUri(folder.uri) : undefined;
+  }
+
+  /**
+   * Asks Troth to approve the document's folder (rootUri), or to give this one
+   * file a database of its own (textDocument). Only the user answers, in Troth.
+   */
   async bind(what: 'folder' | 'file'): Promise<void> {
     const cur = this.current();
     if (!cur) return;
+    const rootUri = this.folderOf(cur);
+    const params = what === 'folder' && rootUri ? { rootUri } : { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } };
     let res: BindingResult;
     try {
-      res = await cur.client.sendRequest<BindingResult>('troth/requestBinding', { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } });
+      res = await cur.client.sendRequest<BindingResult>('troth/requestBinding', params);
     } catch (e) {
       return this.showError(e);
     }
     this.scheduleRefresh();
-    const tail = what === 'file' ? ' A target for this one file is chosen in Troth once the folder is approved.' : '';
     switch (res.state) {
       case 'pending':
-        void vscode.window.showInformationMessage('Troth is waiting for you. Approve this folder in Troth.' + tail, 'Start Troth').then((c) => c && this.startTroth());
+        void vscode.window.showInformationMessage(`Troth is waiting for you. ${res.reason || 'Approve it in Troth.'}`, 'Start Troth').then((c) => c && this.startTroth());
         break;
       case 'bound':
-        void vscode.window.showInformationMessage((res.reason || 'This folder is approved in Troth.') + tail);
+        void vscode.window.showInformationMessage(res.reason || 'This folder is approved in Troth.');
         break;
       default:
         void vscode.window.showWarningMessage(res.reason || 'Troth could not take the request.');
@@ -595,10 +615,21 @@ export class Troth implements vscode.Disposable {
     }
   }
 
+  /** Ends the folder's approval in Troth. Taking access away needs no approval, so it is done at once. */
   async disconnectFolder(): Promise<void> {
-    // The editor link has no request that revokes a folder: Server.RevokeEditorGrant
-    // (internal/editor/lsp/server.go) is reachable from Troth's own window only.
-    void vscode.window.showInformationMessage('Disconnecting a folder is done in Troth, which holds the approval. Remove the folder there; names stop at once.', 'Start Troth').then((c) => c && this.startTroth());
+    const cur = this.current();
+    if (!cur) return;
+    const rootUri = this.folderOf(cur);
+    const params = rootUri ? { rootUri } : { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } };
+    let res: BindingResult;
+    try {
+      res = await cur.client.sendRequest<BindingResult>('troth/disconnectFolder', params);
+    } catch (e) {
+      return this.showError(e);
+    }
+    this.scheduleRefresh();
+    if (res.state === 'unbound') void vscode.window.showInformationMessage(res.reason || 'Troth no longer gives names to this folder.');
+    else void vscode.window.showWarningMessage(res.reason || 'Troth could not disconnect this folder.');
   }
 
   // ---- troth: documents ------------------------------------------------

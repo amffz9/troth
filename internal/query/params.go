@@ -15,25 +15,27 @@ import (
 )
 
 // Placeholders that SQL copied from application code still holds: @Id that
-// the batch does not declare, :id and ?. Each gets a value from the window,
-// typed as an SQL literal, and is sent as a parameter of the driver, never
-// written into the text. :id and ? are not T-SQL, so the text that is sent
-// has @ names in their place; the gate checks that text, as it is sent.
+// the batch does not declare, :id and ?, and in PostgreSQL $1 (sqltext's
+// Placeholders, by dialect). Each gets a value from the window, typed as an
+// SQL literal, and is sent as a parameter of the driver, never written into
+// the text. The text that is sent names each the one way its engine's
+// adapter takes: @name for SQL Server, MySQL and SQLite, $1 for PostgreSQL.
+// The gate checks that text, as it is sent.
 
 // placeholder is one parameter of a text, with every place it stands.
 type placeholder struct {
 	name   string // as the window shows it: @Id, :id, ?1
-	sent   string // its name in the text that is sent, without @
+	sent   string // its name in the text that is sent, without @ or $
 	places []sqltext.Placeholder
 }
 
 // placeholdersOf groups the placeholders of a text by name. Names of
 // variables do not depend on capitals in T-SQL, so neither do these.
-func placeholdersOf(text string) []*placeholder {
+func placeholdersOf(d *sqltext.Dialect, text string) []*placeholder {
 	var found []*placeholder
 	byName := map[string]*placeholder{}
 	questions := 0
-	for _, place := range sqltext.Placeholders(text) {
+	for _, place := range d.Placeholders(text) {
 		name := place.Name
 		if place.Style == sqltext.Question {
 			questions++
@@ -46,16 +48,39 @@ func placeholdersOf(text string) []*placeholder {
 		}
 		byName[key].places = append(byName[key].places, place)
 	}
-	nameSentNames(text, found)
+	if d == sqltext.PostgreSQL {
+		numberSentNames(found)
+	} else {
+		nameSentNames(d, text, found)
+	}
 	return found
+}
+
+// numberSentNames numbers the placeholders for PostgreSQL: $1 keeps its
+// number, and the others take the numbers after the highest.
+func numberSentNames(found []*placeholder) {
+	highest := 0
+	for _, p := range found {
+		if p.places[0].Style == sqltext.Numbered {
+			p.sent = p.name[1:]
+			number, _ := strconv.Atoi(p.sent)
+			highest = max(highest, number)
+		}
+	}
+	for _, p := range found {
+		if p.sent == "" {
+			highest++
+			p.sent = strconv.Itoa(highest)
+		}
+	}
 }
 
 // nameSentNames chooses the @ name that stands for each placeholder in the
 // text that is sent: its own where it has one, else one that no variable of
 // the text has.
-func nameSentNames(text string, found []*placeholder) {
+func nameSentNames(d *sqltext.Dialect, text string, found []*placeholder) {
 	taken := map[string]bool{}
-	for _, token := range sqltext.Tokens(text) {
+	for _, token := range d.Tokens(text) {
 		if token.Kind == sqltext.Variable {
 			taken[strings.ToLower(token.Text[1:])] = true
 		}
@@ -69,7 +94,7 @@ func nameSentNames(text string, found []*placeholder) {
 		if p.sent != "" {
 			continue
 		}
-		wanted := strings.TrimPrefix(p.name, ":")
+		wanted := strings.TrimLeft(p.name, ":$")
 		if strings.HasPrefix(p.name, "?") {
 			wanted = fmt.Sprintf("P%d", i+1)
 		}
@@ -95,8 +120,8 @@ type edit struct{ from, to, sentFrom, sentTo int }
 
 // withValues checks the values given for a text's placeholders. It returns
 // the text to send, or a sentence that says which values are missing.
-func withValues(text string, given map[string]string) (valued, api.ParameterView) {
-	found := placeholdersOf(text)
+func withValues(d *sqltext.Dialect, text string, given map[string]string) (valued, api.ParameterView) {
+	found := placeholdersOf(d, text)
 	view := api.ParameterView{Parameters: []api.Parameter{}}
 	values := map[*placeholder]m.QueryParameter{}
 	var missing, wrong []string
@@ -107,7 +132,7 @@ func withValues(text string, given map[string]string) (valued, api.ParameterView
 		case !ok:
 			missing = append(missing, p.name)
 		default:
-			value, problem := parseLiteral(literal)
+			value, problem := parseLiteral(d, literal)
 			value.Name = p.sent
 			shown.Problem = problem
 			if problem != "" {
@@ -126,7 +151,7 @@ func withValues(text string, given map[string]string) (valued, api.ParameterView
 	if view.Missing != "" {
 		return valued{}, view
 	}
-	return rewrite(text, found, values), view
+	return rewrite(d, text, found, values), view
 }
 
 // valueOf finds the value given for a name, whatever its capitals.
@@ -152,7 +177,7 @@ func listed(names []string) string {
 // rewrite puts @ names in place of :id and ?, and gives each batch the
 // parameters that it uses. The text keeps its lines, so the server's line
 // numbers still fit the user's text.
-func rewrite(text string, found []*placeholder, values map[*placeholder]m.QueryParameter) valued {
+func rewrite(d *sqltext.Dialect, text string, found []*placeholder, values map[*placeholder]m.QueryParameter) valued {
 	type at struct {
 		place sqltext.Placeholder
 		owner *placeholder
@@ -164,14 +189,18 @@ func rewrite(text string, found []*placeholder, values map[*placeholder]m.QueryP
 		}
 	}
 	slices.SortFunc(places, func(a, b at) int { return a.place.Start - b.place.Start })
-	out := valued{batches: make([][]m.QueryParameter, len(sqltext.Batches(text)))}
+	out := valued{batches: make([][]m.QueryParameter, len(d.Batches(text)))}
+	sign := "@"
+	if d == sqltext.PostgreSQL {
+		sign = "$"
+	}
 	var sent strings.Builder
 	last := 0
 	inBatch := map[int]map[*placeholder]bool{}
 	for _, one := range places {
 		sent.WriteString(text[last:one.place.Start])
 		from := sent.Len()
-		sent.WriteString("@" + one.owner.sent)
+		sent.WriteString(sign + one.owner.sent)
 		out.edits = append(out.edits, edit{from: one.place.Start, to: one.place.End, sentFrom: from, sentTo: sent.Len()})
 		last = one.place.End
 		if inBatch[one.place.Batch] == nil {
@@ -210,7 +239,7 @@ var (
 )
 
 // parseLiteral reads a value as the user typed it, the way SQL writes it.
-func parseLiteral(literal string) (m.QueryParameter, string) {
+func parseLiteral(d *sqltext.Dialect, literal string) (m.QueryParameter, string) {
 	text := strings.TrimSpace(literal)
 	switch {
 	case strings.EqualFold(text, "NULL"):
@@ -233,10 +262,12 @@ func parseLiteral(literal string) (m.QueryParameter, string) {
 		}
 		return m.QueryParameter{Kind: m.ParamBytes, Text: strings.ToUpper(text[2:])}, ""
 	}
-	tokens := sqltext.Tokens(text)
+	tokens := d.Tokens(text)
 	if len(tokens) == 1 && tokens[0].Kind == sqltext.String && !tokens[0].Open {
 		value := tokens[0].Name
 		switch {
+		case !d.IsTSQL():
+			return m.QueryParameter{Kind: m.ParamNText, Text: value}, ""
 		case text[0] == 'N' || text[0] == 'n':
 			return m.QueryParameter{Kind: m.ParamNText, Text: value}, ""
 		case isASCII(value):
@@ -267,12 +298,11 @@ func isASCII(text string) bool {
 // QueryParameters lists the placeholders of the text that would run, with
 // what is wrong with the values given. It sends nothing.
 func (e *Engine) QueryParameters(ctx context.Context, id api.QueryID, input api.QueryInput) (api.ParameterView, error) {
-	e.mu.Lock()
-	_, ok := e.tabs[id]
-	e.mu.Unlock()
-	if !ok {
-		return api.ParameterView{}, errNoQuery
+	target, _, err := e.find(id)
+	if err != nil {
+		return api.ParameterView{}, err
 	}
-	_, view := withValues(chosenFrom(input).text, input.Values)
+	e.mu.Unlock()
+	_, view := withValues(target.dialect().Text(), chosenFrom(input).text, input.Values)
 	return view, nil
 }

@@ -154,7 +154,10 @@ type ConnectionView struct {
 	Server            *m.ServerInfo      `json:"server"`
 	NeedsPassword     bool               `json:"needsPassword"`
 	NeedsReview       bool               `json:"needsReview"` // a database changed, or the server list could not be used
-	Databases         []DatabaseView     `json:"databases"`
+	// Engine is how the connection's engine differs from the others: whether
+	// it is a file, has schemas, can name other databases.
+	Engine    m.EngineInfo   `json:"engine"`
+	Databases []DatabaseView `json:"databases"`
 }
 
 // CertificateChange names both certificates by their hex SHA-256.
@@ -265,6 +268,9 @@ type Event struct {
 // Read failures appear in the returned view, not as an error.
 type Core interface {
 	Connections(ctx context.Context) []ConnectionView
+	// Engines lists the engines a connection can have, in the order they are
+	// offered.
+	Engines(ctx context.Context) []m.EngineInfo
 	SaveConnection(ctx context.Context, in ProfileInput) (ConnectionView, error)
 	DeleteConnection(ctx context.Context, id m.ProfileID) error
 	// Connect returns once the server has answered. Its databases are then

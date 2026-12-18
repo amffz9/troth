@@ -2,6 +2,7 @@
 // they lead to, change a value, delete it, or add a row to its table. The
 // program decides all of it, row by row (RowActions); the window asks when a
 // row is marked and keeps the answer until the row changes.
+import { dottedName } from "./text";
 import { invoke, invokeHeld } from "./bridge";
 import type { MenuItem } from "./menu";
 import { say, sayError } from "./messages";
@@ -16,8 +17,11 @@ type Known = RowActions | "coming" | { error: string };
 
 const knownOf = new WeakMap<QueryTab, Map<string, Known>>();
 
+/** The result's count of changes, which names a row together with its index. */
+const changesOf = (run: QueryRun, result: number) => run.results?.[result]?.changes ?? 0;
+
 const keyOf = (run: QueryRun, result: number, row: number) =>
-  `${run.number} ${result} ${row} ${run.results?.[result]?.changes ?? 0}`;
+  `${run.number} ${result} ${row} ${changesOf(run, result)}`;
 
 /** No row: what the result allows, such as adding one. */
 export const NO_ROW = -1;
@@ -34,7 +38,8 @@ export function actionsFor(
   if (!known) knownOf.set(tab, (known = new Map()));
   const key = keyOf(run, result, row);
   const answer = known.get(key);
-  if (answer === undefined) void fetchActions(tab, known, key, { run: run.number, result, row });
+  if (answer === undefined)
+    void fetchActions(tab, known, key, { run: run.number, result, row, changes: changesOf(run, result) });
   return typeof answer === "object" && !("error" in answer) ? answer : undefined;
 }
 
@@ -104,7 +109,7 @@ export function rowItems(tab: QueryTab, run: QueryRun, result: number): MenuItem
 export async function followKey(tab: QueryTab, run: QueryRun, result: number, row: number, link: number) {
   const reply = await invoke<FollowedKey>("followKey", {
     query: tab.query,
-    wanted: { run: run.number, result, row, link },
+    wanted: { run: run.number, result, row, changes: changesOf(run, result), link },
   });
   if (!reply.value) return sayError(reply.error ?? "", `query:${tab.id}`);
   const { profile, database, title, text } = reply.value;
@@ -120,6 +125,7 @@ export interface Editing {
   run: number;
   result: number;
   row: number;
+  changes: number;
   column: number;
   text: string;
 }
@@ -138,7 +144,8 @@ export function startEditing(tab: QueryTab) {
   const { row, column } = tab.cell;
   const value = rowAt(tab, run, result, row)?.[column];
   if (value === undefined) return; // not fetched yet
-  editingOf.set(tab, { run: run.number, result, row, column, text: value ?? "" });
+  const changes = changesOf(run, result);
+  editingOf.set(tab, { run: run.number, result, row, changes, column, text: value ?? "" });
   changed();
 }
 
@@ -154,7 +161,8 @@ export function finishEditing(tab: QueryTab) {
   const run = tab.held?.run;
   stopEditing(tab);
   if (!editing || run?.number !== editing.run) return;
-  void changeValue(tab, run, editing.result, editing.row, editing.column, editing.text);
+  const value: CellValue = { column: editing.column, text: editing.text, null: false };
+  void editRow(tab, run, editing.result, editing.row, "update", [value], editing.changes);
 }
 
 function changeValue(
@@ -166,17 +174,18 @@ function changeValue(
   text: string | null,
 ) {
   const value: CellValue = { column, text: text ?? "", null: text === null };
-  return editRow(tab, run, result, row, "update", [value]);
+  return editRow(tab, run, result, row, "update", [value], changesOf(run, result));
 }
 
 export function deleteRow(tab: QueryTab, run: QueryRun, result: number, row: number) {
+  const changes = changesOf(run, result);
   const table = run.results?.[result]?.source;
-  const name = table ? `${table.object.schema}.${table.object.name}` : "its table";
+  const name = table ? dottedName(table.object) : "its table";
   ask({
     title: `Delete row ${row + 1} from ${name}`,
     text: "The row is deleted on the server. What happens then depends on the transaction mode of this query.",
     safe: "Keep the row",
-    answer: { label: "Delete it", run: () => void editRow(tab, run, result, row, "delete", []) },
+    answer: { label: "Delete it", run: () => void editRow(tab, run, result, row, "delete", [], changes) },
     stillOpen: () => isOpen(tab) && tab.held?.run?.number === run.number,
   });
 }
@@ -188,8 +197,9 @@ export function editRow(
   row: number,
   kind: RowEditKind,
   values: CellValue[],
+  changes: number,
 ) {
-  return tell(tab, "editRow", { edit: { run: run.number, result, row, kind, values } });
+  return tell(tab, "editRow", { edit: { run: run.number, result, row, changes, kind, values } });
 }
 
 // ---- adding a row ---------------------------------------------------------------------------
@@ -223,5 +233,6 @@ export async function finishAdding(tab: QueryTab) {
   const run = tab.held?.run;
   if (!adding || run?.number !== adding.run) return stopAdding(tab);
   const values = [...adding.values.values()].filter((value) => value.null || value.text !== "");
-  if (await editRow(tab, run, adding.result, 0, "insert", values)) stopAdding(tab);
+  const changes = changesOf(run, adding.result);
+  if (await editRow(tab, run, adding.result, 0, "insert", values, changes)) stopAdding(tab);
 }

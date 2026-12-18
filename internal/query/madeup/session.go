@@ -30,6 +30,9 @@ type Session struct {
 	// batch, or one of the words place, rights, begin, commit, rollback and
 	// use. An error is returned in place of the answer. May be nil.
 	Before func(ctx context.Context, text string) error
+	// Fails, if set, may refuse any statement, also those the session
+	// answers itself, with an error of the server.
+	Fails func(text string) *m.QueryMessage
 
 	mu       sync.Mutex
 	database string
@@ -166,6 +169,11 @@ func (s *Session) one(ctx context.Context, statement sqltext.Statement, text str
 		return nil, nil
 	}
 	receive.last = 0
+	if s.Fails != nil {
+		if refused := s.Fails(text); refused != nil {
+			return refused, nil
+		}
+	}
 	switch statement.First {
 	case "USE":
 		name := statement.Tokens[len(statement.Tokens)-1].Name
@@ -175,7 +183,8 @@ func (s *Session) one(ctx context.Context, statement sqltext.Statement, text str
 		s.database = name
 		receive.Database(name)
 	case "BEGIN":
-		if statement.Has("TRAN", "TRANSACTION") {
+		// SQLite's BEGIN IMMEDIATE and PostgreSQL's BEGIN; also begin one.
+		if statement.Has("TRAN", "TRANSACTION", "IMMEDIATE", "DEFERRED", "EXCLUSIVE") || len(statement.Tokens) == 1 {
 			s.open++
 		}
 	case "END", "PRINT":

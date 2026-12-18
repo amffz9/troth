@@ -84,7 +84,7 @@ func TestClassifyServerErrors(t *testing.T) {
 		if strings.Contains(got.Message, "secret-password") || !strings.Contains(got.Message, c.code) {
 			t.Errorf("%s: message %q", c.code, got.Message)
 		}
-		if stateOf(got) != c.code || got.Code != 0 {
+		if stateOf(got) != c.code || got.State != c.code || got.Code != 0 {
 			t.Errorf("%s: state %q code %d", c.code, stateOf(got), got.Code)
 		}
 		var pgErr *pgconn.PgError

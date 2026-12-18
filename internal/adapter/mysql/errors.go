@@ -21,7 +21,8 @@ import (
 // a server error number, what our certificate check decided, what the
 // driver found in the server's greeting, or what the socket did. A cause is
 // never inferred; anything else is ErrOther. A refused login passes on the
-// server's own text with nothing added.
+// server's own text, with plainRefusalNote added only when the connection had
+// no TLS.
 
 // Server error numbers that refuse a login.
 var loginRefusedNumbers = map[uint16]bool{
@@ -88,11 +89,18 @@ func classify(ctx context.Context, err error, during phase, attempt *loginAttemp
 		out = classifyReadFailure(report, deadlinePassed)
 	case len(report.serverErrors) > 0:
 		out = classifyServerErrors(report.serverErrors)
+		if out.Kind == model.ErrLoginRefused && attempt != nil && attempt.evidence().dialed && !attempt.evidence().tlsChecked {
+			out.Message += "; " + plainRefusalNote
+		}
 	default:
 		out = classifyLoginFailure(report, err, attempt, deadlinePassed)
 	}
 	return withoutPassword(out, password)
 }
+
+// plainRefusalNote follows a refused login without TLS, which may be the
+// adapter's own doing (plainkey.go).
+const plainRefusalNote = "the connection has no TLS, and without it Troth does not send the password where someone posing as the server could read it, which caching_sha2_password (when the server's cache misses) and sha256_password need"
 
 // failureReport sorts every error of one call by what it proves.
 type failureReport struct {

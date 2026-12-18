@@ -98,8 +98,9 @@ func objectFromRow(db model.DatabaseID, f *fields) (object model.Object, dropped
 		if f.isNull("signature") {
 			return model.Object{}, fmt.Sprintf("%s %s was dropped while the read ran", class, name), f.err
 		}
+		// Overloads share their name; the identity arguments in Signature
+		// tell them apart, and the views show them beside the name.
 		key.Signature = f.text("signature")
-		name = routineName(name, key.Signature)
 	case model.ClassTrigger, model.ClassConstraint:
 		key.Parent = f.text("parent_id")
 	default:
@@ -111,10 +112,6 @@ func objectFromRow(db model.DatabaseID, f *fields) (object model.Object, dropped
 	object = model.Object{Key: key, Schema: f.text("schema_name"), Name: name, ModifiedHint: f.text("modified_hint")}
 	return object, "", f.err
 }
-
-// routineName is the name the tree shows for a routine: overloads share a
-// name, so the identity arguments are part of it.
-func routineName(name, signature string) string { return name + "(" + signature + ")" }
 
 // onAction spells pg_constraint.confdeltype and confupdtype in the words the
 // SQL Server adapter uses (sys.foreign_keys), which the rest of the program

@@ -1,9 +1,17 @@
 // The connection form (design §3.1), a tab rather than a dialog. The core
 // validates; the form shows its refusals as given, at the field if it can.
-import { useLayoutEffect } from "preact/hooks";
+import { useEffect, useLayoutEffect } from "preact/hooks";
 import { Band } from "./bands";
 import { reviewCertificate } from "./certificateActions";
-import { connectFromTab, deleteConnection, keepConnection, saveConnection } from "./connectionActions";
+import {
+  connectFromTab,
+  deleteConnection,
+  engineOf,
+  keepConnection,
+  loadEngines,
+  saveConnection,
+} from "./connectionActions";
+import { EngineField, FileField, IdleGroup, QueryTextsGroup } from "./connectionextras";
 import {
   changesRoute,
   type ConnectionDraft,
@@ -31,6 +39,8 @@ const fieldIds: Record<FormField, string> = {
   password: "conn-password",
   label: "conn-label",
   glyph: "conn-glyph",
+  file: "conn-file",
+  idle: "conn-idle",
 };
 
 export function ConnectionForm(props: { tab: ConnectionTab }) {
@@ -38,6 +48,11 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
   const { draft } = tab;
   const saved = tab.profile ? conn(tab.profile) : undefined;
   useWantedFocus(tab);
+  useEffect(() => void loadEngines(), []);
+  // Until the program has listed the engines, the saved connection says what its own is like.
+  const engine =
+    engineOf(draft.engine) ?? (saved?.profile.engine === draft.engine ? saved.engine : undefined);
+  const fileBased = !!engine?.fileBased;
 
   const set = (values: Partial<ConnectionDraft>) => {
     Object.assign(draft, values);
@@ -68,32 +83,40 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
             changes nothing on a server. Start with a connection.
           </p>
         )}
-        <Group title="Server">
-          <div class="field-row">
-            <TextField
-              {...field("host")}
-              label="Address"
-              value={draft.host}
-              onInput={(host) => set({ host })}
-              hint="An IP address, or a name such as db.example.com."
-              remedy={
-                draft.host.trim().toLowerCase() === "localhost" && (
-                  <>
-                    <Btn onClick={() => set({ host: "127.0.0.1" })}>Use 127.0.0.1</Btn>
-                    <Btn onClick={() => set({ host: "::1" })}>Use ::1</Btn>
-                  </>
-                )
-              }
-            />
-            <TextField
-              {...field("port")}
-              label="Port"
-              value={draft.port}
-              onInput={(port) => set({ port })}
-              numeric
-              short
-            />
-          </div>
+        <Group title={fileBased ? "Database file" : "Server"}>
+          <EngineField tab={tab} />
+          {fileBased ? (
+            <FileField tab={tab} set={set} field={field} />
+          ) : (
+            <div class="field-row">
+              <TextField
+                {...field("host")}
+                label="Address"
+                value={draft.host}
+                onInput={(host) => set({ host })}
+                hint="An IP address, or a name such as db.example.com."
+                remedy={
+                  draft.host.trim().toLowerCase() === "localhost" && (
+                    <>
+                      <Btn onClick={() => set({ host: "127.0.0.1" })}>Use 127.0.0.1</Btn>
+                      <Btn onClick={() => set({ host: "::1" })}>Use ::1</Btn>
+                    </>
+                  )
+                }
+              />
+              <TextField
+                {...field("port")}
+                label="Port"
+                value={draft.port}
+                onInput={(port) => {
+                  tab.portTyped = true;
+                  set({ port });
+                }}
+                numeric
+                short
+              />
+            </div>
+          )}
         </Group>
         <Group title="Queries">
           <Choice
@@ -106,43 +129,47 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
           />
           <SingleDatabases saved={saved} />
         </Group>
-        <Group title="Login">
-          <div class="field-row">
-            <TextField
-              {...field("user")}
-              label="SQL Server login"
-              value={draft.user}
-              onInput={(user) => set({ user })}
-            />
-            <TextField
-              {...field("password")}
-              label="Password"
-              isSecret
-              value={tab.password}
-              onInput={(password) => {
-                tab.password = password;
+        {!fileBased && (
+          <Group title="Login">
+            <div class="field-row">
+              <TextField
+                {...field("user")}
+                label={`${engine?.name ?? "Server"} login`}
+                value={draft.user}
+                onInput={(user) => set({ user })}
+              />
+              <TextField
+                {...field("password")}
+                label="Password"
+                isSecret
+                value={tab.password}
+                onInput={(password) => {
+                  tab.password = password;
+                  changed();
+                }}
+                hint={passwordHint(saved, draft)}
+              />
+            </div>
+            <Choice
+              type="checkbox"
+              id="conn-save-password"
+              label={`Keep the password in ${credentialStore()}`}
+              explanation="Without this, a password typed here is forgotten when Troth closes, and one kept earlier is removed."
+              checked={tab.savePassword}
+              onChange={(isKept) => {
+                tab.savePassword = isKept;
                 changed();
               }}
-              hint={passwordHint(saved, draft)}
             />
-          </div>
-          <Choice
-            type="checkbox"
-            id="conn-save-password"
-            label={`Keep the password in ${credentialStore()}`}
-            explanation="Without this, a password typed here is forgotten when Troth closes, and one kept earlier is removed."
-            checked={tab.savePassword}
-            onChange={(isKept) => {
-              tab.savePassword = isKept;
-              changed();
-            }}
-          />
-        </Group>
-        <Group title="Certificate">
-          <CertificateCheck draft={draft} set={set} />
-        </Group>
+          </Group>
+        )}
+        {!fileBased && (
+          <Group title="Certificate">
+            <CertificateCheck draft={draft} set={set} />
+          </Group>
+        )}
         <Group title="Looks">
-          <Looks tab={tab} set={set} field={field} />
+          <Looks tab={tab} set={set} field={field} fileBased={fileBased} />
         </Group>
         <Group title="Databases">
           <SelectField<"manual" | "focus">
@@ -159,15 +186,17 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
             Coming back to Troth reads loaded catalogs again once they are five minutes old, and with them the
             details on screen. It reads structure only. Queries never run again by themselves.
           </p>
-          <Choice
-            type="checkbox"
-            id="conn-only-named"
-            label="Automatically load only the databases listed below"
-            explanation="Other databases remain visible. An empty list skips all automatic catalog loads. This does not restrict SQL access or close existing sessions."
-            checked={!!draft.onlyLoadNamed}
-            onChange={(onlyLoadNamed) => set({ onlyLoadNamed })}
-          />
-          {draft.onlyLoadNamed && !!saved?.databases?.length && (
+          {!fileBased && (
+            <Choice
+              type="checkbox"
+              id="conn-only-named"
+              label="Automatically load only the databases listed below"
+              explanation="Other databases remain visible. An empty list skips all automatic catalog loads. This does not restrict SQL access or close existing sessions."
+              checked={!!draft.onlyLoadNamed}
+              onChange={(onlyLoadNamed) => set({ onlyLoadNamed })}
+            />
+          )}
+          {!fileBased && draft.onlyLoadNamed && !!saved?.databases?.length && (
             <details>
               <summary>Choose from {saved.databases.length} known databases</summary>
               {saved.databases.map(({ id, name }) => (
@@ -188,13 +217,17 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
               ))}
             </details>
           )}
-          <details open={draft.onlyLoadNamed || draft.namedDatabases.length > 0}>
-            <summary>
-              {draft.onlyLoadNamed ? "Selected names" : "Add databases missing from discovery"}
-            </summary>
-            <NamedDatabases names={draft.namedDatabases} />
-          </details>
+          {!fileBased && (
+            <details open={draft.onlyLoadNamed || draft.namedDatabases.length > 0}>
+              <summary>
+                {draft.onlyLoadNamed ? "Selected names" : "Add databases missing from discovery"}
+              </summary>
+              <NamedDatabases names={draft.namedDatabases} />
+            </details>
+          )}
         </Group>
+        <IdleGroup tab={tab} set={set} field={field} fileBased={fileBased} />
+        <QueryTextsGroup tab={tab} set={set} />
         <Dock tab={tab} saved={saved} />
       </form>
     </>
@@ -357,8 +390,9 @@ function Looks(props: {
   tab: ConnectionTab;
   set: (values: Partial<ConnectionDraft>) => void;
   field: (name: FormField) => { id: string; refusal?: string };
+  fileBased: boolean;
 }) {
-  const { tab, set, field } = props;
+  const { tab, set, field, fileBased } = props;
   const { label, colour, glyph } = tab.draft;
   /** From now on colour and letters no longer follow the name. */
   const choose = (swatch: { colour: string } | { glyph: string }) => {
@@ -372,7 +406,7 @@ function Looks(props: {
         label="Name"
         value={label}
         onInput={(typed) => set({ label: typed })}
-        hint="Empty uses the address."
+        hint={fileBased ? "Empty uses the file's name." : "Empty uses the address."}
       />
       <SelectField
         id="conn-colour"

@@ -45,6 +45,9 @@ export function DifferentDatabase(props: { connection: ConnectionView; database:
             now={now}
             valueOf={({ serverName }) => serverName || "not returned"}
           />
+          {(before.note || now.note) && (
+            <Evidence label="Note" before={before} now={now} valueOf={({ note }) => note || "none"} />
+          )}
           <tr>
             <th scope="row">Data</th>
             <td>known since {dateTime(beforeSince)}, shown until you accept</td>

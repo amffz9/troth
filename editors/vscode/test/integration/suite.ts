@@ -1,6 +1,8 @@
 // Runs inside the extension host. Folder `unbound` is not approved; folder
 // `bound` is approved (the grants file was prepared by runTest.ts) for the
-// demo's billing-dev / Billing.
+// demo's shop-dev / Billing, with Archive as a further database. Billing and
+// Archive both have a dbo.Orders, with different columns: the regression case
+// of design/editor-plugins.md.
 
 import * as assert from 'node:assert/strict';
 import * as path from 'node:path';
@@ -31,6 +33,9 @@ async function until<T>(what: string, fn: () => Promise<T | undefined | false> |
   }
   throw new Error(`timed out waiting for ${what}${last ? ': ' + String(last) : ''}`);
 }
+
+const BILLING_ORDERS = ['Id', 'PlacedAt', 'CustomerId', 'Total'];
+const ARCHIVE_ORDERS = ['ArchiveId', 'OrderId', 'ArchivedAt'];
 
 const tests: [string, (api: Api, unbound: vscode.Uri, bound: vscode.Uri) => Promise<void>][] = [];
 const test = (name: string, fn: (api: Api, unbound: vscode.Uri, bound: vscode.Uri) => Promise<void>) => tests.push([name, fn]);
@@ -73,7 +78,27 @@ test('unbound folder: status is unbound with action bind-folder, status bar says
 test('unbound folder: completion in a PHP string returns no names', async (api, unbound) => {
   const editor = await open(php(unbound));
   const labels = await complete(editor.document.uri, afterDot(editor.document, 'SELECT o.'));
-  for (const column of ['Id', 'Number', 'CustomerId', 'CreatedAt', 'Total', 'ArchiveId']) assert.ok(!labels.includes(column), 'unexpected name ' + column);
+  for (const column of [...BILLING_ORDERS, ...ARCHIVE_ORDERS]) assert.ok(!labels.includes(column), 'unexpected name ' + column);
+});
+
+test('unbound folder: explainTarget answers with the rule file it knows of', async (api, unbound) => {
+  const editor = await open(php(unbound));
+  const res = await until('explanation', async () => {
+    const r = await api.request('troth/explainTarget', { textDocument: { uri: api.uriOf(editor.document.uri) } });
+    return r?.rules ? r : undefined;
+  });
+  // Completion in an unbound folder asks Troth by itself, so it may wait already.
+  assert.ok(['unbound', 'pending'].includes(res.state), 'state ' + res.state);
+  assert.equal(res.rules.missing, true);
+  assert.deepEqual(res.candidates, []);
+});
+
+test('bind this file: asks for the one file, and the folder waits for approval', async (api, unbound) => {
+  const editor = await open(sql(unbound));
+  const res = await api.request('troth/requestBinding', { textDocument: { uri: api.uriOf(editor.document.uri) } });
+  assert.equal(res.state, 'pending');
+  assert.match(res.reason, /this file/);
+  await until('pending status', async () => (await api.status(editor.document.uri))?.state === 'pending');
 });
 
 test('bind this folder: request is pending, status says approve in Troth', async (api, unbound) => {
@@ -99,7 +124,7 @@ test('bound folder: status bar shows the target', async (api, _u, bound) => {
   assert.equal(s.target?.databaseName, 'Billing');
   await until('status bar text', async () => {
     await api.refresh();
-    return api.statusText().startsWith('Troth \u00b7 billing-dev / Billing');
+    return api.statusText().startsWith('Troth \u00b7 shop-dev / Billing');
   });
 });
 
@@ -110,8 +135,19 @@ test('regression: PHP string, `o.` completes the columns of Billing.dbo.Orders o
     const l = await complete(editor.document.uri, pos);
     return l.includes('CustomerId') ? l : undefined;
   });
-  for (const c of ['Id', 'Number', 'CustomerId', 'CreatedAt', 'Total']) assert.ok(labels.includes(c), 'missing ' + c);
-  for (const c of ['ArchiveId', 'OrderId', 'ArchivedAt']) assert.ok(!labels.includes(c), 'Archive column offered: ' + c);
+  for (const c of BILLING_ORDERS) assert.ok(labels.includes(c), 'missing ' + c);
+  for (const c of ARCHIVE_ORDERS) assert.ok(!labels.includes(c), 'Archive column offered: ' + c);
+});
+
+test('regression: the alias of Archive.dbo.Orders completes Archive\'s columns only, so Archive is there and kept apart', async (api, _u, bound) => {
+  const editor = await open(php(bound));
+  const pos = afterDot(editor.document, 'ON a.');
+  const labels = await until('Archive columns', async () => {
+    const l = await complete(editor.document.uri, pos);
+    return l.includes('ArchiveId') ? l : undefined;
+  });
+  for (const c of ARCHIVE_ORDERS) assert.ok(labels.includes(c), 'missing ' + c);
+  for (const c of ['PlacedAt', 'CustomerId', 'Total']) assert.ok(!labels.includes(c), 'Billing column offered: ' + c);
 });
 
 test('SQL file: automatic suggestions are off by default, Troth answers when asked directly', async (api, _u, bound) => {
@@ -125,6 +161,8 @@ test('SQL file: automatic suggestions are off by default, Troth answers when ask
     return items.length ? items : undefined;
   });
   assert.ok(res.some((i: { label: string }) => i.label === 'CustomerId'));
+  // dbo.Orders without a database is the folder's own: Billing, never Archive.
+  for (const c of ARCHIVE_ORDERS) assert.ok(!res.some((i: { label: string }) => i.label === c), 'Archive column offered: ' + c);
 });
 
 test('go to definition opens a read-only troth: document with the object text', async (api, _u, bound) => {
@@ -169,6 +207,15 @@ test('untitled documents get no status', async (api) => {
   await vscode.window.showTextDocument(doc);
   await api.refresh();
   assert.equal(api.statusText(), '');
+});
+
+test('disconnect this folder: Troth ends the approval at once and the folder gets no names', async (api, _u, bound) => {
+  const editor = await open(php(bound));
+  await until('bound before', async () => (await api.status(editor.document.uri))?.state === 'bound');
+  await vscode.commands.executeCommand('troth.disconnectFolder');
+  await until('unbound after', async () => (await api.status(editor.document.uri))?.state === 'unbound');
+  const labels = await complete(editor.document.uri, afterDot(editor.document, 'SELECT o.'));
+  for (const c of [...BILLING_ORDERS, ...ARCHIVE_ORDERS]) assert.ok(!labels.includes(c), 'name after disconnect: ' + c);
 });
 
 export async function run(): Promise<void> {
