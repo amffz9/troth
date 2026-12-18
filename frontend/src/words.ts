@@ -1,6 +1,5 @@
 // Words that more than one page says. The words of a state are in states.ts.
 import { state } from "./store";
-import type { Environment } from "./types";
 
 /** How serious a state is, which is its colour. The word beside it always says the same. */
 export type Tone = "quiet" | "ok" | "info" | "warn" | "bad";
@@ -39,8 +38,8 @@ export function classGroups(present: Iterable<string>): Array<[objectClass: stri
 export const shownKeys = (keys: string) =>
   state.info?.platform.modifier === "Cmd" && !keys.endsWith("Tab") ? keys.replace("Ctrl", "Cmd") : keys;
 
-/** An environment in full. An unset one is treated as live everywhere. */
-export const environmentWord = (environment: Environment) => environment || "not set, treated as live";
+/** What queries may do in a place. */
+export const accessWord = (readOnly: boolean) => (readOnly ? "read-only" : "changes allowed");
 
 export const classWord: Record<string, string> = {
   table: "table",

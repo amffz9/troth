@@ -26,7 +26,7 @@ func heldSource(t *testing.T, c *Core, profileID m.ProfileID, key m.ObjectKey) a
 
 // C19: restricted login; a visible table with a foreign key to a hidden one.
 func TestC19_ForeignKeyToHiddenTable(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.catalog.Hide(f.customers, true)
 	f.connect(f.profileID)
@@ -54,7 +54,7 @@ func TestC19_ForeignKeyToHiddenTable(t *testing.T) {
 // With full coverage an end missing from the list means the read was
 // inconsistent: it is read again (section 4.3).
 func TestC19_FullCoverageMissingEndIsReadAgain(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.Hide(f.customers, true) // coverage stays full: impossible on a real server
 	before := countCalls(f.catalog, "names")
 	view := f.loadNames(f.profileID, f.billingID)
@@ -65,7 +65,7 @@ func TestC19_FullCoverageMissingEndIsReadAgain(t *testing.T) {
 
 // C20: restricted login; revoke access to one referencing table, then refresh.
 func TestC20_RevokedTableIsNoLongerListedNeverDropped(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.connect(f.profileID)
 	f.loadNames(f.profileID, f.billingID)
@@ -90,7 +90,7 @@ func TestC20_RevokedTableIsNoLongerListedNeverDropped(t *testing.T) {
 
 // "Dropped" needs full coverage in both reads.
 func TestDroppedNeedsFullCoverageInBothReads(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.connect(f.profileID)
 	f.loadNames(f.profileID, f.billingID) // unproven
@@ -113,7 +113,7 @@ func TestDroppedNeedsFullCoverageInBothReads(t *testing.T) {
 // Review 3 and 36: Under full coverage in both reads the object is dropped; its
 // content may stay, marked dropped, and stays so on the next identical refresh.
 func TestDroppedEvidenceSurvivesRefresh(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, orders)
@@ -137,7 +137,7 @@ func TestDroppedEvidenceSurvivesRefresh(t *testing.T) {
 
 // Review 3: A read that says "not found or not visible" withholds the held detail.
 func TestNotFoundWithholdsHeldDetail(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	if view := f.openObject(f.profileID, orders); view.Detail == nil {
@@ -157,7 +157,7 @@ func TestNotFoundWithholdsHeldDetail(t *testing.T) {
 
 // Review 3: A names refresh that no longer lists a shown object withholds its detail.
 func TestNoLongerListedWithholdsHeldDetail(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
@@ -174,7 +174,7 @@ func TestNoLongerListedWithholdsHeldDetail(t *testing.T) {
 
 // Review 4: A source read without a detail is still checked against a new name list.
 func TestSourceOnlyUnitFollowsNamesRefresh(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	view := f.billing.AddObject(m.ClassView, "dbo", "OpenOrders", fake.Col{Name: "Id", Type: "int"})
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "OpenOrders")
@@ -192,7 +192,7 @@ func TestSourceOnlyUnitFollowsNamesRefresh(t *testing.T) {
 
 // Review 5: An object view built on a stale name list says so, even when its detail is fresh.
 func TestObjectViewCarriesStaleForeignKeys(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, orders)
@@ -208,7 +208,7 @@ func TestObjectViewCarriesStaleForeignKeys(t *testing.T) {
 
 // Review 31: What a name list is known to miss reaches the names view and search.
 func TestPartialReasonsReachNamesAndSearch(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.catalog.Hide(f.customers, true)
 
@@ -225,7 +225,7 @@ func TestPartialReasonsReachNamesAndSearch(t *testing.T) {
 
 // Review 32: A tree row with a loaded detail still shows the name list's warning.
 func TestRowMarkCarriesNamesWarning(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	f.openObject(f.profileID, f.keyOf(f.profileID, f.billingID, "dbo", "Orders"))
 	f.catalog.FailNext("names", &m.Error{Kind: m.ErrDeadline, Message: "no answer"})
@@ -241,7 +241,7 @@ func TestRowMarkCarriesNamesWarning(t *testing.T) {
 
 // Review 35: Detail and source units together stay within the memory limit.
 func TestEvictionCoversSources(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	for _, name := range []string{"V1", "V2", "V3"} {
 		f.billing.AddObject(m.ClassView, "dbo", name, fake.Col{Name: "Id", Type: "int"})
 	}

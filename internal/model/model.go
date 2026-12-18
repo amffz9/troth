@@ -12,34 +12,34 @@ import (
 type ProfileID string
 type DatabaseID string // internal registry entry id, never a database name
 
-type Environment string
+// Access says whether queries may change data. It is the tool's own policy,
+// independent of what the login may do on the server.
+type Access string
 
 const (
-	EnvUnset   Environment = "" // treated as live
-	EnvDev     Environment = "dev"
-	EnvStaging Environment = "staging"
-	EnvLive    Environment = "live"
+	AccessInherit  Access = "" // a database's: as its connection
+	AccessReadOnly Access = "read-only"
+	AccessWritable Access = "writable"
 )
 
-// Writable is the connection policy, independent of the login's SQL grants.
-func (e Environment) Writable() bool { return e == EnvDev || e == EnvStaging }
-
-type RefreshMode string
-
-const (
-	RefreshDefault RefreshMode = ""
-	RefreshManual  RefreshMode = "manual"
-	RefreshOnFocus RefreshMode = "focus"
-)
-
-// Valid reports whether the value is one of the known environments.
-func (e Environment) Valid() bool {
-	switch e {
-	case EnvUnset, EnvDev, EnvStaging, EnvLive:
+// Valid reports whether the value is one a database can have of its own.
+func (a Access) Valid() bool {
+	switch a {
+	case AccessInherit, AccessReadOnly, AccessWritable:
 		return true
 	}
 	return false
 }
+
+// MaxTagLength is how long a tag can be. It stands beside a name on one line.
+const MaxTagLength = 24
+
+type RefreshMode string
+
+const (
+	RefreshManual  RefreshMode = "manual"
+	RefreshOnFocus RefreshMode = "focus" // the default for a new connection
+)
 
 type TLSPolicy string
 
@@ -64,8 +64,13 @@ type Profile struct {
 	PinnedCert string `json:"pinnedCert,omitempty"`
 	User       string `json:"user"`
 	Principal  string `json:"principal,omitempty"` // written by version 0.1, not used any more
-	// Environment applies to every database without an exception of its own.
-	Environment Environment `json:"environment,omitempty"`
+	// AllowChanges lets queries change data. Without it the connection is
+	// read-only, which is how a new one starts. A database can have an
+	// exception of its own.
+	AllowChanges bool `json:"allowChanges,omitempty"`
+	// Tag is a word of the user's own, such as "live" or a client's name. It is
+	// shown beside the connection and decides nothing.
+	Tag string `json:"tag,omitempty"`
 	// NamedDatabases are added by hand when the login cannot list databases.
 	NamedDatabases []string `json:"namedDatabases,omitempty"`
 	// OnlyLoadNamed limits background catalog reads, never SQL access.
@@ -73,19 +78,10 @@ type Profile struct {
 	RefreshMode   RefreshMode `json:"refreshMode,omitempty"`
 }
 
-// RefreshesOnFocus keeps existing profiles on their previous defaults.
-func (p Profile) RefreshesOnFocus(name string, environment Environment) bool {
-	if !p.LoadsAutomatically(name) {
-		return false
-	}
-	switch p.RefreshMode {
-	case RefreshDefault:
-		return environment.Writable()
-	case RefreshOnFocus:
-		return true
-	default:
-		return false
-	}
+// RefreshesOnFocus reports whether a database's catalog is read again when
+// the window comes back. It has nothing to do with what queries may do.
+func (p Profile) RefreshesOnFocus(name string) bool {
+	return p.RefreshMode != RefreshManual && p.LoadsAutomatically(name)
 }
 
 // LoadsAutomatically applies to initial catalog reads and refresh on focus.

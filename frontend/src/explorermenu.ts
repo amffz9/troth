@@ -33,7 +33,8 @@ function groupMenu(row: GroupRow): Menu {
     head: {
       title,
       place: placeName(rowPlace(row)) + inSchema,
-      environment: database.environment,
+      readOnly: database.readOnly,
+      tag: database.tag,
     },
     groups: [
       [{ label: row.isOpen ? "Close" : "Open", keys: "Enter", run: () => toggle(row.node) }],

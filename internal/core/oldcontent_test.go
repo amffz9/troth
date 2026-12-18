@@ -21,7 +21,7 @@ const (
 // withProcedure adds dbo.CloseOrder to Billing and reads its detail and source.
 func withProcedure(t *testing.T) (*fixture, int, m.ObjectKey) {
 	t.Helper()
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	procedure := f.billing.AddObject(m.ClassProcedure, "dbo", "CloseOrder")
 	f.catalog.SetDefinition(procedure, m.Definition{State: m.DefPresent, Text: "CREATE PROCEDURE dbo.CloseOrder AS SELECT 1"})
 	f.catalog.SetModified(procedure, beforeChange)
@@ -83,7 +83,7 @@ func TestDetailOvertakenByTheNamesIsNotCurrent(t *testing.T) {
 }
 
 func TestForeignKeyDroppedSinceTheNamesIsNotGenerated(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.billing.DropFK(f.ordersToCustomers)
 	f.billing.AddFK("FK_Orders_Other", f.orders, []string{"CustomerId"}, f.customers, []string{"Id"})
@@ -130,7 +130,7 @@ func TestAnotherAddressTakesNothingAlong(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.change, func(t *testing.T) {
-			f := newFixture(t, m.EnvDev)
+			f := newFixture(t, writable)
 			f.loadNames(f.profileID, f.billingID)
 			edited := f.connectionView(f.profileID).Profile
 			c.edit(&edited)
@@ -150,7 +150,7 @@ func TestAnotherAddressTakesNothingAlong(t *testing.T) {
 }
 
 func TestVerifyNamesTheDatabaseItChecked(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	view, err := f.core.Verify(f.ctx, f.profileID, f.billingID)
 	if err != nil || view.Database != "Billing" {

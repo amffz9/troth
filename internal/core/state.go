@@ -90,13 +90,22 @@ func (database *databaseState) knownRevision() int {
 	return database.known.Revision
 }
 
-// environmentOf returns the environment that applies to a database: its own
-// exception, or else the connection's.
-func (profile *profileState) environmentOf(database *databaseState) m.Environment {
-	if database.known != nil && database.known.Environment != m.EnvUnset {
-		return database.known.Environment
+// readOnly reports whether queries may only read in a database: its own
+// setting, or else the connection's.
+func (profile *profileState) readOnly(database *databaseState) bool {
+	if database.known != nil && database.known.Access != m.AccessInherit {
+		return database.known.Access == m.AccessReadOnly
 	}
-	return profile.settings.Environment
+	return !profile.settings.AllowChanges
+}
+
+// tagOf returns the word shown beside a database: its own, or else the
+// connection's. It decides nothing.
+func (profile *profileState) tagOf(database *databaseState) string {
+	if database.known != nil && database.known.Tag != "" {
+		return database.known.Tag
+	}
+	return profile.settings.Tag
 }
 
 // names reports whether the user named this database in the settings.

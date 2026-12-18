@@ -9,7 +9,7 @@ import (
 
 // Review 8: Changing a returned view changes nothing in the core.
 func TestReturnedViewsShareNothing(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	profile := f.connectionView(f.profileID).Profile
 	profile.NamedDatabases = []string{"Extra"}
 	saved, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: profile})
@@ -34,7 +34,7 @@ func TestReturnedViewsShareNothing(t *testing.T) {
 
 // What is offered to be accepted is a copy.
 func TestReturnedDifferenceIsACopy(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.replaceBilling()
 	f.refresh(f.profileID)
 	shown := f.databaseView(f.profileID, f.billingID).Difference
@@ -46,7 +46,7 @@ func TestReturnedDifferenceIsACopy(t *testing.T) {
 
 // Returned properties and not-shown sentences are copies.
 func TestReturnedPropertiesAreCopies(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.SetProperties(f.orders, m.Property{Name: "note", Value: "kept"})
 	f.catalog.SetNotShown(f.orders, "kept")
 	f.loadNames(f.profileID, f.billingID)
@@ -64,7 +64,7 @@ func TestReturnedPropertiesAreCopies(t *testing.T) {
 
 // Review 45: The fake keeps its own copies of what a test hands it.
 func TestFakeCopiesInputs(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	columns := []string{"OrderId"}
 	f.billing.AddFK("FK_Copy", f.orderLines, columns, f.orders, []string{"Id"})
 	columns[0] = "Mutated"

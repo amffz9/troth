@@ -51,20 +51,21 @@ type fakeConnection struct {
 }
 
 type fakeDatabase struct {
-	id             m.DatabaseID
-	name           string
-	ownEnvironment m.Environment // empty: the connection's
-	identity       api.IdentityState
-	availability   api.Availability
-	engineState    string
-	engineMsg      string
-	coverage       m.Coverage
-	known          *m.DatabaseEvidence // as remembered; nil before the first sight
-	observed       *m.DatabaseEvidence
-	differences    []string
-	strength       string
-	knownSince     time.Time
-	revision       int
+	id           m.DatabaseID
+	name         string
+	ownAccess    m.Access // empty: the connection's
+	ownTag       string
+	identity     api.IdentityState
+	availability api.Availability
+	engineState  string
+	engineMsg    string
+	coverage     m.Coverage
+	known        *m.DatabaseEvidence // as remembered; nil before the first sight
+	observed     *m.DatabaseEvidence
+	differences  []string
+	strength     string
+	knownSince   time.Time
+	revision     int
 
 	generation uint64 // advances when everything held is thrown away
 	names      api.Unit

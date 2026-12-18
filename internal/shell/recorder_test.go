@@ -73,8 +73,8 @@ func (r *recorder) AcceptDatabases(_ context.Context, id m.ProfileID, items []ap
 	return labelled("AcceptDatabases"), r.note("AcceptDatabases", id, items)
 }
 
-func (r *recorder) SetEnvironment(_ context.Context, id m.ProfileID, db m.DatabaseID, env m.Environment) error {
-	return r.note("SetEnvironment", id, db, env)
+func (r *recorder) SetDatabaseSettings(_ context.Context, id m.ProfileID, db m.DatabaseID, settings api.DatabaseSettings) error {
+	return r.note("SetDatabaseSettings", id, db, settings)
 }
 
 func (r *recorder) Names(_ context.Context, id m.ProfileID, db m.DatabaseID) (api.NamesView, error) {

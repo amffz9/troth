@@ -37,23 +37,24 @@ func (e *Engine) SetTransactionMode(ctx context.Context, id api.QueryID, mode ap
 	}
 	defer e.mu.Unlock()
 	if err := tab.mustBeFree(); err != nil {
-		return tab.view(target), err
+		return tab.view(e, target), err
 	}
 	if tab.transaction != nil {
-		return tab.view(target), errOpenChange
+		return tab.view(e, target), errOpenChange
 	}
 	tab.mode = mode
-	return tab.view(target), nil
+	return tab.view(e, target), nil
 }
 
 // beginIfWanted opens a transaction before a batch when the tab's mode asks for
-// one and none is open. On live nothing is sent that could need it.
+// one and none is open. Where only reading is allowed, nothing is sent that
+// could need it.
 func (e *Engine) beginIfWanted(ctx context.Context, session *openSession, receiver *receiver) error {
 	tab, batch := receiver.tab, receiver.batch
 	e.mu.Lock()
 	mode, open := tab.mode, tab.transaction != nil
 	e.mu.Unlock()
-	if open || isLive(session.target.Environment) {
+	if open || session.target.ReadOnly {
 		return nil
 	}
 	why := ""
@@ -154,14 +155,14 @@ func (e *Engine) EndTransaction(ctx context.Context, id api.QueryID, commit bool
 	}
 	defer e.mu.Unlock()
 	if err := tab.mustBeFree(); err != nil {
-		return tab.view(target), err
+		return tab.view(e, target), err
 	}
 	open := tab.transaction
 	if open == nil || tab.session == nil {
-		return tab.view(target), errors.New("there is no open transaction")
+		return tab.view(e, target), errors.New("there is no open transaction")
 	}
 	if commit && open.onlyRollback {
-		return tab.view(target), errors.New("an error has made this transaction one that can only be rolled back")
+		return tab.view(e, target), errors.New("an error has made this transaction one that can only be rolled back")
 	}
 	open.ending = "rollback"
 	if commit {
@@ -175,7 +176,7 @@ func (e *Engine) EndTransaction(ctx context.Context, id api.QueryID, commit bool
 		e.end(endCtx, tab, session, open, commit)
 		e.changed(tab)
 	})
-	return tab.view(target), nil
+	return tab.view(e, target), nil
 }
 
 // end ends a transaction and finds out what became of it. Nobody can take a

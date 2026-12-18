@@ -12,7 +12,7 @@ import (
 // Section 6.2, one test per row, asserted on the API.
 
 func TestDecisionRow1_IdentityChanged(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.billing.Recreate("other-guid", "2026-12-16T00:00:00.000")
 	f.connect(f.profileID)
@@ -49,7 +49,7 @@ func TestDecisionRow2_Unknown(t *testing.T) {
 }
 
 func TestDecisionRow3_NotConnected(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	if err := f.core.Disconnect(f.ctx, f.profileID); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestDecisionRow3_NotConnected(t *testing.T) {
 }
 
 func TestDecisionRow4_NotReady(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	legacy := f.catalog.AddDB("Legacy", "", "2026-11-01T00:00:00.000")
 	legacy.AddTable("dbo", "Old", fake.Col{Name: "a", Type: "int"})
 	f.refresh(f.profileID)
@@ -107,7 +107,7 @@ func TestDecisionRow4_NotReady(t *testing.T) {
 }
 
 func TestDecisionRow5_CatalogBlocked(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.catalog.FailNext("names", &m.Error{Kind: m.ErrLockTimeout, Message: "Lock request time out period exceeded.", Blocker: "57"})
 	f.loadNames(f.profileID, f.billingID)
@@ -121,7 +121,7 @@ func TestDecisionRow5_CatalogBlocked(t *testing.T) {
 }
 
 func TestDecisionRow6_ConnectedAndOnline(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	databaseView := f.databaseView(f.profileID, f.billingID)
 	if !databaseView.Show.Allow || !databaseView.Read.Allow || !databaseView.Search.Allow || databaseView.Search.Reason == "" {
@@ -132,7 +132,7 @@ func TestDecisionRow6_ConnectedAndOnline(t *testing.T) {
 // The GUID is NULL while a database is not online. Its name and creation date
 // still match, so what is wrong is the engine's state, in the engine's word.
 func TestNotOnlineWithAKnownGUID(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.SetState("RESTORING")
 	f.refresh(f.profileID)
 	databaseView := f.databaseView(f.profileID, f.billingID)
@@ -143,7 +143,7 @@ func TestNotOnlineWithAKnownGUID(t *testing.T) {
 
 // F9: blocked catalog and changed identity at once: identity wins on every screen.
 func TestF9_BlockedAndChangedIdentityIdentityWins(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, key)

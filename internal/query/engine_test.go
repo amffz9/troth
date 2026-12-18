@@ -41,11 +41,11 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	w := &world{t: t, session: 1, now: time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC), databases: []Neighbour{
-		{ID: "sales", Name: "Sales", Environment: m.EnvDev},
-		{ID: "archive", Name: "Archive", Environment: m.EnvDev},
-		{ID: "prod", Name: "Prod", Environment: m.EnvLive},
-		{ID: "unset", Name: "Unset"},
-		{ID: "broken", Name: "Broken", Environment: m.EnvDev, Unusable: "It is offline."},
+		{ID: "sales", Name: "Sales"},
+		{ID: "archive", Name: "Archive"},
+		{ID: "prod", Name: "Prod", ReadOnly: true},
+		{ID: "unset", Name: "Unset", ReadOnly: true},
+		{ID: "broken", Name: "Broken", Unusable: "It is offline."},
 	}}
 	w.engine = NewEngine(w)
 	t.Cleanup(w.engine.Close)
@@ -57,7 +57,7 @@ func (w *world) Target(_ m.ProfileID, db m.DatabaseID) (Target, error) {
 	defer w.mu.Unlock()
 	for _, database := range w.databases {
 		if database.ID == db {
-			return Target{Connection: "box", Ref: m.DatabaseRef{Profile: "p", ID: db, Name: database.Name}, Environment: database.Environment,
+			return Target{Connection: "box", Ref: m.DatabaseRef{Profile: "p", ID: db, Name: database.Name}, ReadOnly: database.ReadOnly,
 				User: "app", Principal: "app", Session: w.session, Generation: w.generation, Unusable: w.unusable, Neighbours: slices.Clone(w.databases)}, nil
 		}
 	}
@@ -150,6 +150,19 @@ func (w *world) Now() time.Time {
 	defer w.mu.Unlock()
 	w.now = w.now.Add(time.Second)
 	return w.now
+}
+
+// count returns how often something was sent.
+func (w *world) count(what string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	count := 0
+	for _, call := range w.sent {
+		if call == what {
+			count++
+		}
+	}
+	return count
 }
 
 func (w *world) set(change func()) {
@@ -301,8 +314,9 @@ func TestRefusedTextIsNeverSent(t *testing.T) {
 		text string
 	}{
 		{live, "DELETE dbo.T"}, {live, "SELECT 1\nGO\nEXEC dbo.P"}, {live, "SELECT * INTO #t FROM dbo.T"}, {unset, "UPDATE dbo.T SET a = 1"},
-		{dev, "SELECT * FROM Prod.dbo.T"}, {dev, "SELECT * FROM unset.dbo.T"}, {dev, "USE Prod"}, {dev, "SELECT * FROM Nowhere.dbo.T"},
-		{dev, "INSERT Prod.dbo.T SELECT 1"}, {dev, "SELECT * FROM srv.Archive.dbo.T"}, {dev, "SELECT * FROM Broken.dbo.T"}, {live, "SELECT * FROM Unset.dbo.T"},
+		{dev, "UPDATE s SET a = 1 FROM dbo.T s JOIN Prod.dbo.T p ON p.a = s.a"}, {dev, "USE Prod; DELETE dbo.T"}, {dev, "SELECT * FROM Nowhere.dbo.T"},
+		{dev, "INSERT Prod.dbo.T SELECT 1"}, {dev, "SELECT * FROM srv.Archive.dbo.T"}, {dev, "SELECT * FROM Broken.dbo.T"},
+		{dev, "SELECT * FROM unset.dbo.T\nGO\nDELETE dbo.T"},
 		{dev, "BEGIN TRAN; ROLLBACK; UPDATE dbo.T SET a = 1"},
 	}
 	for _, c := range cases {
@@ -315,16 +329,20 @@ func TestRefusedTextIsNeverSent(t *testing.T) {
 	if got := w.userText(); len(got) != 0 {
 		t.Errorf("the server was sent %q", got)
 	}
+	// Reading another database is the server's to allow, whatever may be
+	// changed there.
 	wantState(t, w.run(live, "SELECT * FROM Archive.dbo.T"), api.RunDone)
+	wantState(t, w.run(live, "SELECT * FROM Unset.dbo.T"), api.RunDone)
+	wantState(t, w.run(dev, "SELECT * FROM dbo.T s JOIN Prod.dbo.T p ON p.a = s.a"), api.RunDone)
 	wantState(t, w.run(dev, "SELECT * FROM archive.dbo.T"), api.RunDone)
 }
 
-// The environment counts at the moment of sending, not when the tab opened.
-func TestEnvironmentChangedToLive(t *testing.T) {
+// The setting counts at the moment of sending, not when the tab opened.
+func TestAccessChangedToReadOnly(t *testing.T) {
 	w := newWorld(t)
 	id := w.open("sales")
 	wantState(t, w.run(id, "SELECT 1"), api.RunDone)
-	w.set(func() { w.databases[0].Environment = m.EnvLive })
+	w.set(func() { w.databases[0].ReadOnly = true })
 	if _, err := w.engine.RunQuery(t.Context(), id, api.QueryInput{Text: "DELETE dbo.T"}); err == nil {
 		wantState(t, w.ended(id), api.RunFailed)
 	}
@@ -334,14 +352,14 @@ func TestEnvironmentChangedToLive(t *testing.T) {
 }
 
 // What counts is what the database is now, and not what it was when the session
-// was opened: a change on what has become a dev database still waits for the
-// user's commit.
-func TestEnvironmentChangedToDev(t *testing.T) {
+// was opened: a change in a database that allows changes now still waits for
+// the user's commit.
+func TestAccessChangedToWritable(t *testing.T) {
 	w := newWorld(t)
 	id := w.open("prod")
 	w.until(id, "it may run", func(view api.QueryView) bool { return view.Right.Allow })
 	wantState(t, w.run(id, "SELECT 1"), api.RunDone)
-	w.set(func() { w.databases[2].Environment = m.EnvDev })
+	w.set(func() { w.databases[2].ReadOnly = false })
 
 	view := w.run(id, "DELETE dbo.T")
 
@@ -349,18 +367,18 @@ func TestEnvironmentChangedToDev(t *testing.T) {
 		t.Errorf("the change was kept without a question: %+v", view)
 	}
 	if w.careful {
-		t.Error("the session still gives way to others, as on live")
+		t.Error("the session still gives way to others, as a read-only one")
 	}
 }
 
 // The other way round the session has to give way from then on. One with an
 // open transaction stays: the user has to end that.
-func TestSessionFollowsTheEnvironment(t *testing.T) {
+func TestSessionFollowsTheAccess(t *testing.T) {
 	w := newWorld(t)
 	calm, changing := w.open("sales"), w.open("sales")
 	w.run(calm, "SELECT 1")
 	w.run(changing, "DELETE dbo.T")
-	w.set(func() { w.databases[0].Environment = m.EnvLive })
+	w.set(func() { w.databases[0].ReadOnly = true })
 
 	w.until(changing, "it may run", func(view api.QueryView) bool { return view.Right.Allow })
 	if view := w.run(changing, "SELECT 1"); !view.Transaction.Open || w.opened != 2 {
@@ -401,7 +419,7 @@ func TestRepeatedReadsReuseLoginAndRights(t *testing.T) {
 	}
 }
 
-func TestLoginThatCanWriteOnLive(t *testing.T) {
+func TestLoginThatCanWriteWhereOnlyReadingIsAllowed(t *testing.T) {
 	w := newWorld(t)
 	w.may = []string{"on the database: UPDATE"}
 	id := w.open("prod")
@@ -412,12 +430,21 @@ func TestLoginThatCanWriteOnLive(t *testing.T) {
 	if _, err := w.engine.RunQuery(t.Context(), id, api.QueryInput{Text: "SELECT 1"}); err == nil {
 		t.Fatal("it ran before it was allowed")
 	}
-	view, err := w.engine.AllowOnLive(t.Context(), id)
+	view, err := w.engine.AllowQueries(t.Context(), id)
 	if err != nil || !view.Right.Allow || !view.Right.Warn || view.Right.Words != wordsAllowed {
 		t.Fatalf("allowed: %+v, %v", view.Right, err)
 	}
 	wantState(t, w.run(id, "SELECT 1"), api.RunDone)
 	wantState(t, w.run(id, "DELETE dbo.T"), api.RunFailed) // the gate stays
+
+	// A second tab of the database is not asked again, nor is the server.
+	second := w.open("prod")
+	if view, _ := w.engine.Query(t.Context(), second); !view.Right.Allow || view.Right.Words != wordsAllowed {
+		t.Errorf("a second tab was asked again: %+v", view.Right)
+	}
+	if checks := w.count("rights"); checks != 1 {
+		t.Errorf("%d permission checks for two tabs", checks)
+	}
 
 	// So does another database under the name, and a new connection.
 	w.set(func() { w.generation++ })
@@ -425,7 +452,7 @@ func TestLoginThatCanWriteOnLive(t *testing.T) {
 	if view.Right.Allow {
 		t.Error("the permission outlived the database")
 	}
-	w.engine.AllowOnLive(t.Context(), id)
+	w.engine.AllowQueries(t.Context(), id)
 	w.engine.ConnectionEnded("p")
 	w.set(func() { w.session = 2 })
 	view = w.until(id, "the question is asked again", func(view api.QueryView) bool { return view.Right.MayAllow })
@@ -684,11 +711,14 @@ func TestCompletionFollowsTheGate(t *testing.T) {
 		}
 		return strings.Join(names, " ")
 	}
-	if got := offered("sales", "SELECT * FROM "); got != "dbo.SalesTable Sales Archive" {
+	if got := offered("sales", "SELECT * FROM "); got != "dbo.SalesTable Sales Archive Prod Unset" { // not Broken, which cannot be used
 		t.Errorf("from Sales: %s", got)
 	}
-	if got := offered("sales", "SELECT * FROM Prod.dbo."); got != "" {
-		t.Errorf("a live database's tables are offered: %s", got)
+	if got := offered("sales", "SELECT * FROM Prod.dbo."); got != "Prod.dbo.ProdTable" {
+		t.Errorf("a read-only database can be read from another one: %s", got)
+	}
+	if got := offered("sales", "SELECT * FROM Broken.dbo."); got != "" {
+		t.Errorf("tables of a database that cannot be used are offered: %s", got)
 	}
 	if got := offered("sales", "SELECT * FROM Archive.dbo."); got != "Archive.dbo.ArchiveTable" {
 		t.Errorf("from Archive: %s", got)

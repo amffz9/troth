@@ -37,10 +37,10 @@ func (troth *tool) waitQuery(id api.QueryID, ok func(api.QueryView) bool) api.Qu
 	}
 }
 
-// setEnvironment declares what a database is, as the user does.
-func (troth *tool) setEnvironment(profile model.ProfileID, database string, environment model.Environment) {
+// setAccess says what queries may do in a database, as the user does.
+func (troth *tool) setAccess(profile model.ProfileID, database string, access model.Access) {
 	troth.t.Helper()
-	if err := troth.core.SetEnvironment(testContext(troth.t), profile, troth.database(profile, database).ID, environment); err != nil {
+	if err := troth.core.SetDatabaseSettings(testContext(troth.t), profile, troth.database(profile, database).ID, api.DatabaseSettings{Access: access}); err != nil {
 		troth.t.Fatal(err)
 	}
 }
@@ -94,7 +94,7 @@ func TestQueryWithFullNames(t *testing.T) {
 	profile := troth.addConnection("Full names", server.Port, "sa", server.Password)
 	troth.connect(profile)
 	for _, name := range []string{"E2E_HR", "E2E_CID"} {
-		troth.setEnvironment(profile, name, model.EnvDev)
+		troth.setAccess(profile, name, model.AccessWritable)
 	}
 	hr := troth.readNames(profile, "E2E_HR")
 	troth.readNames(profile, "E2E_CID")
@@ -139,7 +139,7 @@ func TestQueryTransactions(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Changes", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.setEnvironment(profile, "E2E_Changes", model.EnvDev)
+	troth.setAccess(profile, "E2E_Changes", model.AccessWritable)
 	names := troth.readNames(profile, "E2E_Changes")
 	tab, other := troth.openQuery(profile, names), troth.openQuery(profile, names)
 	const look = "SELECT SUM(Amount) FROM dbo.Stock WITH (READPAST)"
@@ -171,7 +171,7 @@ func TestNothingIsKeptUnasked(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Unasked", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.setEnvironment(profile, "E2E_Unasked", model.EnvDev)
+	troth.setAccess(profile, "E2E_Unasked", model.AccessWritable)
 	names := troth.readNames(profile, "E2E_Unasked")
 	other := troth.openQuery(profile, names)
 	if _, err := troth.core.SetTransactionMode(testContext(t), other.ID, api.KeepAtOnce); err != nil {
@@ -212,7 +212,7 @@ func TestQueryUnderAnotherLogin(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Logins", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.setEnvironment(profile, "E2E_Logins", model.EnvDev)
+	troth.setAccess(profile, "E2E_Logins", model.AccessWritable)
 	tab := troth.openQuery(profile, troth.readNames(profile, "E2E_Logins"))
 	if _, err := troth.core.SetTransactionMode(testContext(t), tab.ID, api.KeepAtOnce); err != nil {
 		t.Fatal(err)
@@ -235,12 +235,12 @@ func TestQueryOnLive(t *testing.T) {
 	troth := startTool(t)
 	profile := troth.addConnection("Live", server.Port, "sa", server.Password)
 	troth.connect(profile)
-	troth.setEnvironment(profile, "E2E_Live", model.EnvLive)
+	troth.setAccess(profile, "E2E_Live", model.AccessReadOnly)
 	tab := troth.openQuery(profile, troth.readNames(profile, "E2E_Live"))
 	if tab.Right.Allow || !tab.Right.MayAllow || len(tab.Right.Rights) == 0 {
 		t.Fatalf("sa on live: %+v", tab.Right)
 	}
-	if _, err := troth.core.AllowOnLive(testContext(t), tab.ID); err != nil {
+	if _, err := troth.core.AllowQueries(testContext(t), tab.ID); err != nil {
 		t.Fatal(err)
 	}
 	if view := troth.runText(tab.ID, "SELECT COUNT(*) FROM dbo.Orders"); troth.result(view, 0) != "2" {

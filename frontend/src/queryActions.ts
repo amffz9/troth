@@ -25,7 +25,7 @@ import {
 } from "./store";
 import type { DbObject, QueryView, TransactionMode } from "./types";
 import { qualifiedName } from "./text";
-import { environmentWord } from "./words";
+import { accessWord } from "./words";
 
 export interface DatabasePlace {
   profile: string;
@@ -210,7 +210,7 @@ export async function endTransaction(tab: QueryTab, commit: boolean) {
   await tell(tab, "endTransaction", { commit });
 }
 
-export const allowOnLive = (tab: QueryTab) => tell(tab, "allowOnLive");
+export const allowQueries = (tab: QueryTab) => tell(tab, "allowQueries");
 
 export const dismissNotice = (tab: QueryTab) => tell(tab, "dismissNotice");
 
@@ -235,8 +235,7 @@ async function moveQuery(tab: QueryTab, place: DatabasePlace) {
     if (!(await tell(tab, "moveQuery", { profile: place.profile, database: place.db }))) return;
   } else Object.assign(tab, place, { placeWords: placeName(place), error: undefined });
   activate(tab.id);
-  const environment = dbView(place.profile, place.db)?.environment;
-  const isLive = environment === "live" || environment === "";
-  const warning = isLive ? `, which is ${environmentWord(environment)}` : "";
-  say(`${tab.title} now runs in ${placeName(place)}${warning}.`, { tone: isLive ? "warn" : "quiet" });
+  const database = dbView(place.profile, place.db);
+  const access = database ? `, ${accessWord(database.readOnly)}` : "";
+  say(`${tab.title} now runs in ${placeName(place)}${access}.`, { tone: "quiet" });
 }

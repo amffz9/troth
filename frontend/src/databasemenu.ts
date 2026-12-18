@@ -3,7 +3,7 @@ import { disconnect, refreshServer } from "./connectionActions";
 import { acceptStep, openOverview } from "./databaseActions";
 import { openVerify } from "./lookupActions";
 import type { Menu, MenuItem } from "./menu";
-import { copyItem, copyMenu, detailsItem, environmentItem, noRead, noServer, queryItem } from "./menuitems";
+import { copyItem, copyMenu, detailsItem, accessItem, noRead, noServer, queryItem } from "./menuitems";
 import { loadNames } from "./nameActions";
 import { newQuery } from "./queryActions";
 import { bracketed } from "./sqlnames";
@@ -13,14 +13,14 @@ export function databaseMenu(connection: ConnectionView, database: DatabaseView)
   const { id, label } = connection.profile;
   const place = { profile: id, db: database.id };
   return {
-    head: { title: database.name, place: label, environment: database.environment },
+    head: { title: database.name, place: label, readOnly: database.readOnly, tag: database.tag },
     groups: [
       [
         { label: "Open overview", keys: "Ctrl+Enter", run: () => openOverview(id, database.id) },
         ...reading(connection, database),
       ],
       [queryItem("New query", database, () => newQuery(place))],
-      [environmentItem(place)],
+      [accessItem(place)],
       [
         copyMenu(
           copyItem("Name", database.name, { keys: "Ctrl+C" }),

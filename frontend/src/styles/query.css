@@ -34,12 +34,6 @@
   padding: 4px 12px 8px;
   background: var(--nav);
 }
-.btn.on-live-button:not(:disabled) {
-  border-color: var(--live);
-  background: var(--live);
-  color: var(--on-live);
-  font: var(--t-strong);
-}
 .query-right {
   display: inline-flex;
   align-items: center;

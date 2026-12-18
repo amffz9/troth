@@ -82,12 +82,12 @@ func leftOutSystemDatabase(profile *profileState, name string) bool {
 }
 
 // nextKnown is the next revision of what is remembered of a database, from the
-// evidence observed now. Its exception to the environment stays.
+// evidence observed now. Its own settings stay.
 func nextKnown(profile *profileState, database *databaseState, now time.Time) config.KnownDatabase {
 	known := config.KnownDatabase{Profile: profile.settings.ID, DB: database.id, Revision: database.knownRevision() + 1,
 		Evidence: config.CloneEvidence(*database.observed), Principal: profile.principal(), Since: now}
 	if database.known != nil {
-		known.Environment = database.known.Environment
+		known.Access, known.Tag = database.known.Access, database.known.Tag
 	}
 	return known
 }
@@ -108,13 +108,13 @@ func (c *Core) installKnownLocked(profile *profileState, known config.KnownDatab
 // tells what was remembered when (review 40).
 func knownLogEntry(at time.Time, action string, database *databaseState, known config.KnownDatabase) config.LogEntry {
 	entry := config.LogEntry{At: at, Profile: known.Profile, DB: known.DB, Action: action, Revision: known.Revision,
-		Principal: known.Principal, NewEnvironment: known.Environment, Differences: append([]string(nil), database.comparison.diffs...)}
+		Principal: known.Principal, NewAccess: known.Access, Differences: append([]string(nil), database.comparison.diffs...)}
 	newEvidence := config.CloneEvidence(known.Evidence)
 	entry.NewEvidence = &newEvidence
 	if database.known != nil {
 		old := config.CloneEvidence(database.known.Evidence)
 		entry.OldEvidence = &old
-		entry.OldEnvironment = database.known.Environment
+		entry.OldAccess = database.known.Access
 	}
 	return entry
 }
@@ -224,21 +224,25 @@ func acceptRefusal(profile *profileState, items []api.AcceptItem) error {
 	return nil
 }
 
-// SetEnvironment sets or, with an empty environment, removes a database's
-// exception to its connection's environment. It is a new revision, so reads in
-// flight are discarded: an automatic one may not be allowed any more.
-func (c *Core) SetEnvironment(ctx context.Context, profileID m.ProfileID, databaseID m.DatabaseID, environment m.Environment) error {
-	if !environment.Valid() {
-		return fmt.Errorf("unknown environment %q", environment)
+// SetDatabaseSettings sets what a database has of its own: whether queries may
+// change data there, and its tag. An empty value follows the connection. It
+// is a new revision of what is remembered.
+func (c *Core) SetDatabaseSettings(ctx context.Context, profileID m.ProfileID, databaseID m.DatabaseID, settings api.DatabaseSettings) error {
+	settings.Tag = strings.TrimSpace(settings.Tag)
+	if !settings.Access.Valid() {
+		return fmt.Errorf("unknown access setting %q", settings.Access)
 	}
-	entry, err := c.setEnvironment(profileID, databaseID, environment)
+	if err := config.ValidTag(settings.Tag); err != nil {
+		return err
+	}
+	entry, err := c.setDatabaseSettings(profileID, databaseID, settings)
 	if entry != nil {
-		c.appendLog("An environment was changed", *entry)
+		c.appendLog("A database's settings were changed", *entry)
 	}
 	return err
 }
 
-func (c *Core) setEnvironment(profileID m.ProfileID, databaseID m.DatabaseID, environment m.Environment) (*config.LogEntry, error) {
+func (c *Core) setDatabaseSettings(profileID m.ProfileID, databaseID m.DatabaseID, settings api.DatabaseSettings) (*config.LogEntry, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	profile, database, err := c.dbLocked(profileID, databaseID)
@@ -249,32 +253,41 @@ func (c *Core) setEnvironment(profileID m.ProfileID, databaseID m.DatabaseID, en
 		return nil, errors.New("nothing is known of this database yet; connect first")
 	}
 	known := config.CloneDatabase(*database.known)
-	if known.Environment == environment {
+	if known.Access == settings.Access && known.Tag == settings.Tag {
 		return nil, nil
 	}
-	old := known.Environment
+	oldAccess, oldTag := known.Access, known.Tag
 	known.Revision++
-	known.Environment = environment
+	known.Access, known.Tag = settings.Access, settings.Tag
 	if err := c.store.Commit(config.Change{Databases: []config.KnownDatabase{known}}); err != nil {
-		return nil, fmt.Errorf("the environment was not changed: %w", err)
+		return nil, fmt.Errorf("the settings were not changed: %w", err)
 	}
 	database.known = &known
 	c.emitLocked(profileID, databaseID, nil)
-	return &config.LogEntry{At: c.clock.Now(), Profile: profileID, DB: databaseID, Action: config.ActionEnvironment, Revision: known.Revision,
-		Principal: profile.principal(), OldEnvironment: old, NewEnvironment: environment,
-		Differences: []string{fmt.Sprintf("environment %s -> %s", exceptionWord(old), exceptionWord(environment))}}, nil
+	var differences []string
+	if oldAccess != known.Access {
+		differences = append(differences, fmt.Sprintf("queries %s -> %s", exceptionWord(oldAccess), exceptionWord(known.Access)))
+	}
+	if oldTag != known.Tag {
+		differences = append(differences, "tag changed") // a tag is the user's text, and the log holds none
+	}
+	return &config.LogEntry{At: c.clock.Now(), Profile: profileID, DB: databaseID, Action: config.ActionSettings, Revision: known.Revision,
+		Principal: profile.principal(), OldAccess: oldAccess, NewAccess: known.Access, Differences: differences}, nil
 }
 
-func envWord(environment m.Environment) string {
-	if environment == m.EnvUnset {
-		return "not set (treated as live)"
+func accessWord(readOnly bool) string {
+	if readOnly {
+		return "read-only"
 	}
-	return string(environment)
+	return "changes allowed"
 }
 
-func exceptionWord(environment m.Environment) string {
-	if environment == m.EnvUnset {
-		return "as the connection"
+func exceptionWord(access m.Access) string {
+	switch access {
+	case m.AccessReadOnly:
+		return "read-only"
+	case m.AccessWritable:
+		return "changes allowed"
 	}
-	return string(environment)
+	return "as the connection"
 }

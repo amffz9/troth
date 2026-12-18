@@ -19,9 +19,8 @@ export const colourNames = [
   "cyan",
 ];
 
-/** Red is the sign of a live database, so it is offered only to a connection that has it already. */
-export const offeredColours = (current = "") =>
-  colourNames.filter((name) => name !== "red" || current === "red");
+/** Every colour is offered: a colour says which connection it is, and nothing else. */
+export const offeredColours = (_current = "") => colourNames;
 
 export interface Swatch {
   colour: string;

@@ -25,10 +25,9 @@ import {
   viewOf,
 } from "./store";
 import { hhmm, hhmmss, vis } from "./text";
-import type { Environment } from "./types";
-import { Env, Glyph, IconButton, T } from "./ui";
+import { Access, Glyph, IconButton, T } from "./ui";
 import { Icon } from "./icons";
-import { counted, environmentWord, unverifiedTLSReason } from "./words";
+import { accessWord, counted, unverifiedTLSReason } from "./words";
 
 export function PlaceRow(props: { appState: State }) {
   const row = useRef<HTMLDivElement>(null);
@@ -37,10 +36,8 @@ export function PlaceRow(props: { appState: State }) {
   const places = openPlaces();
   const overflows = useOverflow(row, here);
   const place = tab && tabPlace(tab);
-  const environment = place && environmentOf(place);
-  const tone = environment === "live" ? " on-live" : environment === "" ? " on-live on-unset" : "";
   return (
-    <header class={"place-row" + tone}>
+    <header class="place-row">
       {explorerIsOverlay() && (
         <IconButton
           id="toggle-explorer"
@@ -106,10 +103,11 @@ export function PlaceRow(props: { appState: State }) {
 
 const nameOfPlace = (place: Place | undefined) => (place ? placeName(place) : "Troth");
 
-/** The environment that counts in a place: the database's own one, or the connection's. */
-function environmentOf(place: Place): Environment | undefined {
-  if (place.db !== undefined) return dbView(place.profile, place.db)?.environment;
-  return conn(place.profile)?.profile.environment ?? "";
+/** What queries may do in a place, and its tag: the database's own, or the connection's. */
+function accessOf(place: Place): { readOnly: boolean; tag: string } | undefined {
+  if (place.db !== undefined) return dbView(place.profile, place.db);
+  const profile = conn(place.profile)?.profile;
+  return profile && { readOnly: !profile.allowChanges, tag: profile.tag ?? "" };
 }
 
 function PlaceTab(props: { id: string; isHere: boolean }) {
@@ -117,13 +115,12 @@ function PlaceTab(props: { id: string; isHere: boolean }) {
   const place = tabPlace(tabsIn(id)[0]);
   const connection = place && conn(place.profile);
   const database = place?.db === undefined ? undefined : dbView(place.profile, place.db);
-  const environment = place && environmentOf(place);
-  const onLiveServer = !!database && environment !== "live" && connection?.profile.environment === "live";
+  const access = place && accessOf(place);
   const isUnverified = connection?.profile.tlsPolicy === "trust-unverified";
   const inFull = [
     nameOfPlace(place),
-    environment !== undefined && environmentWord(environment),
-    onLiveServer && "on a live server",
+    access?.tag,
+    access && accessWord(access.readOnly),
     isUnverified && unverifiedTLSReason,
   ];
   const said = vis(inFull.filter(Boolean).join(", "));
@@ -154,8 +151,7 @@ function PlaceTab(props: { id: string; isHere: boolean }) {
           </>
         )}
       </span>
-      {environment !== undefined && <Env env={environment} inFull />}
-      {onLiveServer && <span class="env env-live">on a live server</span>}
+      {access && <Access readOnly={access.readOnly} tag={access.tag} inFull />}
       {isUnverified && <span class="word">certificate not verified</span>}
       {isHere && <Icon name="down" />}
     </button>

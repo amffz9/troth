@@ -10,7 +10,7 @@ import (
 )
 
 func TestSourceGeneratedAndHiddenDefinitions(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.SetColumns(f.orders, fake.Col{Name: "Id", Type: "bigint"}, fake.Col{Name: "Total", Type: "int", Default: m.Definition{State: m.DefHidden}})
 	view := f.billing.AddObject(m.ClassView, "dbo", "V", fake.Col{Name: "a", Type: "int"})
 	f.catalog.SetDefinition(view, m.Definition{State: m.DefHidden})
@@ -35,7 +35,7 @@ func TestSourceGeneratedAndHiddenDefinitions(t *testing.T) {
 
 // Review 6: Generated DDL does not combine a foreign key and a detail that disagree.
 func TestGeneratedDDLListsDisagreement(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.catalog.SetColumns(f.orders, fake.Col{Name: "Id", Type: "bigint"}, fake.Col{Name: "CustId", Type: "int"}, fake.Col{Name: "Total", Type: "decimal(12,2)"})
@@ -59,7 +59,7 @@ func TestGeneratedDDLListsDisagreement(t *testing.T) {
 
 // Review 7: Generated DDL under unproven coverage says some parts may be missing.
 func TestGeneratedDDLStatesUnprovenCoverage(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
@@ -75,7 +75,7 @@ func TestGeneratedDDLStatesUnprovenCoverage(t *testing.T) {
 // A feature the read could not describe leaves the object's mark alone, and
 // generated DDL lists it as missing (model.ObjectDetail.NotShown).
 func TestNotShownFeaturesAreListedWithoutChangingTheMark(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.SetNotShown(f.orders, "System versioning is on, with history table dbo.OrdersHistory.")
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
@@ -93,7 +93,7 @@ func TestNotShownFeaturesAreListedWithoutChangingTheMark(t *testing.T) {
 
 // A sequence shows its properties; its DDL is not generated and says why.
 func TestSequenceShowsPropertiesAndNoDDL(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	sequence := f.billing.AddObject(m.ClassSequence, "dbo", "OrderNumbers")
 	f.catalog.SetProperties(sequence, m.Property{Name: "start", Value: "1000"}, m.Property{Name: "increment", Value: "1"})
 	f.loadNames(f.profileID, f.billingID)
@@ -113,7 +113,7 @@ func TestSequenceShowsPropertiesAndNoDDL(t *testing.T) {
 // Review 30: Source refuses an object that is not listed, with the reason, and
 // re-reads names after a move on dev.
 func TestSourceRefusalAndMove(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	view := f.billing.AddObject(m.ClassView, "dbo", "OpenOrders", fake.Col{Name: "Id", Type: "int"})
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "OpenOrders")

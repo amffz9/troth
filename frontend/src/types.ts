@@ -14,7 +14,8 @@ export type IdentityState = "unknown" | "matching" | "changed" | "not-listed";
 export type UnitState =
   "not-loaded" | "loading" | "read" | "stale" | "failed" | "no-longer-listed" | "dropped";
 export type MarkKind = "" | "read" | "stale" | "partial" | "inconsistent";
-export type Environment = "" | "dev" | "staging" | "live";
+/** A database's own setting for queries; empty follows its connection. */
+export type Access = "" | "read-only" | "writable";
 export type Coverage = "unproven" | "full";
 export type TLSPolicy = "verify" | "pin-first-use" | "trust-unverified";
 export type EndState = "resolved" | "not-accessible" | "outside-scope" | "missing" | "unknown";
@@ -49,11 +50,13 @@ export interface Profile {
   tlsPolicy: TLSPolicy;
   pinnedCert?: string;
   user: string;
-  /** What its databases are, unless one has its own. Empty counts as live. */
-  environment?: Environment;
+  /** Lets queries change data. Without it the connection is read-only. */
+  allowChanges?: boolean;
+  /** A word of the user's own, shown beside the name. It decides nothing. */
+  tag?: string;
   namedDatabases?: string[] | null;
   onlyLoadNamed?: boolean;
-  refreshMode?: "" | "manual" | "focus";
+  refreshMode?: "manual" | "focus";
 }
 
 export interface ServerInfo {
@@ -71,9 +74,13 @@ export interface ServerInfo {
 export interface DatabaseView {
   id: string;
   name: string;
-  environment: Environment;
-  /** Its exception to the connection's environment, or empty. */
-  ownEnvironment: Environment;
+  /** Whether queries may only read here: its own setting, or else the connection's. */
+  readOnly: boolean;
+  /** Its exception to the connection's setting, or empty. */
+  ownAccess: Access;
+  /** The word shown beside it: its own, or else the connection's. */
+  tag: string;
+  ownTag: string;
   /** Advances when everything held for this database is thrown away. Views of different generations never go together. */
   generation?: number;
   identity: IdentityState;
@@ -275,7 +282,8 @@ export interface SearchHit {
   profile: string;
   connection: string;
   database: string;
-  environment: Environment;
+  readOnly: boolean;
+  tag: string;
   object: DbObject;
   /** Set when a column of the object matches, not its name. */
   column: { name: string; type: string } | null;
@@ -349,7 +357,7 @@ export interface QueryView {
 export interface QueryRight {
   allow: boolean;
   reason?: string;
-  live: boolean;
+  readOnly: boolean;
   words?: string;
   warn: boolean;
   mayAllow: boolean;

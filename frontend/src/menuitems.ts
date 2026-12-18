@@ -1,15 +1,15 @@
 // Entries that more than one menu has, and the reasons why one cannot run now.
 import { connectionsUnconfirmed } from "./heldViews";
-import { chooseEnvironment, environments } from "./environments";
+import { chooseAccess } from "./access";
 import { openDetailsOf } from "./lookupActions";
 import type { MenuItem } from "./menu";
 import { say } from "./messages";
 import { setSetting } from "./settings";
 import { conn, dbView, type Place, state } from "./store";
 import { vis } from "./text";
-import type { DatabaseView } from "./types";
+import type { Access, DatabaseView } from "./types";
 import { copyText } from "./ui";
-import { environmentWord } from "./words";
+import { accessWord } from "./words";
 
 /** Why nothing can be asked of the program now. */
 export const noContact = () => (state.contactLost === undefined ? undefined : "No contact with the program");
@@ -56,34 +56,32 @@ export const copyMenu = (...items: MenuItem[]): MenuItem => ({ label: "Copy", it
 
 // ---- shared entries --------------------------------------------------------------
 
-export function environmentItem(place: Place): MenuItem {
+/** What queries may do in a connection, or in one database as an exception. */
+export function accessItem(place: Place): MenuItem {
   const profile = conn(place.profile)?.profile;
   const database = place.db === undefined ? undefined : dbView(place.profile, place.db);
-  const ofConnection = profile?.environment ?? "";
-  const own = database ? database.ownEnvironment : ofConnection;
-  const choice = (label: string, value: MenuEnvironment): MenuItem => ({
+  const ofConnection: Access = profile?.allowChanges ? "writable" : "read-only";
+  const own = database ? database.ownAccess : ofConnection;
+  const choice = (label: string, value: Access): MenuItem => ({
     label,
     choice: "radio",
     on: value === own,
-    run: () => chooseEnvironment(place, value),
+    run: () => chooseAccess(place, value),
   });
   const items = database
     ? [
-        choice(`As ${profile?.label}: ${environmentWord(ofConnection)}`, ""),
-        ...environments
-          .filter(({ value }) => value !== "")
-          .map(({ value, label }) => choice(`${label}, for ${database.name} only`, value)),
+        choice(`As ${profile?.label}: ${accessWord(ofConnection === "read-only")}`, ""),
+        choice(`Read-only, for ${database.name} only`, "read-only"),
+        choice(`Allow changes, for ${database.name} only`, "writable"),
       ]
-    : environments.map(({ value, label }) => choice(label, value));
+    : [choice("Read-only", "read-only"), choice("Allow changes", "writable")];
   return {
-    label: "Environment",
-    note: environmentWord(database ? database.environment : ofConnection),
+    label: "Queries",
+    note: accessWord(database ? database.readOnly : ofConnection === "read-only"),
     items,
-    off:
-      noContact() ?? (connectionsUnconfirmed() ? "Its environment is not known for certain now" : undefined),
+    off: noContact() ?? (connectionsUnconfirmed() ? "Its settings are not known for certain now" : undefined),
   };
 }
-type MenuEnvironment = (typeof environments)[number]["value"];
 
 export const detailsItem = (place: Place): MenuItem => ({
   label: "How this is known",

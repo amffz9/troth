@@ -107,7 +107,7 @@ func (c *Core) readAllowedLocked(ctx context.Context, profile *profileState, dat
 // Background refresh never retries a database that is not ready.
 func automaticReadAllowedLocked(profile *profileState, database *databaseState) bool {
 	row, _ := classify(profile, database)
-	return row == rowOK && profile.settings.RefreshesOnFocus(database.name, profile.environmentOf(database))
+	return row == rowOK && profile.settings.RefreshesOnFocus(database.name)
 }
 
 // readyForReadLocked applies the decision for reading. Rows 4 and 5 allow a
@@ -144,7 +144,7 @@ func (c *Core) FocusGained(ctx context.Context) {
 				due = append(due, databaseID)
 			}
 		}
-		c.inBackgroundLocked(profile.atOnce(), due, func(databaseID m.DatabaseID) {
+		c.inBackgroundLocked(databasesAtOnce, due, func(databaseID m.DatabaseID) {
 			if before != nil {
 				before()
 			}

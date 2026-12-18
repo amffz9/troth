@@ -118,7 +118,7 @@ func (gate) judge(captured ticket, now gateNow, result outcome) (verdict, string
 	case captured.session != now.session:
 		return vDiscard, "the connection was replaced during the read"
 	case captured.revision != now.revision:
-		return vDiscard, "what is remembered of the database, or its environment, changed during the read"
+		return vDiscard, "what is remembered of the database, or its settings, changed during the read"
 	case captured.principal != now.principal:
 		return vDiscard, "the login's principal changed during the read"
 	case captured.validity != now.validity:

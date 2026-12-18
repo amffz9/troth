@@ -18,7 +18,7 @@ func testProfile(profileID m.ProfileID) m.Profile {
 func testDatabase(profile m.ProfileID, db m.DatabaseID, revision int, guid string) KnownDatabase {
 	g := guid
 	return KnownDatabase{Profile: profile, DB: db, Revision: revision, Evidence: m.DatabaseEvidence{Name: "Billing", GUID: &g, CreateDate: "2026-12-01T00:00:00.000"},
-		Environment: m.EnvDev, Principal: "sa", Since: time.Unix(100, 0).UTC()}
+		Access: m.AccessWritable, Principal: "sa", Since: time.Unix(100, 0).UTC()}
 }
 
 func openStore(t *testing.T, dir string) *Store {
@@ -224,7 +224,7 @@ func TestDatabasesValidatedOnWriteAndLoad(t *testing.T) {
 		func() KnownDatabase { database := testDatabase("p1", "d1", 1, ""); return database }(),
 		func() KnownDatabase {
 			database := testDatabase("p1", "d1", 1, "g")
-			database.Environment = "prod"
+			database.Access = "prod"
 			return database
 		}(),
 		func() KnownDatabase {

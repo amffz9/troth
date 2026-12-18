@@ -25,7 +25,8 @@ export function queryMenu(tab: QueryTab): Menu {
     head: {
       title: tab.title,
       place: placeName(tabPlace(tab)!),
-      environment: dbView(tab.profile, tab.db)?.environment,
+      readOnly: dbView(tab.profile, tab.db)?.readOnly,
+      tag: dbView(tab.profile, tab.db)?.tag,
     },
     groups: [
       [

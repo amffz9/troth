@@ -260,8 +260,12 @@ describe("Changes", { skip }, () => {
         return { ...reply, events: [...(reply.events ?? []), { seq: reply.seq, event: {}, closing: true }] };
       }; })()`);
     // Any change ends the wait for events. One of these is a change.
-    for (const environment of ["staging", "dev"]) {
-      await page.core("setEnvironment", { profile: "p-billing", database: "p-billing/archive", environment });
+    for (const tag of ["staging", ""]) {
+      await page.core("setDatabaseSettings", {
+        profile: "p-billing",
+        database: "p-billing/archive",
+        settings: { access: "", tag },
+      });
     }
   }
 
@@ -353,7 +357,7 @@ describe("Unreadable query history", { skip }, () => {
   });
 });
 
-describe("A query on a live database", { skip }, () => {
+describe("A query in a read-only database", { skip }, () => {
   let page;
   eachFresh((started) => ({ page } = started));
 
@@ -361,13 +365,12 @@ describe("A query on a live database", { skip }, () => {
     await command(page, "New query", "Billing, billing-dev");
     await page.waitFor(`document.getElementById('sql-editor')`);
     await run(page, "SELECT 1 AS one");
-    // The same connection becomes live while the query is open.
-    await command(page, "Environment: live, for Billing only");
+    // The database becomes read-only while the query is open.
+    await command(page, "Queries: Read-only, for Billing only");
     await page.waitFor(
       `document.querySelector('.query-right')?.textContent.includes('can change data here')`,
     );
     assert.ok(await page.eval(`document.getElementById('query-run').disabled`));
-    assert.match(await page.text("#query-run"), /Run on live/);
 
     await pressButton(page, ".query-bar .btn", "Allow for this session");
     await page.waitFor(`document.querySelector('.allow-question')`);

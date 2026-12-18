@@ -139,27 +139,25 @@
   background: #555;
 }
 
-.env {
+/* A tag is the user's own word. It looks the same whatever it says, because it decides nothing. */
+.tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  font: var(--t-small);
+}
+.access {
   flex: none;
   font: var(--t-small);
 }
-.env-dev {
+.access-read {
   color: var(--muted);
 }
-.env-staging {
+.access-change {
   color: var(--info);
   font-weight: 600;
-}
-/* The one filled label in the window: live, or not set and so treated as live */
-.env-live,
-.env-unset {
-  padding: 0 5px;
-  background: var(--live);
-  color: var(--on-live);
-  font-weight: 600;
-}
-.env-unset {
-  background-image: repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.2) 0 4px, transparent 4px 9px);
 }
 
 /* A wait: what is waited for, and after some seconds how long already */

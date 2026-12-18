@@ -53,7 +53,7 @@ async function objectScreens(shot) {
 
   await openHit("Orders", "live-main");
   await page.waitFor(
-    `document.querySelector('.on-live .place.here') && document.querySelector('.structure')`,
+    `document.querySelector('.place.here .access-read') && document.querySelector('.structure')`,
   );
   await shot("09-live-and-partial");
   await openRow(page, "Invoices");

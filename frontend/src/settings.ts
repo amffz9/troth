@@ -12,8 +12,6 @@ export interface Settings {
   density: Density;
   /** Whether a schema's objects stand under Tables, Views and so on. */
   groupByKind: boolean;
-  /** Whether "dev" is written too. Staging, live and "not set" always are. */
-  showDev: boolean;
   /** Whether long lines of SQL are wrapped. */
   wrapSource: boolean;
   /** Whether a query names every table in full: Database.schema.Table. */
@@ -35,7 +33,6 @@ export const defaultSettings: Settings = {
   theme: "system",
   density: "compact",
   groupByKind: true,
-  showDev: false,
   wrapSource: false,
   fullNames: false,
 };
@@ -50,7 +47,6 @@ export function restoreSettings() {
     settings.theme = oneOf(themes, stored.theme) ?? settings.theme;
     settings.density = oneOf(densities, stored.density) ?? settings.density;
     if (typeof stored.groupByKind === "boolean") settings.groupByKind = stored.groupByKind;
-    if (typeof stored.showDev === "boolean") settings.showDev = stored.showDev;
     if (typeof stored.wrapSource === "boolean") settings.wrapSource = stored.wrapSource;
     if (typeof stored.fullNames === "boolean") settings.fullNames = stored.fullNames;
   }

@@ -20,7 +20,7 @@ import {
 } from "./treerows";
 import { describeRow } from "./treetext";
 import { isReadingNames, select } from "./treestate";
-import { Env, Glyph, T } from "./ui";
+import { Access, Glyph, T } from "./ui";
 import { shownWait } from "./waits";
 import { Since } from "./waitview";
 
@@ -109,7 +109,7 @@ function rowFace(row: Row, appState: State): Face {
         isOld: !!state?.old,
         end: (
           <>
-            <Env env={profile.environment ?? ""} onlyIfNotable />
+            <Access readOnly={!profile.allowChanges} tag={profile.tag} />
             {profile.tlsPolicy === "trust-unverified" && <span class="word t-bad">not verified</span>}
             <Word state={state} row={row} />
             {!row.isOpen && <ToLookAt count={different.length} tone="bad" />}
@@ -125,14 +125,14 @@ function rowFace(row: Row, appState: State): Face {
         ? readingNames
         : databaseState(connection, database);
       const quiet = appState.contactLost !== undefined && state?.word === "unconfirmed";
-      const isOther = database.environment !== (connection.profile.environment ?? "");
+      const isOther = !!database.ownTag || database.readOnly === !!connection.profile.allowChanges;
       return {
         icon: <Icon name="database" />,
         name: name(database.name),
         isOld: !!state?.old,
         end: (
           <>
-            {isOther && <Env env={database.environment} />}
+            {isOther && <Access readOnly={database.readOnly} tag={database.ownTag} inFull />}
             {!quiet && <Word state={state} row={row} />}
             <span class="slot" />
           </>

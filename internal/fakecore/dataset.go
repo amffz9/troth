@@ -21,7 +21,7 @@ func build(fake *Fake) {
 	knownSince := time.Date(2026, 11, 20, 9, 30, 0, 0, time.Local)
 
 	// 1. billing-dev: sysadmin, every database state.
-	bill := fake.addConn(m.Profile{ID: "p-billing", Environment: m.EnvDev, Label: "billing-dev", Colour: "teal", Glyph: "bB", Host: "127.0.0.1", Port: 1433,
+	bill := fake.addConn(m.Profile{ID: "p-billing", AllowChanges: true, Tag: "dev", Label: "billing-dev", Colour: "teal", Glyph: "bB", Host: "127.0.0.1", Port: 1433,
 		TLSPolicy: m.TLSPinFirstUse, PinnedCert: "9f2c41d0a7b3e5f6c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5", User: "sa"},
 		api.Connected, now.Add(-40*time.Minute), "", &m.ServerInfo{ServerName: "a7f3c2d1e0b9", Version: "16.00.4165", Edition: "Developer Edition (64-bit)",
 			Principal: "sa", IsSysadmin: true, PeerAddress: "127.0.0.1:1433", TLSState: "Encrypted. Certificate remembered on first use; it matches.",
@@ -29,7 +29,7 @@ func build(fake *Fake) {
 	billing(fake, bill, readTime, knownSince)
 
 	// 2. live-main: restricted login on a live server.
-	live := fake.addConn(m.Profile{ID: "p-live", Environment: m.EnvLive, Label: "live-main", Colour: "red", Glyph: "rL", Host: "db.example.com", Port: 1433,
+	live := fake.addConn(m.Profile{ID: "p-live", Tag: "live", RefreshMode: m.RefreshManual, Label: "live-main", Colour: "red", Glyph: "rL", Host: "db.example.com", Port: 1433,
 		TLSName: "db.example.com", TLSPolicy: m.TLSVerify, User: "app_reader"},
 		api.Connected, now.Add(-25*time.Minute), "", &m.ServerInfo{ServerName: "SQLPROD01", Version: "16.00.1000", Edition: "Standard Edition (64-bit)",
 			Principal: "app_reader", PeerAddress: "203.0.113.20:1433", TLSState: "Encrypted. Chain and name db.example.com verified.",
@@ -43,7 +43,7 @@ func build(fake *Fake) {
 	scratch.loadedAt(readTime)
 
 	// 3. old-dev: unreachable, with held names.
-	old := fake.addConn(m.Profile{ID: "p-old", Environment: m.EnvDev, Label: "old-dev", Colour: "green", Glyph: "gM", Host: "127.0.0.1", Port: 1434, TLSPolicy: m.TLSPinFirstUse, User: "sa"},
+	old := fake.addConn(m.Profile{ID: "p-old", AllowChanges: true, Tag: "dev", Label: "old-dev", Colour: "green", Glyph: "gM", Host: "127.0.0.1", Port: 1434, TLSPolicy: m.TLSPinFirstUse, User: "sa"},
 		api.Unreachable, time.Date(now.Year(), now.Month(), now.Day(), 13, 40, 0, 0, time.Local), "Connection refused by 127.0.0.1:1434.", nil)
 	old.onConnect = func(f *Fake, conn *fakeConnection, _ string) {
 		conn.transport, conn.since, conn.message = api.Unreachable, f.now(), "Connection refused by 127.0.0.1:1434."
@@ -84,7 +84,7 @@ func build(fake *Fake) {
 
 	// 8. restarted-dev: a container that was started again. Its certificate is a
 	// new one, so the connection waits for the user to accept it.
-	restarted := fake.addConn(m.Profile{ID: "p-restarted", Environment: m.EnvDev, Label: "restarted-dev", Colour: "cyan", Glyph: "rD", Host: "127.0.0.1", Port: 1470,
+	restarted := fake.addConn(m.Profile{ID: "p-restarted", AllowChanges: true, Tag: "dev", Label: "restarted-dev", Colour: "cyan", Glyph: "rD", Host: "127.0.0.1", Port: 1470,
 		TLSPolicy: m.TLSPinFirstUse, PinnedCert: "4b1c77e09da2f3856c10be94d7a8f2135e60c9b84d7712fa03c65be8194ad20f", User: "sa"},
 		api.CertificateRefused, now.Add(-3*time.Minute), "The server's certificate is not the one remembered. No login was sent.", nil)
 	restarted.refusedCert = restartedCert
@@ -102,7 +102,7 @@ func build(fake *Fake) {
 	}
 
 	// 10. fleet: 300 databases, for long lists.
-	fleet := fake.addConn(m.Profile{ID: "p-fleet", Environment: m.EnvDev, Label: "fleet-dev", Colour: "olive", Glyph: "fD", Host: "127.0.0.1", Port: 1460, TLSPolicy: m.TLSPinFirstUse, User: "sa"},
+	fleet := fake.addConn(m.Profile{ID: "p-fleet", AllowChanges: true, Tag: "dev", Label: "fleet-dev", Colour: "olive", Glyph: "fD", Host: "127.0.0.1", Port: 1460, TLSPolicy: m.TLSPinFirstUse, User: "sa"},
 		api.Connected, now.Add(-15*time.Minute), "", &m.ServerInfo{ServerName: "fleet01", Version: "15.00.4415", Edition: "Developer Edition (64-bit)", Principal: "sa", IsSysadmin: true,
 			PeerAddress: "127.0.0.1:1460", TLSState: "Encrypted. Certificate remembered on first use; it matches.", CanListAll: true})
 	for i := 1; i <= 300; i++ {
@@ -232,7 +232,7 @@ func unavailableDatabases(conn *fakeConnection, readTime, knownSince time.Time) 
 	archive.loadedAt(readTime.Add(-2 * time.Hour))
 
 	stock := conn.addDB("stock", "Stock", m.CoverageFull, knownSince)
-	stock.ownEnvironment = m.EnvStaging
+	stock.ownAccess, stock.ownTag = m.AccessWritable, "staging"
 	stock.availability, stock.engineState = api.AvailBlocked, "ONLINE"
 	stock.namesErr = "Timed out waiting for a lock. Blocking session 57, as reported by the server."
 	stock.add("dbo", "Levels", m.ClassTable).read(stock, readTime.Add(-30*time.Minute))

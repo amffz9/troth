@@ -96,10 +96,14 @@ type DatabaseView struct {
 	// Generation advances whenever everything held for this entry is thrown
 	// away, because another database, or another name, took its place. Views of
 	// different generations must never be shown together.
-	Generation     uint64        `json:"generation"`
-	Environment    m.Environment `json:"environment"`    // the one that applies
-	OwnEnvironment m.Environment `json:"ownEnvironment"` // its exception to the connection's, or empty
-	Identity       IdentityState `json:"identity"`
+	Generation uint64 `json:"generation"`
+	// ReadOnly is what applies: its own setting, or else the connection's.
+	ReadOnly  bool     `json:"readOnly"`
+	OwnAccess m.Access `json:"ownAccess"` // its exception to the connection's, or empty
+	// Tag is the word shown beside it: its own, or else the connection's.
+	Tag      string        `json:"tag"`
+	OwnTag   string        `json:"ownTag"`
+	Identity IdentityState `json:"identity"`
 	// Opening is set from connecting until the database was checked and its
 	// names were read; with many databases it waits its turn.
 	Opening      bool         `json:"opening"`
@@ -125,6 +129,13 @@ type DatabaseDifference struct {
 	Differences []string           `json:"differences"`
 	// Token must be sent back; accepting is refused if the evidence moved on.
 	Token string `json:"token"`
+}
+
+// DatabaseSettings are a database's exceptions to its connection. An empty
+// value follows the connection.
+type DatabaseSettings struct {
+	Access m.Access `json:"access"`
+	Tag    string   `json:"tag"`
 }
 
 type AcceptItem struct {
@@ -196,11 +207,12 @@ type SourceView struct {
 }
 
 type SearchHit struct {
-	Profile     m.ProfileID   `json:"profile"`
-	Connection  string        `json:"connection"`
-	Database    string        `json:"database"`
-	Environment m.Environment `json:"environment"`
-	Object      m.Object      `json:"object"`
+	Profile    m.ProfileID `json:"profile"`
+	Connection string      `json:"connection"`
+	Database   string      `json:"database"`
+	ReadOnly   bool        `json:"readOnly"`
+	Tag        string      `json:"tag"`
+	Object     m.Object    `json:"object"`
 	// Column is set when a column of the object matches, not its name.
 	Column *m.OutlineColumn `json:"column"`
 	Mark   Mark             `json:"mark"`
@@ -268,12 +280,12 @@ type Core interface {
 	// AcceptDatabases makes the databases that answer now the remembered ones.
 	// What was held of the earlier ones is dropped. All items or none.
 	AcceptDatabases(ctx context.Context, id m.ProfileID, items []AcceptItem) (ConnectionView, error)
-	// SetEnvironment sets one database's exception; empty removes it.
-	SetEnvironment(ctx context.Context, id m.ProfileID, db m.DatabaseID, env m.Environment) error
+	// SetDatabaseSettings sets what one database has of its own.
+	SetDatabaseSettings(ctx context.Context, id m.ProfileID, db m.DatabaseID, settings DatabaseSettings) error
 
 	Names(ctx context.Context, id m.ProfileID, db m.DatabaseID) (NamesView, error)     // held view, no I/O
 	LoadNames(ctx context.Context, id m.ProfileID, db m.DatabaseID) (NamesView, error) // reads
-	FocusGained(ctx context.Context)                                                   // automatic refresh; never touches live or unset
+	FocusGained(ctx context.Context)                                                   // automatic refresh, where the connection asks for it
 
 	OpenObject(ctx context.Context, id m.ProfileID, key m.ObjectKey) (ObjectView, error) // reads live
 	Object(ctx context.Context, id m.ProfileID, key m.ObjectKey) (ObjectView, error)     // held view, no I/O

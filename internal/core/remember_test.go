@@ -74,7 +74,7 @@ func blockStateFile(t *testing.T, directory string) {
 
 // Accepting is refused if the evidence is no longer the one that was shown.
 func TestAcceptingIsRefusedWhenTheEvidenceMoved(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.Recreate("g2", "c2")
 	f.archive.Recreate("g3", "c2")
 	f.refresh(f.profileID)
@@ -99,7 +99,7 @@ func TestAcceptingIsRefusedWhenTheEvidenceMoved(t *testing.T) {
 
 // A database that is not different, or on a lost connection, cannot be accepted.
 func TestOnlyADifferenceCanBeAccepted(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	if _, err := f.core.AcceptDatabases(f.ctx, f.profileID, []api.AcceptItem{{ID: f.billingID, Token: ""}}); err == nil {
 		t.Fatal("accepted a database that did not change")
 	}
@@ -158,7 +158,7 @@ func TestB1_SiblingsKeepWorkingAndNothingCarriesOver(t *testing.T) {
 // A database that is gone and of which nothing is held has no row. It is still
 // remembered, so another one under its name is noticed.
 func TestAGoneDatabaseHasNoRowButIsRemembered(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.archive.SetListed(false)
 	if view := f.refresh(f.profileID); len(view.Databases) != 1 || view.NeedsReview {
 		t.Fatalf("only Billing is left: %+v", view.Databases)
@@ -215,7 +215,7 @@ func TestB2_RecreatedContainerIsAcceptedAtOnceAndLogged(t *testing.T) {
 // B3: a login that cannot see the GUID: the name and the creation date decide,
 // the GUID that was seen stays remembered, and a difference in the date counts.
 func TestB3_HiddenGUID(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	guid := f.billing.GUID()
 	f.billing.SetGUIDVisible(false)
 	f.connect(f.profileID)
@@ -234,7 +234,7 @@ func TestB3_HiddenGUID(t *testing.T) {
 
 // A GUID that becomes visible is added to what is remembered.
 func TestAGUIDThatBecomesVisibleIsRemembered(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	legacy := f.catalog.AddDB("Legacy", "g-legacy", "c1")
 	legacy.SetGUIDVisible(false)
 	f.refresh(f.profileID)
@@ -265,17 +265,19 @@ func (e *harness) knownOf(databaseID m.DatabaseID) config.KnownDatabase {
 }
 
 // B4: a renamed database is followed to its new name by its GUID. What was read
-// under the old name is dropped, and its own environment stays.
+// under the old name is dropped, and its own settings stay.
 func TestB4_RenamedDatabaseIsFollowed(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
-	f.setEnvironment(f.profileID, m.EnvStaging, "Billing")
+	f := newFixture(t, writable)
+	if err := f.core.SetDatabaseSettings(f.ctx, f.profileID, f.billingID, api.DatabaseSettings{Access: readOnly, Tag: "staging"}); err != nil {
+		t.Fatal(err)
+	}
 	f.loadNames(f.profileID, f.billingID)
 	f.billing.Rename("Billing2", "2026-12-16T09:00:00.000")
 
 	f.refresh(f.profileID)
 
 	database := f.databaseView(f.profileID, f.billingID)
-	if database.Name != "Billing2" || database.Identity != api.Matching || database.Environment != m.EnvStaging {
+	if database.Name != "Billing2" || database.Identity != api.Matching || database.OwnAccess != readOnly || !database.ReadOnly || database.Tag != "staging" {
 		t.Fatalf("the same entry under its new name: %+v", database)
 	}
 	if database.Names.State == api.UnitRead {
@@ -292,7 +294,7 @@ func TestB4_RenamedDatabaseIsFollowed(t *testing.T) {
 // Version 0.1 could store two entries with one name. The newer one is used, and
 // the database has one row.
 func TestTwoStoredEntriesWithOneName(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	newer := f.knownOf(f.billingID)
 	older := config.CloneDatabase(newer)
 	older.DB, older.Revision, older.Since = "d-older", 1, newer.Since.Add(-time.Hour)
@@ -313,7 +315,7 @@ func TestTwoStoredEntriesWithOneName(t *testing.T) {
 // Two databases trade names: each entry keeps its name, so each now has another
 // database behind it. Nothing read from one is shown under the other.
 func TestSwappedDatabasesAreBothDifferent(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.loadNames(f.profileID, f.archiveID)
 
@@ -337,7 +339,7 @@ func TestSwappedDatabasesAreBothDifferent(t *testing.T) {
 // Attaching a copy of a database's files gives two databases one GUID. Neither
 // is taken for the other.
 func TestTwoDatabasesWithOneGUIDStayApart(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.AddDB("BillingCopy", f.billing.GUID(), "2026-12-10T10:00:00.000").AddTable("dbo", "OnlyInCopy", fake.Col{Name: "Id", Type: "int"})
 
 	f.refresh(f.profileID)
@@ -364,7 +366,7 @@ func TestTwoDatabasesWithOneGUIDStayApart(t *testing.T) {
 
 // B5: start B from a copy of A's volume: treated as the same; the limit is stated.
 func TestB5_ClonedVolumeIsTheSameWithStatedLimit(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	clone := f.server("srvA") // same server name, as a copied volume would give
 	caseDB := clone.AddDB("Billing", f.billing.GUID(), "2026-12-01T10:00:00.000")
 	caseDB.AddTable("dbo", "Orders", fake.Col{Name: "Id", Type: "bigint"})
@@ -380,9 +382,10 @@ func TestB5_ClonedVolumeIsTheSameWithStatedLimit(t *testing.T) {
 	}
 }
 
-// B6: leave the environment unset: treated as live, nothing automatic.
-func TestB6_UnsetEnvironmentIsLive(t *testing.T) {
-	f := newFixture(t, m.EnvUnset)
+// B6: with refresh by hand, nothing is read that nobody asked for. Whether
+// queries may change data has nothing to do with it.
+func TestB6_ManualRefreshReadsNothingUnasked(t *testing.T) {
+	f := newFixture(t, asConnection)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, key)
@@ -391,30 +394,29 @@ func TestB6_UnsetEnvironmentIsLive(t *testing.T) {
 	f.core.FocusGained(f.ctx)
 	f.core.wg.Wait()
 	if calls := f.catalog.Calls(); len(calls) != 0 {
-		t.Fatalf("nothing automatic on a live or unset database, got %v", calls)
+		t.Fatalf("nothing automatic with refresh by hand, got %v", calls)
 	}
 	// An explicit refresh does not re-read the displayed object either.
 	f.loadNames(f.profileID, f.billingID)
 	if count := countCalls(f.catalog, "detail"); count != 0 {
 		t.Fatalf("displayed objects are re-read on demand only: %d detail reads", count)
 	}
-	// Dev, for contrast: focus re-reads names and the displayed object.
-	if err := f.core.SetEnvironment(f.ctx, f.profileID, f.billingID, m.EnvDev); err != nil {
-		t.Fatal(err)
-	}
+	// For contrast: with refresh on, focus re-reads names and the displayed
+	// object, in a database that stays read-only.
+	f.setRefresh(f.profileID, m.RefreshOnFocus)
 	f.clock.Advance(time.Hour)
 	f.catalog.ResetCalls()
 	f.core.FocusGained(f.ctx)
 	f.core.wg.Wait()
 	if countCalls(f.catalog, "names") != 1 || countCalls(f.catalog, "detail") != 1 {
-		t.Fatalf("dev: focus should re-read names and the displayed object: %v", f.catalog.Calls())
+		t.Fatalf("refresh on: focus should re-read names and the displayed object: %v", f.catalog.Calls())
 	}
 }
 
 // The coordinator's rule: on SQL Server a different server name is shown but
 // is not a changed identity (section 3.2).
 func TestServerNameIsNotIdentityEvidence(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.SetName("srvA-recreated")
 
 	f.refresh(f.profileID)
@@ -440,7 +442,7 @@ func TestServerNameIsNotIdentityEvidence(t *testing.T) {
 // Review 9: When a probe finds a different database, the evidence the probe saw is
 // offered, not the older list's.
 func TestProbeObservationIsWhatIsOffered(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	const newGUID = "99990000-0000-0000-0000-000000000009"
 	probing := f.catalog.Pause("probe:before@Billing")
 	if _, err := f.core.RefreshServer(f.ctx, f.profileID); err != nil {
@@ -494,7 +496,7 @@ func TestIncompleteEvidenceIsNeverAccepted(t *testing.T) {
 // Review 10 and 11: The log is written after the commit; if it cannot be written,
 // what was accepted stands and the failure is reported.
 func TestAcceptingStandsWhenTheLogCannotBeWritten(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.core.wg.Wait()
 	f.replaceBilling()
 	f.refresh(f.profileID)
@@ -522,7 +524,7 @@ func TestAcceptingStandsWhenTheLogCannotBeWritten(t *testing.T) {
 
 // Review 40: The log holds the complete evidence of every database.
 func TestLogHoldsCompleteEvidence(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 
 	f.core.wg.Wait()
 	entries, err := f.core.store.Log()

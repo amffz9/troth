@@ -4,7 +4,7 @@ import { connectionState, databaseState, type ItemState } from "./states";
 import { qualifiedName, vis } from "./text";
 import { placeName } from "./places";
 import { objectRowState, type Row, rowPlace } from "./treerows";
-import { classWord, counted, environmentWord } from "./words";
+import { accessWord, classWord, counted } from "./words";
 
 export function describeRow(row: Row): string {
   const about = (...parts: Array<string | undefined>) =>
@@ -19,14 +19,16 @@ export function describeRow(row: Row): string {
       return about(
         profile.label,
         `${profile.host}:${profile.port}`,
-        environmentWord(profile.environment ?? ""),
+        profile.tag,
+        accessWord(!profile.allowChanges),
         state(connectionState(row.connection)) ?? "connected",
       );
     }
     case "db":
       return about(
         placeName(rowPlace(row)),
-        environmentWord(row.database.environment),
+        row.database.tag,
+        accessWord(row.database.readOnly),
         row.database.counts,
         state(databaseState(row.connection, row.database)),
       );

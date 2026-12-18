@@ -13,48 +13,56 @@ import (
 // Positions are bytes in that text.
 func refusals(target Target, mode api.TransactionMode, text string) []sqltext.Finding {
 	var findings []sqltext.Finding
-	live := isLive(target.Environment)
+	live := target.ReadOnly
 	if live {
 		findings = sqltext.OnlyReads(text)
 	}
 	for _, name := range sqltext.DatabaseNames(text) {
-		reason := ""
+		reason, readOnly := "", false
 		if name.Server {
 			reason = "Troth does not follow names on another server."
 		} else {
-			reason = neighbourRefusal(target, name.Name)
+			reason, readOnly = neighbourRefusal(target, name.Name)
+		}
+		// Reading another database of the server is the server's to allow. A
+		// text that also changes something could change it there, and Troth
+		// cannot tell which statement would: so with a read-only database in
+		// it, the whole text may only read.
+		if reason == "" && readOnly && !live {
+			if changing := sqltext.OnlyReads(text); len(changing) > 0 {
+				reason = fmt.Sprintf("%s is read-only, so a text that names it may only read. Run the statements that change data on their own.", name.Name)
+				findings = append(findings, changing...)
+				live = true // said once
+			}
 		}
 		if reason != "" {
 			findings = append(findings, sqltext.Finding{Start: name.Token.Start, End: name.Token.End, Message: reason})
 		}
 	}
-	if !live && mode != api.KeepAtOnce {
+	if !target.ReadOnly && mode != api.KeepAtOnce {
 		findings = append(findings, keptUnasked(text)...)
 	}
 	return findings
 }
 
 // neighbourRefusal says why a query of this tab may not name a database of the
-// server, or returns an empty text.
-func neighbourRefusal(target Target, name string) string {
+// server, or returns an empty text. It also reports whether a database that
+// the name can mean is read-only.
+func neighbourRefusal(target Target, name string) (reason string, readOnly bool) {
 	meant := databasesNamed(target.Neighbours, name)
 	if len(meant) == 0 {
-		return fmt.Sprintf("%s lists no database %s, so Troth cannot tell whether this is allowed.", target.Connection, name)
+		return fmt.Sprintf("%s lists no database %s, so Troth cannot tell whether this is allowed.", target.Connection, name), false
 	}
 	for _, neighbour := range meant {
 		switch {
 		case neighbour.ID == target.Ref.ID:
 		case neighbour.Unusable != "":
-			return fmt.Sprintf("%s cannot be used now. %s", neighbour.Name, neighbour.Unusable)
-		case isLive(neighbour.Environment):
-			state := "live"
-			if neighbour.Environment == "" {
-				state = "not set, and treated as live"
-			}
-			return fmt.Sprintf("%s is %s. A query for %s may not reach it.", neighbour.Name, state, target.Ref.Name)
+			return fmt.Sprintf("%s cannot be used now. %s", neighbour.Name, neighbour.Unusable), false
+		case neighbour.ReadOnly:
+			readOnly = true
 		}
 	}
-	return ""
+	return "", readOnly
 }
 
 // databasesNamed returns the databases that a name can mean. Whether capitals

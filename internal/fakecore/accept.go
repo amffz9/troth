@@ -1,4 +1,4 @@
-// Accepting a database that became another one, and setting an environment
+// Accepting a database that became another one, and a database's own settings
 // (design §3.3).
 
 package fakecore
@@ -50,9 +50,9 @@ func (f *Fake) AcceptDatabases(ctx context.Context, id m.ProfileID, items []api.
 	return f.connView(conn), nil
 }
 
-// SetEnvironment sets a database's own environment; an empty one makes it
-// follow its connection again.
-func (f *Fake) SetEnvironment(ctx context.Context, id m.ProfileID, dbID m.DatabaseID, env m.Environment) error {
+// SetDatabaseSettings sets what a database has of its own; empty values make
+// it follow its connection again.
+func (f *Fake) SetDatabaseSettings(ctx context.Context, id m.ProfileID, dbID m.DatabaseID, settings api.DatabaseSettings) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	conn, err := f.conn(id)
@@ -63,10 +63,10 @@ func (f *Fake) SetEnvironment(ctx context.Context, id m.ProfileID, dbID m.Databa
 	if err != nil {
 		return err
 	}
-	if !env.Valid() {
-		return errors.New("Unknown environment.")
+	if !settings.Access.Valid() {
+		return errors.New("Unknown access setting.")
 	}
-	db.ownEnvironment = env
+	db.ownAccess, db.ownTag = settings.Access, settings.Tag
 	f.emit(api.Event{Profile: id, Database: dbID})
 	return nil
 }
@@ -83,9 +83,16 @@ func differenceOf(conn *fakeConnection, db *fakeDatabase) *api.DatabaseDifferenc
 	}
 }
 
-func environmentOf(conn *fakeConnection, db *fakeDatabase) m.Environment {
-	if db.ownEnvironment != m.EnvUnset {
-		return db.ownEnvironment
+func readOnly(conn *fakeConnection, db *fakeDatabase) bool {
+	if db.ownAccess != m.AccessInherit {
+		return db.ownAccess == m.AccessReadOnly
 	}
-	return conn.profile.Environment
+	return !conn.profile.AllowChanges
+}
+
+func tagOf(conn *fakeConnection, db *fakeDatabase) string {
+	if db.ownTag != "" {
+		return db.ownTag
+	}
+	return conn.profile.Tag
 }

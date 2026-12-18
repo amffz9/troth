@@ -54,7 +54,7 @@ func runRandom(t *testing.T, seed int64, steps int) {
 	}
 	w.pid = e.profile("p", w.srv)
 	e.connect(w.pid)
-	e.setEnvironment(w.pid, m.EnvDev)
+	e.setAccess(w.pid, writable)
 	defer func() {
 		if t.Failed() {
 			t.Logf("seed %d steps:\n%s", seed, joinLines(w.log))
@@ -158,9 +158,9 @@ func (w *world) interfere() {
 		if databaseID == "" {
 			return
 		}
-		env := []m.Environment{m.EnvDev, m.EnvStaging}[w.rng.Intn(2)]
-		w.note("set environment %s", env)
-		w.core.SetEnvironment(w.ctx, w.pid, databaseID, env)
+		env := []m.Access{writable, readOnly}[w.rng.Intn(2)]
+		w.note("set access %s", env)
+		w.core.SetDatabaseSettings(w.ctx, w.pid, databaseID, api.DatabaseSettings{Access: env})
 	case 5:
 		w.note("cut")
 		w.srv.Cut()

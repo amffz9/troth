@@ -4,9 +4,8 @@ import { useState } from "preact/hooks";
 import { AllowQuestion } from "./allowquestion";
 import { Icon } from "./icons";
 import { openMenuUnder } from "./menu";
-import { environmentItem } from "./menuitems";
 import { databaseStep } from "./nextstep";
-import { allowOnLive, endTransaction, runQuery, setTransactionMode, stopQuery } from "./queryActions";
+import { allowQueries, endTransaction, runQuery, setTransactionMode, stopQuery } from "./queryActions";
 import { focusEditor, selectionOf } from "./sqleditor";
 import { conn, dbView, type QueryTab, state } from "./store";
 import type { QueryRight, TransactionMode, TransactionView } from "./types";
@@ -41,8 +40,8 @@ export function QueryBar(props: { tab: QueryTab }) {
       <div class="query-bar" role="toolbar" aria-label="Run and transaction">
         <RunButton tab={tab} />
         {right && !asks && <Right tab={tab} right={right} onAsk={() => setAsking(true)} />}
-        {/* On live only statements that read are sent, so there is nothing to keep. */}
-        {right?.allow && transaction && (!right.live || transaction.open) && (
+        {/* Where only statements that read are sent, there is nothing to keep. */}
+        {right?.allow && transaction && (!right.readOnly || transaction.open) && (
           <ModeButton tab={tab} transaction={transaction} />
         )}
         {transaction?.open && <Transaction tab={tab} transaction={transaction} />}
@@ -57,7 +56,7 @@ export function QueryBar(props: { tab: QueryTab }) {
           onAllow={() => {
             setAsking(false);
             focusEditor();
-            void allowOnLive(tab);
+            void allowQueries(tab);
           }}
         />
       )}
@@ -81,20 +80,17 @@ function RunButton(props: { tab: QueryTab }) {
       </button>
     );
   const { from, to } = selectionOf(tab);
-  const isLive = !!right?.live;
-  const environment = dbView(tab.profile, tab.db)?.environment;
-  const verb = !isLive ? "Run" : environment === "" ? "Run, as on live" : "Run on live";
   const isOff = state.contactLost !== undefined || (!!right && !right.allow) || !!transaction?.ending;
   return (
     <button
       type="button"
       id="query-run"
-      class={"btn " + (isLive ? "on-live-button" : "primary")}
+      class="btn primary"
       title={`${shownKeys("Ctrl+Enter")}. Runs what is selected, or else everything`}
       disabled={isOff}
       onClick={() => void runQuery(tab)}
     >
-      <Icon name="play" /> {verb + (from < to ? ": selection" : "")}
+      <Icon name="play" /> {from < to ? "Run: selection" : "Run"}
     </button>
   );
 }
@@ -116,20 +112,6 @@ function Right(props: { tab: QueryTab; right: QueryRight; onAsk: () => void }) {
       <span class="query-right t-warn" role="status">
         <Icon name="warn" /> <T text={right.reason} />
       </span>
-      {right.mayAllow && database?.environment === "" && (
-        <button
-          type="button"
-          class="btn"
-          aria-haspopup="menu"
-          onClick={(event) =>
-            openMenuUnder(event.currentTarget, {
-              groups: [environmentItem({ profile: tab.profile, db: tab.db }).items ?? []],
-            })
-          }
-        >
-          Set the environment…
-        </button>
-      )}
       {right.mayAllow && <Btn onClick={props.onAsk}>Allow for this session…</Btn>}
       {step && <Btn onClick={step.run}>{step.label}</Btn>}
     </>

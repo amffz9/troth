@@ -5,7 +5,7 @@ import { noRead } from "./menuitems";
 import { closePaletteAndRun, type OpenPalette } from "./palette";
 import { PaletteBox } from "./palettebox";
 import { state } from "./store";
-import { Env, Glyph, T } from "./ui";
+import { Access, Glyph, T } from "./ui";
 
 const MOST_SHOWN = 200;
 
@@ -41,7 +41,7 @@ export function PlacePalette(props: { palette: OpenPalette }) {
               <Glyph profile={profile} />
               <T text={database.name} cls="palette-name" />
               {off !== undefined && <T text={off} cls="quiet" />}
-              <Env env={database.environment} />
+              <Access readOnly={database.readOnly} tag={database.tag} />
             </>
           ),
         };

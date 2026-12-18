@@ -52,10 +52,6 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	if settings.ID == "" {
 		settings.ID = m.ProfileID(newID("p"))
 	}
-	if owner := c.markerOwnerLocked(settings); owner != "" {
-		c.mu.Unlock()
-		return api.ConnectionView{}, fmt.Errorf("the colour and glyph are already used by %q", owner)
-	}
 	profile, existed := c.profiles[settings.ID]
 	routeChanged, otherAddress, otherAccount := false, false, false
 	if existed {
@@ -80,8 +76,8 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 		profile = newProfState(settings, c.clock.Now())
 		c.profiles[settings.ID] = profile
 	}
-	if profile.settings.Environment != settings.Environment {
-		// An automatic read in flight may not be allowed any more.
+	if profile.settings.RefreshMode != settings.RefreshMode || profile.settings.OnlyLoadNamed != settings.OnlyLoadNamed {
+		// An automatic read in flight may not be wanted any more.
 		for _, database := range profile.databases {
 			database.invalidateLocked()
 		}
@@ -144,11 +140,14 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 	if settings.TLSName == "" && net.ParseIP(host) == nil {
 		settings.TLSName = host
 	}
-	if !settings.Environment.Valid() {
-		return settings, fmt.Errorf("unknown environment %q", settings.Environment)
+	settings.Tag = strings.TrimSpace(settings.Tag)
+	if err := config.ValidTag(settings.Tag); err != nil {
+		return settings, err
 	}
 	switch settings.RefreshMode {
-	case m.RefreshDefault, m.RefreshManual, m.RefreshOnFocus:
+	case "":
+		settings.RefreshMode = m.RefreshOnFocus
+	case m.RefreshManual, m.RefreshOnFocus:
 	default:
 		return settings, fmt.Errorf("unknown catalog refresh mode %q", settings.RefreshMode)
 	}
@@ -202,18 +201,6 @@ func tlsPolicyFor(policy m.TLSPolicy) (m.TLSPolicy, error) {
 	default:
 		return policy, fmt.Errorf("unknown TLS policy %q", policy)
 	}
-}
-
-// markerOwnerLocked returns the label of another profile that already uses
-// this colour and glyph, or "". A marker identifies one connection on screen.
-func (c *Core) markerOwnerLocked(settings m.Profile) string {
-	for _, other := range c.profiles {
-		sameMarker := other.settings.Colour == settings.Colour && other.settings.Glyph == settings.Glyph
-		if other.settings.ID != settings.ID && sameMarker {
-			return other.settings.Label
-		}
-	}
-	return ""
 }
 
 // sameRoute reports whether two versions of a profile reach the same server
@@ -279,7 +266,7 @@ func (c *Core) logRemovals(profileID m.ProfileID, removed []config.KnownDatabase
 	for _, known := range removed {
 		old := config.CloneEvidence(known.Evidence)
 		entries = append(entries, config.LogEntry{At: now, Profile: profileID, DB: known.DB, Action: config.ActionRemove, Revision: known.Revision,
-			Principal: principal, OldEvidence: &old, OldEnvironment: known.Environment})
+			Principal: principal, OldEvidence: &old, OldAccess: known.Access})
 	}
 	if len(entries) > 0 {
 		c.appendLog("A connection was removed", entries...)

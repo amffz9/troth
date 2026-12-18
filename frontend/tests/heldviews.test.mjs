@@ -203,12 +203,12 @@ describe("Held views: a slow answer", { skip }, () => {
     await command(page, "Read again", "dbo.Customers,");
     await page.waitFor(isRead, 6000, "read again");
     await wire.fail("object");
-    await page.core("setEnvironment", { ...BILLING, environment: "staging" });
+    await page.core("setDatabaseSettings", { ...BILLING, settings: { access: "read-only", tag: "staging" } });
     await page.waitFor(`document.querySelector('.panel .outdated')`, 3000, "outdated notice");
     // Act: its next answer is held back, and an event arrives meanwhile.
     await wire.hold("object");
     await wire.waitForHeld();
-    await page.core("setEnvironment", { ...BILLING, environment: "dev" });
+    await page.core("setDatabaseSettings", { ...BILLING, settings: { access: "", tag: "" } });
     await pause(200);
     await page.eval(`window.__wire.held.shift().release()`);
     await wire.waitForHeld();
@@ -229,10 +229,10 @@ describe("Held views: under steady events", { skip }, () => {
     // Act: two events, the second while the answer to the first is on its way.
     await wire.change("object", `(reply) => { reply.value.detail.columns[0].name = 'FirstAnswer'; }`);
     await wire.hold("object");
-    await page.core("setEnvironment", { ...BILLING, environment: "staging" });
+    await page.core("setDatabaseSettings", { ...BILLING, settings: { access: "read-only", tag: "staging" } });
     await wire.waitForHeld();
     await wire.unchange("object");
-    await page.core("setEnvironment", { ...BILLING, environment: "dev" });
+    await page.core("setDatabaseSettings", { ...BILLING, settings: { access: "", tag: "" } });
     await pause(200);
     await page.eval(`window.__wire.held.shift().release()`);
     await wire.waitForHeld();
@@ -253,7 +253,7 @@ describe("Held views: a failed fetch", { skip }, () => {
     // Act: an event comes, and the fetches it causes fail once.
     await wire.fail("object");
     await wire.fail("names");
-    await page.core("setEnvironment", { ...BILLING, environment: "staging" });
+    await page.core("setDatabaseSettings", { ...BILLING, settings: { access: "read-only", tag: "staging" } });
     // Expect: both views say so and carry no read mark.
     await page.waitFor(
       `document.querySelector('.panel .outdated') && ${treeIncludes("may be out of date")}`,
@@ -363,7 +363,7 @@ describe("Held views: source text", { skip }, () => {
     assert.ok((await page.text(".source pre.code")).includes("CREATE VIEW"));
     // Act: the core holds no source any more, as after another database was accepted here.
     await wire.change("object", `(reply) => { reply.value.source = null; return reply; }`);
-    await page.core("setEnvironment", { ...BILLING, environment: "dev" });
+    await page.core("setDatabaseSettings", { ...BILLING, settings: { access: "", tag: "" } });
     // Expect: the text of the earlier database is gone, and nothing was read of its own accord.
     await page.waitFor(`!document.querySelector('.source pre.code')`, 5000, "earlier source gone");
     assert.match(await page.text(".source"), /Not read/);
@@ -371,7 +371,7 @@ describe("Held views: source text", { skip }, () => {
     // Set up for the next test: connected, with the source as the core holds it.
     await wire.unchange("object");
     await page.core("connect", { profile: "p-billing", password: "demo" });
-    await page.core("setEnvironment", { ...BILLING, environment: "dev" });
+    await page.core("setDatabaseSettings", { ...BILLING, settings: { access: "", tag: "" } });
     await page.waitFor(`document.querySelector('.source pre.code')`, 5000, "source back");
   });
 
@@ -438,18 +438,21 @@ describe("A database that is another one than before", { skip }, () => {
     assert.ok((await wire.calls("warnings")).length > warningsBefore);
   });
 
-  it("a database can have another environment than its connection, and go back", async () => {
-    const environment = async () => {
+  it("a database can be read-only on a connection that allows changes, and go back", async () => {
+    const access = async () => {
       const { value } = await page.core("connections");
       const billing = value[0].databases.find((database) => database.name === "Billing");
-      return [billing.environment, billing.ownEnvironment];
+      return [billing.readOnly, billing.ownAccess];
     };
-    await command(page, "Environment: staging, for Billing only", "Billing, billing-dev");
+    await command(page, "Queries: Read-only, for Billing only", "Billing, billing-dev");
     await pause(300);
-    assert.deepEqual(await environment(), ["staging", "staging"]);
-    await command(page, "Environment: As billing-dev: dev", "Billing, billing-dev");
+    assert.deepEqual(await access(), [true, "read-only"]);
+    // Going back allows changes again, so it asks first.
+    await command(page, "Queries: As billing-dev: changes allowed", "Billing, billing-dev");
+    await page.waitFor(`document.querySelector('.question')`);
+    await pressButton(page, ".question button", "Allow changes");
     await pause(300);
-    assert.deepEqual(await environment(), ["dev", ""]);
+    assert.deepEqual(await access(), [false, ""]);
   });
 });
 
@@ -461,7 +464,7 @@ describe("Held views: a renamed object", { skip }, () => {
     await expandBilling(page);
     await openRow(page, "Customers");
     await wire.change("object", `(reply) => { reply.value.detail.object.name = "Clients"; return reply; }`);
-    await page.core("setEnvironment", { ...BILLING, environment: "staging" });
+    await page.core("setDatabaseSettings", { ...BILLING, settings: { access: "read-only", tag: "staging" } });
     await page.waitFor(
       `document.querySelector('.tabs [role=tab]').textContent.includes('Clients')`,
       5000,

@@ -29,7 +29,7 @@ func requireNothingLooksCurrent(t *testing.T, f *fixture, customers m.ObjectKey)
 }
 
 func TestFailedReadStillShowsWhichDatabaseAnswered(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	orders, customers := f.keyOf(f.profileID, f.billingID, "dbo", "Orders"), f.keyOf(f.profileID, f.billingID, "dbo", "Customers")
 	f.openObject(f.profileID, customers)
@@ -44,7 +44,7 @@ func TestFailedReadStillShowsWhichDatabaseAnswered(t *testing.T) {
 }
 
 func TestVerifyThatFindsAnotherDatabaseActsOnIt(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	customers := f.keyOf(f.profileID, f.billingID, "dbo", "Customers")
 	f.openObject(f.profileID, customers)
@@ -62,7 +62,7 @@ func TestVerifyThatFindsAnotherDatabaseActsOnIt(t *testing.T) {
 }
 
 func TestVerifyThatMeetsAnotherCertificateActsOnIt(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	customers := f.keyOf(f.profileID, f.billingID, "dbo", "Customers")
 	f.openObject(f.profileID, customers)
@@ -76,7 +76,7 @@ func TestVerifyThatMeetsAnotherCertificateActsOnIt(t *testing.T) {
 }
 
 func TestNarrowerVisibilityMakesEarlierReadsStale(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	customers := f.keyOf(f.profileID, f.billingID, "dbo", "Customers")
 	f.openObject(f.profileID, customers)
@@ -94,7 +94,7 @@ func TestNarrowerVisibilityMakesEarlierReadsStale(t *testing.T) {
 // The window shows the source the core holds, so what the core learns about the
 // database applies to the source as it does to the structure.
 func TestHeldSourceFollowsItsDatabase(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	view := f.billing.AddObject(m.ClassView, "dbo", "V")
 	f.catalog.SetDefinition(view, m.Definition{State: m.DefPresent, Text: "CREATE VIEW dbo.V AS SELECT 1 AS a"})
 	f.loadNames(f.profileID, f.billingID)
@@ -126,7 +126,7 @@ func TestHeldSourceFollowsItsDatabase(t *testing.T) {
 
 // DDL is generated from the detail, so it is there as soon as the detail is.
 func TestHeldSourceOfATableIsItsGeneratedDDL(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	if view := f.openObject(f.profileID, key); view.Source == nil || !view.Source.Generated || !strings.Contains(view.Source.Definition.Text, "CREATE TABLE") {
@@ -144,7 +144,7 @@ func TestHeldSourceOfATableIsItsGeneratedDDL(t *testing.T) {
 // user must know about a failed read has to be held too.
 func TestHeldViewSaysWhyAReadGaveNothing(t *testing.T) {
 	t.Run("the object moved on a live database", func(t *testing.T) {
-		f := newFixture(t, m.EnvLive)
+		f := newFixture(t, readOnly)
 		f.loadNames(f.profileID, f.billingID)
 		key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 		f.catalog.Move(f.orders, "sales")
@@ -154,7 +154,7 @@ func TestHeldViewSaysWhyAReadGaveNothing(t *testing.T) {
 		}
 	})
 	t.Run("the object is not listed", func(t *testing.T) {
-		f := newFixture(t, m.EnvLive)
+		f := newFixture(t, readOnly)
 		f.loadNames(f.profileID, f.billingID)
 		key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 		key.ID = "999999"

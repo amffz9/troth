@@ -35,8 +35,8 @@ func TestCoversEveryState(t *testing.T) {
 		if conn.CertificateChange != nil {
 			mark("certificate-change")
 		}
-		if conn.Profile.Environment == m.EnvUnset {
-			mark("env:unset")
+		if conn.Profile.Tag == "" {
+			mark("tag:none")
 		}
 		if conn.NeedsPassword {
 			mark("needs-password")
@@ -47,8 +47,8 @@ func TestCoversEveryState(t *testing.T) {
 			mark("coverage:" + string(db.Coverage))
 			mark("names:" + string(db.Names.State))
 			mark("mark:" + string(db.Names.Mark.Kind))
-			if db.OwnEnvironment != m.EnvUnset {
-				mark("env:own")
+			if db.OwnAccess != m.AccessInherit {
+				mark("access:own")
 			}
 			if db.Difference != nil {
 				mark("difference")
@@ -113,7 +113,7 @@ func TestCoversEveryState(t *testing.T) {
 		"transport:connected", "transport:unreachable", "transport:certificate-refused", "certificate-change", "needs-password",
 		"identity:unknown", "identity:matching", "identity:changed", "identity:not-listed", "difference",
 		"availability:online", "availability:not-ready", "availability:blocked", "availability:unknown",
-		"coverage:full", "coverage:unproven", "env:unset", "env:own", "history", "decision:held",
+		"coverage:full", "coverage:unproven", "tag:none", "access:own", "history", "decision:held",
 		"names:not-loaded", "names:read", "names:stale",
 		"unit:not-loaded", "unit:loading", "unit:read", "unit:stale", "unit:failed", "unit:no-longer-listed", "unit:dropped",
 		"mark:read", "mark:stale", "mark:partial", "mark:inconsistent",

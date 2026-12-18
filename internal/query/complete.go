@@ -19,8 +19,9 @@ func (e *Engine) CompleteQuery(ctx context.Context, id api.QueryID, wanted api.C
 	catalog := complete.Catalog{User: target.User}
 	for _, neighbour := range target.Neighbours {
 		known := held[neighbour.ID]
+		refused, _ := neighbourRefusal(target, neighbour.Name)
 		catalog.Databases = append(catalog.Databases, complete.Database{
-			Name: neighbour.Name, Own: neighbour.ID == target.Ref.ID, Refused: neighbourRefusal(target, neighbour.Name),
+			Name: neighbour.Name, Own: neighbour.ID == target.Ref.ID, Refused: refused,
 			Names: known.Names, Old: known.Old, OnlyVisible: known.OnlyVisible,
 		})
 	}

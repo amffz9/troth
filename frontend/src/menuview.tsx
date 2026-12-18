@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./icons";
 import { closeMenu, type MenuHead, type MenuItem, type OpenMenu, runItem } from "./menu";
 import type { State } from "./store";
-import { Env, T } from "./ui";
+import { Access, T } from "./ui";
 import { shownKeys } from "./words";
 
 export function MenuLayer(props: { appState: State }) {
@@ -118,13 +118,13 @@ function MenuBox(props: MenuBoxProps) {
 }
 
 function Head(props: { head: MenuHead }) {
-  const { title, place, environment } = props.head;
+  const { title, place, readOnly, tag } = props.head;
   return (
     <div class="menu-head">
       <b>
         <T text={title} />
       </b>
-      {environment !== undefined && <Env env={environment} />}
+      {readOnly !== undefined && <Access readOnly={readOnly} tag={tag} inFull />}
       {place && (
         <span>
           <T text={place} />

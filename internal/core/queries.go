@@ -34,21 +34,20 @@ func (h queryHost) Target(profileID m.ProfileID, databaseID m.DatabaseID) (query
 		return query.Target{}, err
 	}
 	target := query.Target{
-		Connection:   profile.settings.Label,
-		Ref:          database.ref(profileID),
-		Environment:  profile.environmentOf(database),
-		OnLiveServer: profile.settings.Environment == m.EnvLive,
-		User:         profile.settings.User,
-		Principal:    profile.principal(),
-		Session:      profile.session,
-		Generation:   database.generation,
+		Connection: profile.settings.Label,
+		Ref:        database.ref(profileID),
+		ReadOnly:   profile.readOnly(database),
+		User:       profile.settings.User,
+		Principal:  profile.principal(),
+		Session:    profile.session,
+		Generation: database.generation,
 	}
 	// A catalog that is blocked by a lock does not stop a query.
 	if row, why := classify(profile, database); row != rowOK && row != rowBlocked {
 		target.Unusable = why
 	}
 	for _, other := range profile.databases {
-		neighbour := query.Neighbour{ID: other.id, Name: other.name, Environment: profile.environmentOf(other)}
+		neighbour := query.Neighbour{ID: other.id, Name: other.name, ReadOnly: profile.readOnly(other)}
 		// Whether another database can be read is the server's to say. Which
 		// one it is has to be known here.
 		if row, why := classify(profile, other); row == rowIdentity || row == rowUnknown {

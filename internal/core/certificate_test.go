@@ -13,7 +13,7 @@ import (
 // refused with both certificates shown; after the user accepts the new one,
 // the databases match again.
 func TestRestartedServerCertificateIsAccepted(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	if pinned := f.connectionView(f.profileID).Profile.PinnedCert; pinned != "c0ffeesrvA" {
 		t.Fatalf("remembered at the first connection: %q", pinned)
 	}
@@ -47,7 +47,7 @@ func TestRestartedServerCertificateIsAccepted(t *testing.T) {
 
 // Only the certificate that was shown can be accepted, and only while it waits.
 func TestOnlyTheShownCertificateIsAccepted(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	if _, err := f.core.AcceptCertificate(f.ctx, f.profileID, "deadbeef"); err == nil {
 		t.Fatal("accepted a certificate although none was refused")
 	}
@@ -69,7 +69,7 @@ func TestOnlyTheShownCertificateIsAccepted(t *testing.T) {
 // Accepting a certificate accepts no database: a replaced server still
 // reports every identity as changed.
 func TestAcceptedCertificateAcceptsNoDatabase(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	replacement := f.server("replacement")
 	replacement.AddDB("Billing", "99990000-0000-0000-0000-000000000009", "2026-12-16T09:00:00.000")
 	f.adapter.Route("127.0.0.1", f.port(f.profileID), replacement)
@@ -85,7 +85,7 @@ func TestAcceptedCertificateAcceptsNoDatabase(t *testing.T) {
 // A certificate that changes while connected ends the connection, as if the
 // server had been refused when connecting.
 func TestCertificateChangedWhileConnected(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.SetCert("deadbeef")
 
 	view := f.refresh(f.profileID)
@@ -122,7 +122,7 @@ func pinEntries(t *testing.T, e *harness) []config.LogEntry {
 // meaning there. Choosing to remember again starts with the next one seen.
 func TestChangingTheTLSPolicyForgetsTheCertificate(t *testing.T) {
 	for _, policy := range []m.TLSPolicy{m.TLSTrustAnyway, m.TLSVerify} {
-		f := newFixture(t, m.EnvDev)
+		f := newFixture(t, writable)
 		settings := f.connectionView(f.profileID).Profile
 		if settings.PinnedCert == "" {
 			t.Fatal("the fixture's certificate must be remembered")

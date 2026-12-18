@@ -4,7 +4,6 @@
 // cannot run now stays in the list and says why.
 import { say } from "./messages";
 import { changed, state } from "./store";
-import type { Environment } from "./types";
 
 export interface MenuItem {
   label: string;
@@ -24,7 +23,9 @@ export interface MenuItem {
 export interface MenuHead {
   title: string;
   place?: string;
-  environment?: Environment;
+  /** Set for a connection or a database. */
+  readOnly?: boolean;
+  tag?: string;
 }
 
 /** What can be done with one thing: the heading that names it, and the entries in groups. */

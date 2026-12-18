@@ -8,7 +8,7 @@ import { isTrouble, unitState } from "./states";
 import { conn, isUnconfirmed, type State } from "./store";
 import { qualifiedName, quoteName, vis } from "./text";
 import type { SearchHit, SearchView } from "./types";
-import { Env, Glyph, T } from "./ui";
+import { Access, Glyph, T } from "./ui";
 import { classWord } from "./words";
 
 /** Search results are no held view; only lost contact makes them unconfirmed. */
@@ -126,7 +126,7 @@ function entryOf(hit: SearchHit): PaletteEntry {
           {profile && <Glyph profile={profile} />}
           <T text={place} />
         </span>
-        <Env env={hit.environment} onlyIfNotable />
+        <Access readOnly={hit.readOnly} tag={hit.tag} />
         {state && isTrouble(state) && <span class={`word t-${state.tone}`}>{vis(state.word)}</span>}
       </>
     ),

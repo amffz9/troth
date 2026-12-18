@@ -76,7 +76,7 @@ func (f *Fake) dbView(conn *fakeConnection, db *fakeDatabase) api.DatabaseView {
 		}
 	}
 	return api.DatabaseView{
-		ID: db.id, Name: db.name, Generation: db.generation, Environment: environmentOf(conn, db), OwnEnvironment: db.ownEnvironment, Identity: db.identity, Difference: differenceOf(conn, db),
+		ID: db.id, Name: db.name, Generation: db.generation, ReadOnly: readOnly(conn, db), OwnAccess: db.ownAccess, Tag: tagOf(conn, db), OwnTag: db.ownTag, Identity: db.identity, Difference: differenceOf(conn, db),
 		Availability: db.availability, EngineState: db.engineState, Coverage: db.coverage,
 		Names: names, Counts: counts(db), Show: show, Read: read, Search: search,
 	}

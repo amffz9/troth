@@ -67,7 +67,7 @@ func (c slowCredentials) Set(profileID m.ProfileID, password string) error {
 }
 
 func TestSlowCredentialStoreHoldsNothingElseUp(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	store := slowCredentials{f.creds, make(chan struct{}), make(chan struct{})}
 	f.core.creds = store
@@ -96,7 +96,7 @@ func TestSlowCredentialStoreHoldsNothingElseUp(t *testing.T) {
 // A profile edited while a password is on its way: the password stays away from
 // the new host.
 func TestPasswordIsNotSentToAnAccountEditedMeanwhile(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.core.mu.Lock()
 	profile := f.core.profiles[f.profileID]
 	before := accountOf(profile.settings)

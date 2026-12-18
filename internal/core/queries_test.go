@@ -62,7 +62,7 @@ func TestReplacedServerReceivesNoUserSQL(t *testing.T) {
 	database := first.AddDB("Sales", "guid-1", "2026-01-01T00:00:00.000")
 	id := e.profile("dev", first)
 	e.connect(id)
-	e.setEnvironment(id, m.EnvDev)
+	e.setAccess(id, writable)
 	tab := e.openQuery(id, "Sales").ID
 	if view := e.runQuery(tab, "SELECT 1"); view.Run.State != api.RunDone {
 		t.Fatalf("the first run: %+v", view.Run)
@@ -85,7 +85,7 @@ func TestReplacedServerReceivesNoUserSQL(t *testing.T) {
 	}
 }
 
-func TestQueryEnvironments(t *testing.T) {
+func TestQueryAccess(t *testing.T) {
 	e := newHarness(t)
 	server := e.server("one")
 	for _, name := range []string{"Sales", "Prod"} {
@@ -94,24 +94,30 @@ func TestQueryEnvironments(t *testing.T) {
 	id := e.profile("box", server)
 	e.connect(id)
 
-	// Nothing is set yet, so everything counts as live.
-	unset := e.openQuery(id, "Sales").ID
-	view := e.waitQuery(unset, "the rights are known", func(view api.QueryView) bool { return view.Right.Allow })
-	if !view.Right.Live {
-		t.Errorf("not set is not treated as live: %+v", view.Right)
+	// A new connection is read-only.
+	tab := e.openQuery(id, "Sales").ID
+	view := e.waitQuery(tab, "the rights are known", func(view api.QueryView) bool { return view.Right.Allow })
+	if !view.Right.ReadOnly {
+		t.Errorf("a new connection is not read-only: %+v", view.Right)
 	}
-	if view = e.runQuery(unset, "DELETE dbo.Orders"); !view.Run.Messages[0].Refused {
+	if view = e.runQuery(tab, "DELETE dbo.Orders"); !view.Run.Messages[0].Refused {
 		t.Errorf("run: %+v", view.Run)
-	}
-	e.setEnvironment(id, m.EnvDev, "Sales")
-	if view = e.runQuery(unset, "SELECT * FROM Prod.dbo.Orders"); !view.Run.Messages[0].Refused {
-		t.Errorf("a database that is not set was reached: %+v", view.Run)
 	}
 	if sent := userSQL(server.Calls()); len(sent) != 0 {
 		t.Errorf("sent %q", sent)
 	}
-	e.setEnvironment(id, m.EnvStaging, "Prod")
-	if view = e.runQuery(unset, "SELECT * FROM Prod.dbo.Orders"); view.Run.State != api.RunDone {
+
+	// Sales alone allows changes. Reading Prod from it is the server's to
+	// allow; changing something in a text that names Prod is not sent.
+	e.setAccess(id, writable, "Sales")
+	if view = e.runQuery(tab, "DELETE Prod.dbo.Orders"); !view.Run.Messages[0].Refused {
+		t.Errorf("a read-only database was changed from another one: %+v", view.Run)
+	}
+	if view = e.runQuery(tab, "SELECT * FROM Prod.dbo.Orders"); view.Run.State != api.RunDone {
+		t.Errorf("reading a read-only database from another one: %+v", view.Run)
+	}
+	e.setAccess(id, writable, "Prod")
+	if view = e.runQuery(tab, "DELETE Prod.dbo.Orders"); view.Run.Messages[0].Refused {
 		t.Errorf("run: %+v", view.Run)
 	}
 }
@@ -122,7 +128,7 @@ func TestDisconnectEndsQueries(t *testing.T) {
 	server.AddDB("Sales", "guid-1", "2026-01-01T00:00:00.000")
 	id := e.profile("dev", server)
 	e.connect(id)
-	e.setEnvironment(id, m.EnvDev)
+	e.setAccess(id, writable)
 	tab := e.openQuery(id, "Sales").ID
 	if view := e.runQuery(tab, "DELETE dbo.Orders"); !view.Transaction.Open {
 		t.Fatalf("no transaction: %+v", view)
@@ -157,7 +163,7 @@ func TestLostQuerySessionFindsLostServer(t *testing.T) {
 	server.AddDB("Sales", "guid-1", "2026-01-01T00:00:00.000")
 	id := e.profile("dev", server)
 	e.connect(id)
-	e.setEnvironment(id, m.EnvDev)
+	e.setAccess(id, writable)
 	tab := e.openQuery(id, "Sales").ID
 	e.runQuery(tab, "SELECT 1")
 	server.SetOpenError(&m.Error{Kind: m.ErrUnreachable, Message: "refused"})
@@ -178,7 +184,7 @@ func TestCompletionUsesWhatIsHeld(t *testing.T) {
 	audit.AddTable("dbo", "Entries", fake.Col{Name: "Id", Type: "int"})
 	id := e.profile("dev", server)
 	e.connect(id)
-	e.setEnvironment(id, m.EnvDev)
+	e.setAccess(id, writable)
 	tab := e.openQuery(id, "Sales").ID
 	offered := func(text string) (names []string, notes string) {
 		completion, err := e.core.CompleteQuery(e.ctx, tab, api.CompletionWanted{Text: text, At: len(text)})

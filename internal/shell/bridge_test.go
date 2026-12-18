@@ -57,43 +57,43 @@ type dispatchCase struct {
 
 // dispatchCases holds one case for every method, with every argument set.
 var dispatchCases = map[string]dispatchCase{
-	"info":               {args: `null`, reply: `"version":"test"`},
-	"connections":        {args: `null`, call: "Connections()", reply: `"label":"Connections"`},
-	"saveConnection":     {args: `{"input":{"profile":{"label":"L"},"password":"pw","savePassword":true}}`, call: "SaveConnection(L, pw, true)", reply: `"label":"SaveConnection"`, fails: true},
-	"deleteConnection":   {args: `{"profile":"p"}`, call: "DeleteConnection(p)", fails: true},
-	"connect":            {args: `{"profile":"p","password":"pw"}`, call: "Connect(p, pw)", reply: `"label":"Connect"`, fails: true},
-	"disconnect":         {args: `{"profile":"p"}`, call: "Disconnect(p)", fails: true},
-	"refreshServer":      {args: `{"profile":"p"}`, call: "RefreshServer(p)", reply: `"label":"RefreshServer"`, fails: true},
-	"acceptCertificate":  {args: `{"profile":"p","presented":"9f2c"}`, call: "AcceptCertificate(p, 9f2c)", reply: `"label":"AcceptCertificate"`, fails: true},
-	"acceptDatabases":    {args: `{"profile":"p","items":[{"id":"d","token":"t"}]}`, call: "AcceptDatabases(p, [{d t}])", reply: `"label":"AcceptDatabases"`, fails: true},
-	"setEnvironment":     {args: `{"profile":"p","database":"d","environment":"dev"}`, call: "SetEnvironment(p, d, dev)", fails: true},
-	"names":              {args: `{"profile":"p","database":"d"}`, call: "Names(p, d)", reply: `"name":"Names"`, fails: true},
-	"loadNames":          {args: `{"profile":"p","database":"d"}`, call: "LoadNames(p, d)", reply: `"name":"LoadNames"`, fails: true},
-	"focusGained":        {args: `null`, call: "FocusGained()"},
-	"openObject":         {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "OpenObject(p, 7)", reply: `"referencedByWording":"OpenObject"`, fails: true},
-	"object":             {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "Object(p, 7)", reply: `"referencedByWording":"Object"`, fails: true},
-	"closeObject":        {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "CloseObject(p, 7)"},
-	"source":             {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "Source(p, 7)", reply: `"text":"Source"`, fails: true},
-	"search":             {args: `{"query":"q","limit":10}`, call: "Search(q, 10)", reply: `"coverage":"Search"`},
-	"details":            {args: `{"profile":"p","database":"d","key":{"db":"d","class":"table","id":"7"}}`, call: "Details(p, d, 7)", reply: `"title":"Details"`, fails: true},
-	"verify":             {args: `{"profile":"p","database":"d"}`, call: "Verify(p, d)", reply: `"id":"Verify"`, fails: true},
-	"openQuery":          {args: `{"profile":"p","database":"d"}`, call: "OpenQuery(p, d)", reply: `"databaseName":"OpenQuery"`, fails: true},
-	"queries":            {args: `null`, call: "Queries()", reply: `"databaseName":"Queries"`},
-	"query":              {args: `{"query":"q"}`, call: "Query(q)", reply: `"databaseName":"Query"`, fails: true},
-	"closeQuery":         {args: `{"query":"q","discard":true}`, call: "CloseQuery(q, true)", fails: true},
-	"moveQuery":          {args: `{"query":"q","profile":"p","database":"d"}`, call: "MoveQuery(q, p, d)", reply: `"databaseName":"MoveQuery"`, fails: true},
-	"runQuery":           {args: `{"query":"q","input":{"text":"SELECT 1","from":1,"to":2,"limit":3}}`, call: "RunQuery(q, SELECT 1, 1, 2, 3)", reply: `"databaseName":"RunQuery"`, fails: true},
-	"stopQuery":          {args: `{"query":"q"}`, call: "StopQuery(q)", reply: `"databaseName":"StopQuery"`, fails: true},
-	"queryRows":          {args: `{"query":"q","rows":{"run":1,"result":2,"from":3,"count":4}}`, call: "QueryRows(q, 1, 2, 3, 4)", reply: `"length":77`, fails: true},
-	"setTransactionMode": {args: `{"query":"q","mode":"each"}`, call: "SetTransactionMode(q, each)", reply: `"databaseName":"SetTransactionMode"`, fails: true},
-	"endTransaction":     {args: `{"query":"q","commit":true}`, call: "EndTransaction(q, true)", reply: `"databaseName":"EndTransaction"`, fails: true},
-	"allowOnLive":        {args: `{"query":"q"}`, call: "AllowOnLive(q)", reply: `"databaseName":"AllowOnLive"`, fails: true},
-	"dismissNotice":      {args: `{"query":"q"}`, call: "DismissNotice(q)", reply: `"databaseName":"DismissNotice"`, fails: true},
-	"savedQueries":       {args: `null`, call: "SavedQueries()", reply: `"title":"SavedQueries"`, fails: true},
-	"saveQueries":        {args: `{"saved":{"off":true,"queries":[{"title":"Q","text":"SELECT 1"}]}}`, call: "SaveQueries(true, SELECT 1)", fails: true},
-	"completeQuery":      {args: `{"query":"q","wanted":{"text":"SEL","at":3,"fullNames":true}}`, call: "CompleteQuery(q, SEL, 3, true)", reply: `"expected":"CompleteQuery"`, fails: true},
-	"closeWindow":        {args: `null`}, // for the window itself: closing_test.go
-	"warnings":           {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
+	"info":                {args: `null`, reply: `"version":"test"`},
+	"connections":         {args: `null`, call: "Connections()", reply: `"label":"Connections"`},
+	"saveConnection":      {args: `{"input":{"profile":{"label":"L"},"password":"pw","savePassword":true}}`, call: "SaveConnection(L, pw, true)", reply: `"label":"SaveConnection"`, fails: true},
+	"deleteConnection":    {args: `{"profile":"p"}`, call: "DeleteConnection(p)", fails: true},
+	"connect":             {args: `{"profile":"p","password":"pw"}`, call: "Connect(p, pw)", reply: `"label":"Connect"`, fails: true},
+	"disconnect":          {args: `{"profile":"p"}`, call: "Disconnect(p)", fails: true},
+	"refreshServer":       {args: `{"profile":"p"}`, call: "RefreshServer(p)", reply: `"label":"RefreshServer"`, fails: true},
+	"acceptCertificate":   {args: `{"profile":"p","presented":"9f2c"}`, call: "AcceptCertificate(p, 9f2c)", reply: `"label":"AcceptCertificate"`, fails: true},
+	"acceptDatabases":     {args: `{"profile":"p","items":[{"id":"d","token":"t"}]}`, call: "AcceptDatabases(p, [{d t}])", reply: `"label":"AcceptDatabases"`, fails: true},
+	"setDatabaseSettings": {args: `{"profile":"p","database":"d","settings":{"access":"writable","tag":"dev"}}`, call: "SetDatabaseSettings(p, d, {writable dev})", fails: true},
+	"names":               {args: `{"profile":"p","database":"d"}`, call: "Names(p, d)", reply: `"name":"Names"`, fails: true},
+	"loadNames":           {args: `{"profile":"p","database":"d"}`, call: "LoadNames(p, d)", reply: `"name":"LoadNames"`, fails: true},
+	"focusGained":         {args: `null`, call: "FocusGained()"},
+	"openObject":          {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "OpenObject(p, 7)", reply: `"referencedByWording":"OpenObject"`, fails: true},
+	"object":              {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "Object(p, 7)", reply: `"referencedByWording":"Object"`, fails: true},
+	"closeObject":         {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "CloseObject(p, 7)"},
+	"source":              {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "Source(p, 7)", reply: `"text":"Source"`, fails: true},
+	"search":              {args: `{"query":"q","limit":10}`, call: "Search(q, 10)", reply: `"coverage":"Search"`},
+	"details":             {args: `{"profile":"p","database":"d","key":{"db":"d","class":"table","id":"7"}}`, call: "Details(p, d, 7)", reply: `"title":"Details"`, fails: true},
+	"verify":              {args: `{"profile":"p","database":"d"}`, call: "Verify(p, d)", reply: `"id":"Verify"`, fails: true},
+	"openQuery":           {args: `{"profile":"p","database":"d"}`, call: "OpenQuery(p, d)", reply: `"databaseName":"OpenQuery"`, fails: true},
+	"queries":             {args: `null`, call: "Queries()", reply: `"databaseName":"Queries"`},
+	"query":               {args: `{"query":"q"}`, call: "Query(q)", reply: `"databaseName":"Query"`, fails: true},
+	"closeQuery":          {args: `{"query":"q","discard":true}`, call: "CloseQuery(q, true)", fails: true},
+	"moveQuery":           {args: `{"query":"q","profile":"p","database":"d"}`, call: "MoveQuery(q, p, d)", reply: `"databaseName":"MoveQuery"`, fails: true},
+	"runQuery":            {args: `{"query":"q","input":{"text":"SELECT 1","from":1,"to":2,"limit":3}}`, call: "RunQuery(q, SELECT 1, 1, 2, 3)", reply: `"databaseName":"RunQuery"`, fails: true},
+	"stopQuery":           {args: `{"query":"q"}`, call: "StopQuery(q)", reply: `"databaseName":"StopQuery"`, fails: true},
+	"queryRows":           {args: `{"query":"q","rows":{"run":1,"result":2,"from":3,"count":4}}`, call: "QueryRows(q, 1, 2, 3, 4)", reply: `"length":77`, fails: true},
+	"setTransactionMode":  {args: `{"query":"q","mode":"each"}`, call: "SetTransactionMode(q, each)", reply: `"databaseName":"SetTransactionMode"`, fails: true},
+	"endTransaction":      {args: `{"query":"q","commit":true}`, call: "EndTransaction(q, true)", reply: `"databaseName":"EndTransaction"`, fails: true},
+	"allowQueries":        {args: `{"query":"q"}`, call: "AllowQueries(q)", reply: `"databaseName":"AllowQueries"`, fails: true},
+	"dismissNotice":       {args: `{"query":"q"}`, call: "DismissNotice(q)", reply: `"databaseName":"DismissNotice"`, fails: true},
+	"savedQueries":        {args: `null`, call: "SavedQueries()", reply: `"title":"SavedQueries"`, fails: true},
+	"saveQueries":         {args: `{"saved":{"off":true,"queries":[{"title":"Q","text":"SELECT 1"}]}}`, call: "SaveQueries(true, SELECT 1)", fails: true},
+	"completeQuery":       {args: `{"query":"q","wanted":{"text":"SEL","at":3,"fullNames":true}}`, call: "CompleteQuery(q, SEL, 3, true)", reply: `"expected":"CompleteQuery"`, fails: true},
+	"closeWindow":         {args: `null`}, // for the window itself: closing_test.go
+	"warnings":            {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
 }
 
 // Every method the window may call makes exactly its own core call with its
@@ -231,7 +231,7 @@ func TestEventsLongPoll(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 
 	// Act: change something in the core.
-	if err := fake.SetEnvironment(context.Background(), "p-billing", "p-billing/audit", m.EnvStaging); err != nil {
+	if err := fake.SetDatabaseSettings(context.Background(), "p-billing", "p-billing/audit", api.DatabaseSettings{Access: m.AccessReadOnly}); err != nil {
 		t.Fatal(err)
 	}
 

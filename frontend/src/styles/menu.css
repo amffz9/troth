@@ -33,12 +33,13 @@
   background: var(--nav);
   overflow-wrap: anywhere;
 }
-.menu-head > span:last-child:not(.env) {
+.menu-head > span:last-child:not(.tag):not(.access) {
   grid-column: 1;
   color: var(--muted);
   font: var(--t-small);
 }
-.menu-head .env {
+.menu-head .tag,
+.menu-head .access {
   align-self: center;
 }
 

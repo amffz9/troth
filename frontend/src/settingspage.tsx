@@ -32,13 +32,6 @@ export function SettingsPage(props: { appState: State }) {
             checked={settings.groupByKind}
             onChange={(groupByKind) => setSetting("groupByKind", groupByKind)}
           />
-          <Choice
-            type="checkbox"
-            label="Show the word “dev” too"
-            explanation="Live, staging and not set always show theirs."
-            checked={settings.showDev}
-            onChange={(showDev) => setSetting("showDev", showDev)}
-          />
         </div>
       </Group>
       <Group title="SQL text">

@@ -13,7 +13,7 @@ import (
 // about objects it does not have.
 
 func TestRecreatedTableIsListedOnce(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	table := f.orders
 
@@ -31,7 +31,7 @@ func TestRecreatedTableIsListedOnce(t *testing.T) {
 // A table that was hidden for a while, and was then dropped, says nothing about
 // a list read since with full access.
 func TestListIsCompleteAgainOnceAccessIsBack(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.billing.SetCoverage(m.CoverageUnproven)
 	f.catalog.Hide(f.orderLines, true)
@@ -72,7 +72,7 @@ func TestTwoObjectsWithOneNameAreRefused(t *testing.T) {
 // Not every change moves an object's modification date. A list that shows other
 // columns than an open table does is proof enough that the table's page is old.
 func TestChangedColumnsMakeAnOpenTableLookOld(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.openObject(f.profileID, f.billingKey("Orders"))
 	f.loadNames(f.profileID, f.billingID)
@@ -102,7 +102,7 @@ func TestDiffNamesTellsDotsInNamesApart(t *testing.T) {
 // The window fetches the connection list and the name lists one by one. The
 // generation tells it that a list it still holds is of an earlier database.
 func TestAReplacedDatabaseHasAnotherGeneration(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	before := f.loadNames(f.profileID, f.billingID)
 	if again := f.loadNames(f.profileID, f.billingID); again.Database.Generation != before.Database.Generation {
 		t.Fatal("setup: a refresh of the same database is the same generation")

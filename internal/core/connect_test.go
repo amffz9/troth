@@ -30,14 +30,17 @@ func TestLocalhostRefused(t *testing.T) {
 	if err != nil || view.Profile.TLSPolicy != m.TLSPinFirstUse || view.Profile.TLSName != "db.example.com" {
 		t.Fatalf("a remote server defaults to pin on first use too: %v %+v", err, view.Profile)
 	}
-	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: m.Profile{Label: "z", Colour: "c", Glyph: "g", Host: "127.0.0.2", Port: 1, User: "sa"}}); err == nil {
-		t.Fatal("a colour and glyph pair may not repeat")
+	// Colour and letters are looks: several connections can share a mark. The
+	// name and the address tell them apart.
+	view, err = e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: m.Profile{Label: "z", Colour: "c", Glyph: "g", Host: "127.0.0.2", Port: 1, User: "sa"}})
+	if err != nil || view.Profile.AllowChanges || view.Profile.RefreshMode != m.RefreshOnFocus {
+		t.Fatalf("a new connection is read-only and refreshes its catalog: %v %+v", err, view.Profile)
 	}
 }
 
 // Readiness comes from a session in the database, not from the login.
 func TestReadinessNeedsProbeNotLogin(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.FailNext("probe@Billing", &m.Error{Kind: m.ErrOther, Message: "the session could not start"})
 	f.connect(f.profileID)
 	databaseView := f.databaseView(f.profileID, f.billingID)
@@ -109,7 +112,7 @@ func TestQueuedConnectAfterDelete(t *testing.T) {
 func TestEndedSessionAffectsOneDatabase(t *testing.T) {
 	for _, operation := range []string{"names", "probe"} {
 		t.Run(operation, func(t *testing.T) {
-			f := newFixture(t, m.EnvDev)
+			f := newFixture(t, writable)
 			f.loadNames(f.profileID, f.billingID)
 			f.loadNames(f.profileID, f.archiveID)
 			f.catalog.FailNext(operation+"@Billing", &m.Error{Kind: m.ErrInterrupted, Message: "closed by the other side"})
@@ -139,7 +142,7 @@ func TestEndedSessionAffectsOneDatabase(t *testing.T) {
 // One lost connection is given once as a reason, although it concerns the
 // table, its foreign keys and the connection.
 func TestLostConnectionIsOneReason(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, key)
@@ -160,7 +163,7 @@ func TestSelectedCatalogsRemainDiscoverable(t *testing.T) {
 	server.AddDB("Archive", "02bc0000-0000-0000-0000-000000000002", "2026-12-01T10:00:00.000")
 	id := e.profile("selected", server)
 	settings := e.connectionView(id).Profile
-	settings.Environment = m.EnvDev
+	settings.AllowChanges = true
 	settings.OnlyLoadNamed = true
 	settings.NamedDatabases = []string{"Billing"}
 	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: settings}); err != nil {
@@ -186,7 +189,7 @@ func TestSelectedCatalogsRemainDiscoverable(t *testing.T) {
 
 // SQL Server's own databases are left out, unless the user named one.
 func TestSystemDatabasesAreLeftOut(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.AddDB("msdb", "aaaa0000-0000-0000-0000-000000000001", "2026-12-01T10:00:00.000")
 	if view := f.refresh(f.profileID); len(view.Databases) != 2 || view.NeedsReview {
 		t.Fatalf("msdb must not be shown: %+v", view.Databases)
@@ -204,7 +207,7 @@ func TestSystemDatabasesAreLeftOut(t *testing.T) {
 
 // On loss of connection units stay but are stale; reconnecting alone does not clear that.
 func TestConnectionLossLeavesStaleUntilReread(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.catalog.Cut()
 	view := f.loadNames(f.profileID, f.billingID)
@@ -226,7 +229,7 @@ func TestConnectionLossLeavesStaleUntilReread(t *testing.T) {
 // Review 2: A principal change found by a server refresh makes everything held stale
 // until it is read again under the new principal.
 func TestPrincipalChangeMakesHeldStructureStale(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, orders)
@@ -251,7 +254,7 @@ func TestPrincipalChangeMakesHeldStructureStale(t *testing.T) {
 
 // Review 25: Stale reasons from a lost principal survive a later successful probe.
 func TestStaleSurvivesSuccessfulProbe(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, orders)
@@ -271,7 +274,7 @@ func TestStaleSurvivesSuccessfulProbe(t *testing.T) {
 
 // Review 24: A probe that started earlier than one already finished changes nothing.
 func TestOlderProbeResultIsDiscarded(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.FailNext("probe@Billing", &m.Error{Kind: m.ErrOther, Message: "the session could not start"})
 	f.connect(f.profileID)
 	olderProbe := f.catalog.Pause("probe:before@Billing")
@@ -290,7 +293,7 @@ func TestOlderProbeResultIsDiscarded(t *testing.T) {
 
 // Review 44: A server list that names a database twice is not used.
 func TestDuplicateServerRowsAreNotUsed(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.AddDB("Billing", "77770000-0000-0000-0000-000000000007", "2026-12-02T10:00:00.000")
 
 	view := f.refresh(f.profileID)
@@ -462,7 +465,7 @@ func TestM4_TwoConnectionsRefreshedTogether(t *testing.T) {
 
 // What was typed is saved or refused, never replaced by something else.
 func TestPortOutOfRangeIsRefused(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	for _, port := range []int{-1, 0, 65536} {
 		edited := f.connect(f.profileID).Profile
 		edited.Port = port
@@ -474,7 +477,7 @@ func TestPortOutOfRangeIsRefused(t *testing.T) {
 
 // A SQL Server name can contain commas and spaces.
 func TestNamedDatabasesAreKeptAsTyped(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	edited := f.connect(f.profileID).Profile
 	edited.NamedDatabases = []string{"Sales,Archive", "", " Two words ", "Sales,Archive"}
 

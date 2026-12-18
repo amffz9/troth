@@ -56,14 +56,25 @@ Troth uses the real core: it reads your saved connections and connects to
 SQL Server when you ask it to.
 
 By default, Troth checks every database it may use and reads its names in
-the background: three databases at a time, or one at a time if any of them is
-live or its environment is not set among the selected databases. The details
-of an object are read when you open it.
+the background, three databases at a time. The details of an object are read
+when you open it.
 
-**Automatic catalog refresh** defaults to dev and staging. You can choose
-manual refresh or opt in for all selected databases, including live. On
-returning to Troth, eligible catalogs at least five minutes old refresh.
-This setting does not change query permissions or rerun your SQL.
+A connection has three settings that do not depend on each other:
+
+- **Read-only** is on for a new connection: Troth then sends only statements
+  that read. Turn it off to let queries change data. A single database can
+  have its own setting, from its menu or in the connection form.
+- **Refresh the catalog** when you come back to Troth, or only when you ask.
+  Catalogs at least five minutes old are read again. This reads structure
+  only and never runs your SQL again.
+- **Tag** is a word of your own, such as `live` or a client's name. It is
+  shown beside the connection, and a database can have its own. Tags and
+  colours decide nothing.
+
+Settings from before these existed are converted when Troth starts: dev and
+staging allow changes, live and unset are read-only, catalogs refresh where
+they did before, and the old word becomes the tag. The earlier file is kept
+as `state.v1.json` beside `state.json`.
 
 Under **Databases** in the connection form, select **Automatically load only
 the databases listed below** to limit catalog loading. Leave the list empty
@@ -109,10 +120,14 @@ only what is selected.
   Troth does not send a text that goes on changing after it in the same batch,
   because that would be kept without asking. A rollback does not take back what
   `NEXT VALUE FOR` or an identity column has counted.
-- **On a live database**, or one whose environment is not set, only statements
-  that read are sent. If the login itself could change something, you must allow
-  queries first, until you disconnect. Troth cannot see what a function or a
+- **In a read-only database** only statements that read are sent. If the login
+  itself could change something, you must allow queries once for that
+  database, until you disconnect. Troth cannot see what a function or a
   trigger does, so the safe way is a login that can only read.
+- **Other databases of the server** can be named in full, such as
+  `Archive.dbo.Orders`. Reading them is the server's to allow. A text that
+  names a read-only database may only read, even from a database that allows
+  changes.
 - **Text is kept** in `queries.json` in the settings folder, also of the 50 tabs
   closed last. Removing a connection leaves its query texts in history. Turn
   saving off in Settings before entering sensitive text. If history cannot be

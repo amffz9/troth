@@ -1,5 +1,5 @@
-// The question before a query may run on a live database with a login that can
-// change data there. Both answers weigh the same.
+// The question before a query may run in a read-only database with a login that
+// can change data there. Both answers weigh the same.
 import { conn, type QueryTab } from "./store";
 import { Btn, T } from "./ui";
 
@@ -29,8 +29,8 @@ export function AllowQuestion(props: { tab: QueryTab; onAllow: () => void; onRef
         can be undone.
       </p>
       <p class="quiet">
-        The safe way is a login that can only read. This permission ends when the connection, the login or the
-        environment changes.
+        The safe way is a login that can only read. This permission holds for every query in this database,
+        and ends when you disconnect.
       </p>
       <div class="actions">
         <Btn id="do-not-allow" onClick={props.onRefuse}>

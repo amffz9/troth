@@ -3,10 +3,9 @@
 import type { ComponentChildren } from "preact";
 import { Icon, type IconName } from "./icons";
 import { colourNames } from "./connectionSwatch";
-import { state } from "./store";
 import { segments, vis } from "./text";
-import type { Definition, Environment, Profile } from "./types";
-import { environmentWord, shownKeys } from "./words";
+import type { Definition, Profile } from "./types";
+import { accessWord, shownKeys } from "./words";
 
 export function T(props: { text: string | null | undefined; ml?: boolean; cls?: string; tip?: boolean }) {
   const segs = segments(props.text, props.ml);
@@ -25,18 +24,20 @@ export function T(props: { text: string | null | undefined; ml?: boolean; cls?: 
   );
 }
 
-/** The environment. Live, and not set, which is treated as live, stand out everywhere. */
-export function Env(props: {
-  env: Environment;
-  inFull?: boolean;
-  /** Leaves "dev" out, unless the user wants it too. */
-  onlyIfNotable?: boolean;
-}) {
-  if (props.onlyIfNotable && props.env === "dev" && !state.settings.showDev) return null;
+/**
+ * A place's tag, which is the user's own word and decides nothing, and what
+ * queries may do there. Read-only is the usual case and is said only where
+ * there is room, or where it is the exception.
+ */
+export function Access(props: { readOnly: boolean; tag?: string; inFull?: boolean }) {
+  const { readOnly, tag, inFull } = props;
   return (
-    <span class={`env env-${props.env || "unset"}`} title={`Environment: ${environmentWord(props.env)}`}>
-      {props.env || (props.inFull ? "not set: treated as live" : "not set")}
-    </span>
+    <>
+      {!!tag && <T text={tag} cls="tag" />}
+      {(inFull || !readOnly) && (
+        <span class={"access " + (readOnly ? "access-read" : "access-change")}>{accessWord(readOnly)}</span>
+      )}
+    </>
   );
 }
 

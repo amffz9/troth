@@ -29,8 +29,8 @@ func TestD1RestartKeepsWhatIsRemembered(t *testing.T) {
 	database := troth.database(profile, "E2E_D1")
 	after := troth.readObject(profile, troth.readNames(profile, "E2E_D1"), "dbo.Orders")
 
-	if database.Identity != api.Matching || database.Environment != model.EnvDev {
-		t.Errorf("after the restart: identity %s, environment %q", database.Identity, database.Environment)
+	if database.Identity != api.Matching || database.ReadOnly {
+		t.Errorf("after the restart: identity %s, read-only %v", database.Identity, database.ReadOnly)
 	}
 	want := catalogColumns(t, server, "E2E_D1", "dbo.Orders")
 	if columns(before) != want || columns(after) != want {

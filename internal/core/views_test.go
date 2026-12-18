@@ -12,7 +12,7 @@ import (
 // Section 6.3 marks.
 
 func TestMark_Read(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	view := f.loadNames(f.profileID, f.billingID)
 	mark := view.Database.Names.Mark
 	if mark.Kind != api.MarkRead || mark.At == nil || len(mark.Reasons) > 0 {
@@ -21,7 +21,7 @@ func TestMark_Read(t *testing.T) {
 }
 
 func TestMark_Stale(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.core.Disconnect(f.ctx, f.profileID)
 	mark := f.databaseView(f.profileID, f.billingID).Names.Mark
@@ -31,7 +31,7 @@ func TestMark_Stale(t *testing.T) {
 }
 
 func TestMark_Partial(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.SetColumns(f.orders, fake.Col{Name: "Id", Type: "int"}, fake.Col{Name: "Total", Type: "decimal(12,2)", Default: m.Definition{State: m.DefHidden}})
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
@@ -55,7 +55,7 @@ func TestMark_Partial(t *testing.T) {
 }
 
 func TestMark_Inconsistent(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	remove := f.catalog.Hook("names:between-passes", func() { f.billing.AddTable("dbo", "Churn") })
 	view := f.loadNames(f.profileID, f.billingID)
 	remove()
@@ -66,7 +66,7 @@ func TestMark_Inconsistent(t *testing.T) {
 
 // ✓ is for engines with a real snapshot; a SQL Server read never shows it.
 func TestMark_NeverConsistentOnSQLServer(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	view := f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	objectView := f.openObject(f.profileID, key)
@@ -81,7 +81,7 @@ func TestMark_NeverConsistentOnSQLServer(t *testing.T) {
 
 // Search always ends with what was and was not searched.
 func TestSearchCoverageLine(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.AddDB("Shop", "g-shop", "c")
 	f.refresh(f.profileID)
 	f.billing.SetCoverage(m.CoverageUnproven)
@@ -98,7 +98,7 @@ func TestSearchCoverageLine(t *testing.T) {
 }
 
 func TestDetailsPanel(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, key)
@@ -106,7 +106,7 @@ func TestDetailsPanel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Address", "Peer", "Principal", "Observed evidence", "Evidence strength", "Remembered evidence", "Remembered", "Environment", "TLS", "Read at", "Consistency", "Coverage"}
+	want := []string{"Address", "Peer", "Principal", "Observed evidence", "Evidence strength", "Remembered evidence", "Remembered", "Queries", "TLS", "Read at", "Consistency", "Coverage"}
 	got := map[string]string{}
 	for _, field := range details.Fields {
 		got[field.Label] = field.Value

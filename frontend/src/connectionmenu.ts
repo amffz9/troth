@@ -2,7 +2,7 @@
 import { connect, disconnect, duplicateConnection, editConnection, refreshServer } from "./connectionActions";
 import { acceptAll } from "./databaseActions";
 import type { Menu, MenuItem } from "./menu";
-import { copyItem, copyMenu, detailsItem, environmentItem, noContact } from "./menuitems";
+import { copyItem, copyMenu, detailsItem, accessItem, noContact } from "./menuitems";
 import { connectionStep } from "./nextstep";
 import { newQueryOn } from "./queryActions";
 import type { ConnectionView } from "./types";
@@ -15,7 +15,8 @@ export function connectionMenu(connection: ConnectionView): Menu {
     head: {
       title: profile.label,
       place: `${profile.host}:${profile.port}`,
-      environment: profile.environment ?? "",
+      readOnly: !profile.allowChanges,
+      tag: profile.tag,
     },
     groups: [
       isConnected && different.length > 1
@@ -39,7 +40,7 @@ export function connectionMenu(connection: ConnectionView): Menu {
       [
         { label: "Connection settings…", keys: "Alt+Enter", run: () => editConnection(profile.id) },
         { label: "Duplicate…", run: () => duplicateConnection(profile) },
-        environmentItem({ profile: profile.id }),
+        accessItem({ profile: profile.id }),
       ],
       [
         copyMenu(

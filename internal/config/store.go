@@ -36,17 +36,8 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("config: the folder could not be created (%T)", err)
 	}
 	store := &Store{dir: dir, state: stateDocument{Version: formatVersion}}
-	found, err := readDocument(filepath.Join(dir, stateFile), &store.state)
-	if err != nil {
+	if err := store.readState(); err != nil {
 		return nil, err
-	}
-	if found {
-		if store.state.Version != formatVersion {
-			return nil, &CorruptError{File: stateFile, Detail: fmt.Sprintf("unknown format version %d", store.state.Version)}
-		}
-		if err := validateState(store.state); err != nil {
-			return nil, &CorruptError{File: stateFile, Detail: err.Error(), Err: err}
-		}
 	}
 	if err := store.recoverLog(); err != nil {
 		return nil, err
@@ -226,15 +217,17 @@ type KnownDatabase struct {
 	DB       m.DatabaseID       `json:"db"`
 	Revision int                `json:"revision"`
 	Evidence m.DatabaseEvidence `json:"evidence"`
-	// Environment is this database's exception. Empty means that the
-	// connection's environment applies.
-	Environment m.Environment `json:"environment"`
-	Principal   string        `json:"principal"`
-	Since       time.Time     `json:"approvedAt"`
+	// Access is this database's exception. Empty means that the connection's
+	// setting applies.
+	Access m.Access `json:"access,omitempty"`
+	// Tag is this database's own word, shown in place of the connection's.
+	Tag       string    `json:"tag,omitempty"`
+	Principal string    `json:"principal"`
+	Since     time.Time `json:"approvedAt"`
 }
 
 const (
-	formatVersion = 1
+	formatVersion = 2               // 1 had environments (migrate.go)
 	stateFile     = "state.json"    // profiles and databases, replaced as one document
 	logFile       = "approvals.log" // append-only, one JSON object per line
 	tornPrefix    = "approvals.log.torn-"

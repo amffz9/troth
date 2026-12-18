@@ -11,7 +11,7 @@ import (
 
 // C11 (API level): Verify agrees on a clean fixture and catches a planted error.
 func TestC11_VerifyAgreesAndCatchesPlantedError(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, key)
@@ -70,7 +70,7 @@ func TestC11_VerifyAgreesAndCatchesPlantedError(t *testing.T) {
 
 // Review 18: Verify's findings apply only to the unit generation it checked.
 func TestVerifyFindingsOnlyForCheckedGeneration(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.catalog.PlantSecondSource(func(columns []m.NamedColumn) []m.NamedColumn {
 		var out []m.NamedColumn
@@ -98,7 +98,7 @@ func TestVerifyFindingsOnlyForCheckedGeneration(t *testing.T) {
 
 // Review 19: A second source whose passes differ is not used.
 func TestVerifyRejectsChangingSecondSource(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	count := 0
 	remove := f.catalog.Hook("second:between-passes", func() {
@@ -119,7 +119,7 @@ func TestVerifyRejectsChangingSecondSource(t *testing.T) {
 
 // Review 20: V5 also compares loaded source.
 func TestVerifyComparesLoadedSource(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	view := f.billing.AddObject(m.ClassView, "dbo", "OpenOrders", fake.Col{Name: "Id", Type: "int"})
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "OpenOrders")
@@ -138,7 +138,7 @@ func TestVerifyComparesLoadedSource(t *testing.T) {
 
 // Review 21: Verify compares the new session's certificate with the remembered one.
 func TestVerifyChecksCertificate(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.catalog.SetCert("c0ffee-replaced")
 
@@ -156,7 +156,7 @@ func TestVerifyChecksCertificate(t *testing.T) {
 
 // Review 33: A check that ran out of its limit is not a difference.
 func TestNotCheckedIsNotDiffers(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.core.limits.VerifyResolveMax = 1
 
@@ -169,7 +169,7 @@ func TestNotCheckedIsNotDiffers(t *testing.T) {
 
 // Review 34: V4 compares types, and V2 lets the server decide which names are equal.
 func TestV4ComparesTypesAndV2AsksTheServer(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.openObject(f.profileID, f.keyOf(f.profileID, f.billingID, "dbo", "Orders"))
 	f.catalog.PlantSecondSource(func(columns []m.NamedColumn) []m.NamedColumn {
@@ -197,7 +197,7 @@ func TestV4ComparesTypesAndV2AsksTheServer(t *testing.T) {
 
 // Verify V5 compares properties and not-shown features too.
 func TestVerifyComparesPropertiesAndNotShown(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, orders)

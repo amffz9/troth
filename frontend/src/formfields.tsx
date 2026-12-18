@@ -28,7 +28,9 @@ export function TextField(props: {
   id: string;
   label: string;
   value: string;
-  onInput: (value: string) => void;
+  onInput?: (value: string) => void;
+  /** Called when the field is left or Enter is pressed, for a value that takes effect by itself. */
+  onChange?: (value: string) => void;
   hint?: ComponentChildren;
   /** Why the value was refused; shown instead of the hint. */
   refusal?: string;
@@ -48,7 +50,8 @@ export function TextField(props: {
         id={id}
         {...(props.isSecret ? ({ type: "password" } as const) : ({ type: "text" } as const))}
         value={props.value}
-        onInput={(event) => props.onInput(event.currentTarget.value)}
+        onInput={(event) => props.onInput?.(event.currentTarget.value)}
+        onChange={(event) => props.onChange?.(event.currentTarget.value)}
         inputMode={props.numeric ? "numeric" : undefined}
         maxLength={props.maxLength}
         autocomplete="off"

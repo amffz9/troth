@@ -11,23 +11,24 @@ import (
 )
 
 func TestRefreshModeIsIndependentOfWriteAccess(t *testing.T) {
-	f := newFixture(t, m.EnvUnset)
+	f := newFixture(t, asConnection)
 	f.loadNames(f.profileID, f.billingID)
 	f.clock.Advance(2 * f.limits.FocusRefreshAge)
 	for _, tc := range []struct {
-		env          m.Environment
+		allowChanges bool
 		mode         m.RefreshMode
 		selectedOnly bool
 		want         bool
 	}{
-		{m.EnvLive, m.RefreshDefault, false, false},
-		{m.EnvLive, m.RefreshOnFocus, false, true},
-		{m.EnvLive, m.RefreshOnFocus, true, false},
-		{m.EnvDev, m.RefreshManual, false, false},
-		{m.EnvDev, m.RefreshDefault, false, true},
+		{false, m.RefreshManual, false, false},
+		{false, m.RefreshOnFocus, false, true},
+		{false, m.RefreshOnFocus, true, false},
+		{true, m.RefreshManual, false, false},
+		{true, m.RefreshOnFocus, false, true},
+		{true, "", false, true}, // a new connection refreshes
 	} {
 		settings := f.connectionView(f.profileID).Profile
-		settings.Environment, settings.RefreshMode = tc.env, tc.mode
+		settings.AllowChanges, settings.RefreshMode = tc.allowChanges, tc.mode
 		settings.OnlyLoadNamed = tc.selectedOnly
 		if _, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: settings}); err != nil {
 			t.Fatal(err)
@@ -44,7 +45,7 @@ func TestRefreshModeIsIndependentOfWriteAccess(t *testing.T) {
 
 // No goroutine outlives Close, even with a read stuck at a pause.
 func TestCloseEndsEveryRead(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.Pause("names:between-passes") // never released
 	closing := inBackground(func() error { _, err := f.core.LoadNames(context.Background(), f.profileID, f.billingID); return err })
 	time.Sleep(20 * time.Millisecond)
@@ -58,7 +59,7 @@ func TestCloseEndsEveryRead(t *testing.T) {
 
 // Review 29: Every caller of Close waits for shutdown to finish.
 func TestConcurrentCloseWaits(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	blocking := make(chan struct{})
 	var once sync.Once
 	entered := make(chan struct{})
@@ -85,7 +86,7 @@ func TestConcurrentCloseWaits(t *testing.T) {
 // Review 26: A subscriber may call the core's methods from its callback, and after
 // its cancel returns it is not called again.
 func TestCallbackMayCallCore(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	calledBack := make(chan int, 100)
 	var cancel func()
 	cancel = f.core.Subscribe(func(api.Event) {
@@ -105,10 +106,10 @@ func TestCallbackMayCallCore(t *testing.T) {
 	}
 }
 
-// 17 and the queued automatic refresh: a refresh queued on a dev database
-// does no I/O if the database becomes live before it runs.
-func TestQueuedAutomaticRefreshRechecksEnvironment(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+// 17 and the queued automatic refresh: a refresh that is queued does no I/O if
+// the connection is set to manual refresh before it runs.
+func TestQueuedAutomaticRefreshRechecksSettings(t *testing.T) {
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.clock.Advance(2 * f.limits.FocusRefreshAge)
 	reached, release := make(chan struct{}), make(chan struct{})
@@ -120,14 +121,12 @@ func TestQueuedAutomaticRefreshRechecksEnvironment(t *testing.T) {
 
 	f.core.FocusGained(f.ctx)
 	receive(t, reached)
-	if err := f.core.SetEnvironment(f.ctx, f.profileID, f.billingID, m.EnvLive); err != nil {
-		t.Fatal(err)
-	}
+	f.setRefresh(f.profileID, m.RefreshManual)
 	before := countCalls(f.catalog, "names")
 	close(release)
 	receive(t, finished)
 
 	if after := countCalls(f.catalog, "names"); after != before {
-		t.Fatalf("a queued automatic refresh read a database that had become live (%d reads)", after-before)
+		t.Fatalf("a queued automatic refresh read a database that is refreshed by hand now (%d reads)", after-before)
 	}
 }

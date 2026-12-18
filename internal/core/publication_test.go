@@ -13,7 +13,7 @@ import (
 
 // P1: two refreshes; the older finishes last and changes nothing.
 func TestP1_OlderRefreshFinishingLastChangesNothing(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 
 	paused := f.catalog.Pause("names:at-end")
@@ -37,7 +37,7 @@ func TestP1_OlderRefreshFinishingLastChangesNothing(t *testing.T) {
 
 // P2: an old read fails after a newer one succeeded: no error, no stale mark.
 func TestP2_OldFailureAfterNewerSuccessHasNoEffect(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	paused := f.catalog.Pause("names:after-stamp")
 	older := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
@@ -58,7 +58,7 @@ func TestP2_OldFailureAfterNewerSuccessHasNoEffect(t *testing.T) {
 // The older-success-after-newer-failure case of rule 2 (section 5.3), at the
 // API: a newer read that failed is not overtaken by an older one finishing later.
 func TestOlderSuccessAfterNewerFailureIsDiscarded(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	f.billing.AddTable("dbo", "Fresh", fake.Col{Name: "Id", Type: "int"})
 	olderRead := f.catalog.Pause("names:between-passes@Billing")
@@ -82,7 +82,7 @@ func TestOlderSuccessAfterNewerFailureIsDiscarded(t *testing.T) {
 // P3: pause a detail read, move the table to sales without refreshing names,
 // release: nothing attaches under dbo; "moved or renamed" is shown.
 func TestP3_DetailReadWhileTableMoves(t *testing.T) {
-	for _, environment := range []m.Environment{m.EnvDev, m.EnvUnset} {
+	for _, environment := range []m.Access{writable, asConnection} {
 		t.Run(string("env="+environment), func(t *testing.T) {
 			f := newFixture(t, environment)
 			f.loadNames(f.profileID, f.billingID)
@@ -102,7 +102,7 @@ func TestP3_DetailReadWhileTableMoves(t *testing.T) {
 			}
 			after := countCalls(f.catalog, "names")
 			names := f.heldNames(f.profileID, f.billingID)
-			if environment == m.EnvDev {
+			if environment == writable {
 				if after != namesCalls+1 {
 					t.Fatalf("dev: names should be re-read once, calls %d -> %d", namesCalls, after)
 				}
@@ -128,7 +128,7 @@ func TestP3_DetailReadWhileTableMoves(t *testing.T) {
 
 // P4: pause a read, reconnect, release: discarded.
 func TestP4_ReconnectDuringReadDiscards(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	paused := f.catalog.Pause("names:at-end")
 	f.catalog.Rename(f.orders, "Renamed")
@@ -157,13 +157,13 @@ func TestP4_ReconnectDuringReadDiscards(t *testing.T) {
 // P5: pause a read, change the revision or principal, release: discarded.
 func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 	t.Run("environment", func(t *testing.T) {
-		f := newFixture(t, m.EnvDev)
+		f := newFixture(t, writable)
 		f.loadNames(f.profileID, f.billingID)
 		paused := f.catalog.Pause("names:at-end")
 		f.catalog.Rename(f.orders, "Renamed")
 		loading := inBackground(func() api.NamesView { return f.loadNames(f.profileID, f.billingID) })
 		waitReached(t, paused)
-		if err := f.core.SetEnvironment(f.ctx, f.profileID, f.billingID, m.EnvStaging); err != nil {
+		if err := f.core.SetDatabaseSettings(f.ctx, f.profileID, f.billingID, api.DatabaseSettings{Access: readOnly}); err != nil {
 			t.Fatal(err)
 		}
 		paused.Release()
@@ -173,7 +173,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		}
 	})
 	t.Run("principal-on-refresh", func(t *testing.T) {
-		f := newFixture(t, m.EnvDev)
+		f := newFixture(t, writable)
 		f.loadNames(f.profileID, f.billingID)
 		paused := f.catalog.Pause("names:after-stamp")
 		f.catalog.Rename(f.orders, "Renamed")
@@ -188,7 +188,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 		}
 	})
 	t.Run("principal-of-read", func(t *testing.T) {
-		f := newFixture(t, m.EnvDev)
+		f := newFixture(t, writable)
 		f.loadNames(f.profileID, f.billingID)
 		f.catalog.Rename(f.orders, "Renamed")
 		f.catalog.SetPrincipal("other") // known to nobody yet; the read's stamp says so
@@ -206,7 +206,7 @@ func TestP5_RevisionOrPrincipalChangeDuringReadDiscards(t *testing.T) {
 // Review 12: A read paused while a certificate change is found must not publish,
 // even after the certificate is accepted.
 func TestCertificateChangeDuringReadDiscardsIt(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	reading := f.catalog.Pause("detail:between-passes@Billing")
@@ -227,7 +227,7 @@ func TestCertificateChangeDuringReadDiscardsIt(t *testing.T) {
 
 // P6: close the object during its read: discarded, memory released.
 func TestP6_CloseObjectDuringReadDiscards(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	paused := f.catalog.Pause("detail:at-end")
@@ -253,7 +253,7 @@ func TestP6_CloseObjectDuringReadDiscards(t *testing.T) {
 // (Without the race detector, the unlocked access itself is not proven
 // absent; the change makes wait return the verdict it read under the lock.)
 func TestCancelledOpenObject(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	reading := f.catalog.Pause("detail:between-passes@Billing")
@@ -275,7 +275,7 @@ func TestCancelledOpenObject(t *testing.T) {
 
 // P7: change only a foreign key, then refresh: both directions update together.
 func TestP7_ForeignKeyOnlyChangeUpdatesBothDirections(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	ordersKey := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	linesKey := f.keyOf(f.profileID, f.billingID, "dbo", "OrderLines")
@@ -310,7 +310,7 @@ func TestP8_CutAtEveryPointShowsNothingPartial(t *testing.T) {
 	for _, op := range []string{"names", "detail"} {
 		for _, point := range points {
 			t.Run(op+":"+point, func(t *testing.T) {
-				f := newFixture(t, m.EnvDev)
+				f := newFixture(t, writable)
 				f.loadNames(f.profileID, f.billingID)
 				key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 				f.openObject(f.profileID, key)
@@ -346,7 +346,7 @@ func TestP8_CutAtEveryPointShowsNothingPartial(t *testing.T) {
 
 // Equivalent requests share one read, cancelled only when nobody waits.
 func TestRequestSharing(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	paused := f.catalog.Pause("detail:after-stamp")

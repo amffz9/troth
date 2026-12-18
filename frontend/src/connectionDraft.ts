@@ -1,13 +1,15 @@
 // What the connection form holds while it is edited. Text fields hold text, so
 // also a port is whatever was typed, until the form is saved.
-import type { Environment, Profile } from "./types";
+import type { Profile } from "./types";
 
 export interface ConnectionDraft extends Omit<
   Profile,
-  "port" | "environment" | "tlsName" | "namedDatabases"
+  "port" | "allowChanges" | "tag" | "tlsName" | "namedDatabases" | "refreshMode"
 > {
   port: string;
-  environment: Environment;
+  allowChanges: boolean;
+  tag: string;
+  refreshMode: "manual" | "focus";
   tlsName: string;
   /** One for each field, empty ones included. */
   namedDatabases: string[];
@@ -16,16 +18,18 @@ export interface ConnectionDraft extends Omit<
 export const draftOf = (profile: Profile): ConnectionDraft => ({
   ...profile,
   port: String(profile.port),
-  environment: profile.environment ?? "",
+  allowChanges: profile.allowChanges ?? false,
+  tag: profile.tag ?? "",
   tlsName: profile.tlsName ?? "",
   namedDatabases: [...(profile.namedDatabases ?? [])],
   onlyLoadNamed: profile.onlyLoadNamed ?? false,
-  refreshMode: profile.refreshMode ?? "",
+  refreshMode: profile.refreshMode ?? "focus",
 });
 
 export const profileOf = (draft: ConnectionDraft): Profile => ({
   ...draft,
   label: draft.label.trim() || draft.host.trim(),
+  tag: draft.tag.trim(),
   port: portNumber(draft.port.trim()),
   namedDatabases: typedNames(draft.namedDatabases),
 });
@@ -41,7 +45,8 @@ const otherFields = [
   "label",
   "colour",
   "glyph",
-  "environment",
+  "allowChanges",
+  "tag",
   "namedDatabases",
   "onlyLoadNamed",
   "refreshMode",

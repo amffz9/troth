@@ -183,11 +183,12 @@ func TestSequenceIsNotTakenBack(t *testing.T) {
 // Two databases of one server can have names that differ only in capitals.
 func TestDatabasesThatDifferOnlyInCapitals(t *testing.T) {
 	w := newWorld(t)
-	w.databases = append(w.databases, Neighbour{ID: "other", Name: "SALES", Environment: m.EnvLive})
+	w.databases = append(w.databases, Neighbour{ID: "other", Name: "SALES", ReadOnly: true})
 	id := w.open("sales")
-	wantState(t, w.run(id, "SELECT * FROM Sales.dbo.T"), api.RunDone)
-	wantState(t, w.run(id, "SELECT * FROM SALES.dbo.T"), api.RunFailed)
-	wantState(t, w.run(id, "SELECT * FROM sales.dbo.T"), api.RunFailed) // it can be either
+	w.engine.SetTransactionMode(t.Context(), id, api.KeepAtOnce)
+	wantState(t, w.run(id, "DELETE Sales.dbo.T"), api.RunDone)
+	wantState(t, w.run(id, "DELETE SALES.dbo.T"), api.RunFailed)
+	wantState(t, w.run(id, "DELETE sales.dbo.T"), api.RunFailed) // it can be either
 	if sent := w.userText(); len(sent) != 1 {
 		t.Errorf("sent %q", sent)
 	}

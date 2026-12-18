@@ -25,7 +25,8 @@ export function objectMenu(profileId: string, object: DbObject): Menu {
     head: {
       title: qualifiedName(schema, name),
       place: placeName(place),
-      environment: dbView(profileId, key.db)?.environment,
+      readOnly: dbView(profileId, key.db)?.readOnly,
+      tag: dbView(profileId, key.db)?.tag,
     },
     groups: [
       opening(profileId, object),

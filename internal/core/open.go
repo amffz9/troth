@@ -13,19 +13,10 @@ import (
 // in the background, several at once. What arrives is sent as an event for its
 // database, so one slow or locked database keeps nobody waiting for the others.
 
-// databasesAtOnce is how many databases of one server are worked on together. A
-// server with a live database gets one at a time.
+// databasesAtOnce is how many databases of one server are worked on together.
+// Catalog reads take no locks that hold up other work and give up after a
+// short wait, so this is the same for every connection.
 const databasesAtOnce = 3
-
-// atOnce returns how many databases of the connection may be read together.
-func (profile *profileState) atOnce() int {
-	for _, database := range profile.databases {
-		if database.known != nil && profile.settings.LoadsAutomatically(database.name) && !profile.environmentOf(database).Writable() {
-			return 1
-		}
-	}
-	return databasesAtOnce
-}
 
 // openAllLocked opens selected matching databases and unlisted manual names.
 func (c *Core) openAllLocked(profile *profileState) {
@@ -59,7 +50,7 @@ func (c *Core) openDatabasesLocked(profile *profileState, ids []m.DatabaseID) {
 		unlisted[databaseID] = profile.isUnlisted(database)
 		database.opening++
 	}
-	session, limit := profile.session, profile.atOnce()
+	session, limit := profile.session, databasesAtOnce
 	c.wg.Go(func() {
 		forEachDatabase(limit, ids, func(databaseID m.DatabaseID) {
 			if unlisted[databaseID] {
@@ -127,8 +118,7 @@ func (c *Core) notOpenYet(profile *profileState, session uint64, ids []m.Databas
 }
 
 // loadAfterConnecting reads the names of a database, unless current ones are
-// held already. It is the one read that a live database gets without being
-// asked for.
+// held already.
 func (c *Core) loadAfterConnecting(profile *profileState, session uint64, databaseID m.DatabaseID) {
 	c.mu.Lock()
 	database, exists := profile.databases[databaseID]

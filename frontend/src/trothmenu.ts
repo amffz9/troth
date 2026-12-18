@@ -15,7 +15,7 @@ import { reopenItem } from "./tabmenu";
 import { openSettings } from "./windowactions";
 
 export function trothMenu(): Menu {
-  const { theme, showDev } = state.settings;
+  const { theme } = state.settings;
   return {
     head: { title: "Troth", place: state.info?.version },
     groups: [
@@ -39,16 +39,7 @@ export function trothMenu(): Menu {
           run: () => void refetchConnections(), // asks the program only, and no server
         },
       ],
-      [
-        groupItem(),
-        {
-          label: "Show the word “dev” too",
-          choice: "checkbox",
-          on: showDev,
-          run: () => setSetting("showDev", !showDev),
-        },
-        { label: "Close everything in the explorer", run: closeAllRows },
-      ],
+      [groupItem(), { label: "Close everything in the explorer", run: closeAllRows }],
       [
         {
           label: "Theme",

@@ -72,18 +72,18 @@ func (e *Engine) RunQuery(ctx context.Context, id api.QueryID, input api.QueryIn
 	}
 	defer e.mu.Unlock()
 	if err := tab.mustBeFree(); err != nil {
-		return tab.view(target), err
+		return tab.view(e, target), err
 	}
-	if right := tab.right(target); !right.Allow {
+	if right := e.right(target); !right.Allow {
 		e.checkRightsLocked(tab, target)
-		return tab.view(target), errors.New(strings.TrimSuffix(right.Reason, "."))
+		return tab.view(e, target), errors.New(strings.TrimSuffix(right.Reason, "."))
 	}
 	if tab.busy != idle {
-		return tab.view(target), errors.New("Troth is still asking the server about this login; try again in a moment")
+		return tab.view(e, target), errors.New("Troth is still asking the server about this login; try again in a moment")
 	}
 	chosen := chosenFrom(input)
 	if len(sqltext.Statements(chosen.text)) == 0 {
-		return tab.view(target), errors.New("there is nothing to run")
+		return tab.view(e, target), errors.New("there is nothing to run")
 	}
 	limit := input.Limit
 	if limit <= 0 {
@@ -98,7 +98,7 @@ func (e *Engine) RunQuery(ctx context.Context, id api.QueryID, input api.QueryIn
 		state := e.execute(runCtx, tab, started, chosen)
 		e.finish(tab, started, state)
 	})
-	return tab.view(target), nil
+	return tab.view(e, target), nil
 }
 
 func (e *Engine) finish(tab *tab, ended *run, state api.RunState) {
@@ -125,7 +125,7 @@ func (e *Engine) StopQuery(ctx context.Context, id api.QueryID) (api.QueryView, 
 		}
 		tab.cancel()
 	}
-	return tab.view(target), nil
+	return tab.view(e, target), nil
 }
 
 // say adds a message to a run.
@@ -180,7 +180,7 @@ func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenTe
 		e.sayError(on, wordsOf(err))
 		return api.RunFailed
 	}
-	// The environment may have changed since the window last looked, so this is
+	// The settings may have changed since the window last looked, so this is
 	// decided now, right before anything is sent.
 	if e.refused(tab, on, target, chosen) {
 		return api.RunFailed
@@ -247,7 +247,7 @@ func (e *Engine) hasFailed(on *run) bool {
 func (e *Engine) refused(tab *tab, on *run, target Target, chosen chosenText) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if right := tab.right(target); !right.Allow {
+	if right := e.right(target); !right.Allow {
 		on.failed = true
 		on.add(api.RunMessage{Text: right.Reason, Error: true, Refused: true})
 		return true
@@ -386,7 +386,6 @@ func (e *Engine) followUse(tab *tab, on *run, session *openSession, place m.Quer
 	}
 	e.mu.Lock()
 	tab.database, session.target = target.Ref.ID, target
-	tab.checked, tab.allowed = nil, nil
 	e.mu.Unlock()
 	e.say(on, "This tab is now in %s.", name)
 }

@@ -32,10 +32,10 @@ type Queries interface {
 
 	SetTransactionMode(ctx context.Context, query QueryID, mode TransactionMode) (QueryView, error)
 	EndTransaction(ctx context.Context, query QueryID, commit bool) (QueryView, error)
-	// AllowOnLive lets reading statements run on a live database although the
-	// login could change data there. It lasts until the connection, the login,
-	// the database or its environment changes.
-	AllowOnLive(ctx context.Context, query QueryID) (QueryView, error)
+	// AllowQueries lets reading statements run in a read-only database although
+	// the login could change data there. It holds for every tab of that
+	// database until the connection, the login or the database changes.
+	AllowQueries(ctx context.Context, query QueryID) (QueryView, error)
 	DismissNotice(ctx context.Context, query QueryID) (QueryView, error)
 	// CompleteQuery answers at once, from what is held.
 	CompleteQuery(ctx context.Context, query QueryID, wanted CompletionWanted) (Completion, error)
@@ -58,13 +58,12 @@ type QueryView struct {
 type QueryRight struct {
 	Allow  bool   `json:"allow"`
 	Reason string `json:"reason,omitempty"` // why not
-	// Live is set when the database is live, or not set and so treated as live.
-	// Only statements that read are sent there.
-	Live bool `json:"live"`
+	// ReadOnly is set when only statements that read are sent there.
+	ReadOnly bool `json:"readOnly"`
 	// Words stand beside Run for as long as they are true.
 	Words string `json:"words,omitempty"`
 	Warn  bool   `json:"warn"`
-	// MayAllow is set when AllowOnLive would let it run. Rights then says what
+	// MayAllow is set when AllowQueries would let it run. Rights then says what
 	// the login could change.
 	MayAllow bool     `json:"mayAllow"`
 	Rights   []string `json:"rights"`

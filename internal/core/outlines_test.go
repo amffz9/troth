@@ -26,7 +26,7 @@ func (f *fixture) outline(name string) m.Outline {
 }
 
 func TestNamesBringEveryOutlineInOneRead(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.ResetCalls()
 
 	f.loadNames(f.profileID, f.billingID)
@@ -62,7 +62,7 @@ func TestOutlineOfAnUnlistedObjectIsRefused(t *testing.T) {
 
 // Until a modified object is read again, its held content does not look current.
 func TestModifiedObjectLooksOld(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.SetModified(f.orders, beforeChange)
 	f.loadNames(f.profileID, f.billingID)
 	f.openObject(f.profileID, f.billingKey("Orders"))
@@ -77,7 +77,7 @@ func TestModifiedObjectLooksOld(t *testing.T) {
 }
 
 func TestSearchFindsColumnsAfterNames(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.AddTable("dbo", "CustomerIdMap", fake.Col{Name: "Id", Type: "int"})
 	f.loadNames(f.profileID, f.billingID)
 
@@ -94,7 +94,7 @@ func TestSearchFindsColumnsAfterNames(t *testing.T) {
 // The best match comes first and is never cut off by the limit, whichever
 // database it is in.
 func TestSearchPutsTheBestMatchFirst(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.AddTable("dbo", "AllOrders", fake.Col{Name: "Id", Type: "int"})
 	f.billing.AddTable("dbo", "OrdersOld", fake.Col{Name: "Orders", Type: "int"})
 	f.loadNames(f.profileID, f.billingID)
@@ -119,7 +119,7 @@ func TestSearchPutsTheBestMatchFirst(t *testing.T) {
 
 // Verify compares the columns of every table, also of those nobody opened.
 func TestVerifyChecksTheColumnsOfUnopenedTables(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.catalog.SetColumns(f.orders, fake.Col{Name: "Changed", Type: "int"})
 
@@ -163,7 +163,7 @@ func TestDiffNamesNoticesAnOutlineThatIsGone(t *testing.T) {
 }
 
 func TestVerifyReadsHeldObjectsTogether(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	for _, name := range []string{"Orders", "Customers"} {
 		f.openObject(f.profileID, f.billingKey(name))

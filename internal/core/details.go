@@ -102,7 +102,10 @@ func addDatabaseFields(view *api.DetailsView, profile *profileState, database *d
 	if known := database.known; known != nil {
 		addField(view, "Remembered evidence", evidenceText(known.Evidence))
 		addField(view, "Remembered", fmt.Sprintf("since %s, revision %d, as %s", known.Since.Format("2006-01-02 15:04"), known.Revision, known.Principal))
-		addField(view, "Environment", fmt.Sprintf("%s; its own: %s", envWord(profile.environmentOf(database)), exceptionWord(known.Environment)))
+		addField(view, "Queries", fmt.Sprintf("%s; its own setting: %s", accessWord(profile.readOnly(database)), exceptionWord(known.Access)))
+		if tag := profile.tagOf(database); tag != "" {
+			addField(view, "Tag", tag)
+		}
 	}
 	addField(view, "Availability", string(database.availability)+" "+database.engineState)
 	if database.coverage == m.CoverageFull {

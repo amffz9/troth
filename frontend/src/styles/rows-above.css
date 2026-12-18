@@ -85,48 +85,6 @@
   color: var(--ink);
 }
 
-/* On a live database the whole row is red, and stays red whatever is open in it. Other
-   places keep their own look, so that a dev database never stands on red. */
-.on-live {
-  background: var(--live);
-  color: var(--on-live);
-}
-.on-unset {
-  background-image: repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.17) 0 6px, transparent 6px 14px);
-}
-.on-live .place:not(.here) {
-  background: var(--frame);
-}
-.on-live .place:not(.here):hover {
-  background: linear-gradient(var(--hover), var(--hover)), var(--frame);
-}
-.on-live .place.here,
-.on-live .place.here .separator,
-.on-live .read-at,
-.on-live .icon-button {
-  color: var(--on-live);
-}
-.on-live .place.here {
-  background: none;
-}
-.on-live .place.here .env {
-  padding: 0;
-  background: none;
-  color: var(--on-live);
-  font: var(--t-head);
-}
-.on-live .place.here .chip {
-  outline: 1px solid rgb(255 255 255 / 0.75);
-}
-.on-live .read-at:hover,
-.on-live .icon-button:hover,
-.on-live .icon-button[aria-pressed="true"] {
-  background: rgb(0 0 0 / 0.28);
-}
-.on-live :focus-visible {
-  outline-color: #fff;
-}
-
 /* ---- What is open there ---- */
 
 .tab-row {

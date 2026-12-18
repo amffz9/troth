@@ -100,7 +100,7 @@ func (troth *tool) addConnection(label string, port int, user, password string) 
 	view, err := troth.core.SaveConnection(testContext(troth.t), api.ProfileInput{
 		Profile: model.Profile{
 			Label: label, Colour: "teal", Glyph: label, Engine: "sqlserver",
-			Host: "127.0.0.1", Port: port, Environment: model.EnvDev, TLSPolicy: model.TLSPinFirstUse, User: user,
+			Host: "127.0.0.1", Port: port, AllowChanges: true, TLSPolicy: model.TLSPinFirstUse, User: user,
 		},
 		Password: password, SavePassword: true,
 	})

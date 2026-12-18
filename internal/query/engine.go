@@ -38,16 +38,16 @@ type Host interface {
 
 // Target is a tab's database and what surrounds it.
 type Target struct {
-	Connection  string // its label, for messages
-	Ref         m.DatabaseRef
-	Environment m.Environment // the one that applies to the database
-	// OnLiveServer is set when the connection as a whole is live, even if this
-	// database is an exception.
-	OnLiveServer bool
-	User         string
-	Principal    string
+	Connection string // its label, for messages
+	Ref        m.DatabaseRef
+	// ReadOnly is set when only statements that read may be sent: the
+	// database's own setting, or else the connection's.
+	ReadOnly  bool
+	User      string
+	Principal string
 	// Session counts the connection's logins, and Generation the databases
-	// that had this name. Permission on live ends when either changes.
+	// that had this name. What is known of the login's rights ends when either
+	// changes.
 	Session    uint64
 	Generation uint64
 	Unusable   string      // why nothing can run there now, as a sentence, or empty
@@ -56,10 +56,10 @@ type Target struct {
 
 // Neighbour is a database that a query can name.
 type Neighbour struct {
-	ID          m.DatabaseID
-	Name        string
-	Environment m.Environment
-	Unusable    string
+	ID       m.DatabaseID
+	Name     string
+	ReadOnly bool
+	Unusable string
 }
 
 // Held is what completion can use of a database.
@@ -67,12 +67,6 @@ type Held struct {
 	Names       *m.NamesAndEdges // never changed; nil if not read
 	Old         string           // why it may no longer be true, as a sentence
 	OnlyVisible bool             // the login may not see everything
-}
-
-// isLive reports an environment that is handled as live. One that was never
-// set is.
-func isLive(environment m.Environment) bool {
-	return !environment.Writable()
 }
 
 // Engine holds the query tabs.
@@ -86,6 +80,11 @@ type Engine struct {
 	closed bool
 	tabs   map[api.QueryID]*tab
 	order  []api.QueryID
+	// What is known of a login's rights in a read-only database, and what the
+	// user allowed there. Every tab of the database shares it, so the server is
+	// asked once for each login to a connection, not once for each tab.
+	rights  map[rightsKey]*rightsChecked
+	allowed map[rightsKey]bool
 }
 
 // tab is one query tab. At most one goroutine uses its session at a time; busy
@@ -98,8 +97,6 @@ type tab struct {
 	session *openSession // nil until something has to run
 	busy    busyWith
 	cancel  context.CancelFunc // of what it is busy with
-	checked *rightsChecked     // what the login may do on live
-	allowed *allowance         // the user's permission to run on live
 
 	mode        api.TransactionMode
 	transaction *transaction // nil while none is open
@@ -133,7 +130,7 @@ func (s *openSession) actsAsAnother() bool { return s.place.Stamp.Principal != s
 // NewEngine returns an engine without tabs.
 func NewEngine(host Host) *Engine {
 	root, stop := context.WithCancel(context.Background())
-	return &Engine{host: host, root: root, stop: stop, tabs: map[api.QueryID]*tab{}}
+	return &Engine{host: host, root: root, stop: stop, tabs: map[api.QueryID]*tab{}, rights: map[rightsKey]*rightsChecked{}, allowed: map[rightsKey]bool{}}
 }
 
 var _ api.Queries = (*Engine)(nil)
@@ -199,7 +196,7 @@ func (e *Engine) Queries(ctx context.Context) []api.QueryView {
 	return views
 }
 
-// Query returns the tab's view. If the database is live and nothing is known
+// Query returns the tab's view. If the database is read-only and nothing is known
 // of the login's rights there, finding out begins now.
 func (e *Engine) Query(ctx context.Context, id api.QueryID) (api.QueryView, error) {
 	target, tab, err := e.find(id)
@@ -208,7 +205,7 @@ func (e *Engine) Query(ctx context.Context, id api.QueryID) (api.QueryView, erro
 	}
 	defer e.mu.Unlock()
 	e.checkRightsLocked(tab, target)
-	return tab.view(target), nil
+	return tab.view(e, target), nil
 }
 
 // find returns a tab with its target. On success the caller holds e.mu.
@@ -286,7 +283,7 @@ func (e *Engine) MoveQuery(ctx context.Context, id api.QueryID, profile m.Profil
 	}
 	session := tab.session
 	tab.profile, tab.database = profile, db
-	tab.session, tab.checked, tab.allowed, tab.notice = nil, nil, nil, nil
+	tab.session, tab.notice = nil, nil
 	if tab.busy == checkingRights {
 		tab.cancel()
 		tab.busy, tab.cancel = idle, nil
@@ -316,7 +313,7 @@ func (e *Engine) DismissNotice(ctx context.Context, id api.QueryID) (api.QueryVi
 	}
 	defer e.mu.Unlock()
 	tab.notice = nil
-	return tab.view(target), nil
+	return tab.view(e, target), nil
 }
 
 // ConnectionEnded says that a connection's sessions are gone. The host may hold
@@ -329,8 +326,18 @@ func (e *Engine) ConnectionEnded(profile m.ProfileID) []api.QueryID {
 	for _, id := range e.order {
 		if tab := e.tabs[id]; tab.profile == profile {
 			tab.loseSession()
-			tab.checked, tab.allowed = nil, nil
 			concerned = append(concerned, id)
+		}
+	}
+	// The next login may be another one, with other rights.
+	for key := range e.rights {
+		if key.profile == profile {
+			delete(e.rights, key)
+		}
+	}
+	for key := range e.allowed {
+		if key.profile == profile {
+			delete(e.allowed, key)
 		}
 	}
 	return concerned
@@ -367,7 +374,7 @@ func (e *Engine) acquire(ctx context.Context, tab *tab, target Target) (*openSes
 	e.mu.Lock()
 	session := tab.session
 	if session != nil && session.fits(target, tab.transaction != nil) {
-		session.target = target // its environment, for one, may be another now
+		session.target = target // its settings, for one, may be other ones now
 		e.mu.Unlock()
 		return session, nil
 	}
@@ -375,7 +382,7 @@ func (e *Engine) acquire(ctx context.Context, tab *tab, target Target) (*openSes
 	if session != nil {
 		e.dropSession(tab, session)
 	}
-	careful := isLive(target.Environment)
+	careful := target.ReadOnly
 	opened, place, err := e.host.OpenSession(ctx, target, m.QueryOptions{Careful: careful})
 	if err != nil {
 		return nil, err
@@ -395,12 +402,12 @@ func (e *Engine) acquire(ctx context.Context, tab *tab, target Target) (*openSes
 }
 
 // fits reports whether the session can go on being used for target. It cannot
-// when it belongs to an earlier connection. On live a session gives way to
+// when it belongs to an earlier connection. A read-only session gives way to
 // others, so one opened for the other kind is replaced too, and so is one that
 // acts as another login; unless it holds a transaction: only the user ends that.
 func (s *openSession) fits(target Target, holdsTransaction bool) bool {
 	sameLogin := s.target.Session == target.Session && s.target.Principal == target.Principal
-	asOpened := s.careful == isLive(target.Environment) && !s.actsAsAnother()
+	asOpened := s.careful == target.ReadOnly && !s.actsAsAnother()
 	return sameLogin && (asOpened || holdsTransaction)
 }
 

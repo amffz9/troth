@@ -81,7 +81,7 @@ func detailsFor(fake *Fake, conn *fakeConnection, dbID m.DatabaseID, key *m.Obje
 	}
 	view.Title = profile.Label + " › " + db.name
 	add("Database", db.name)
-	add("Environment", envWord(environmentOf(conn, db)))
+	add("Queries", accessWord(readOnly(conn, db)))
 	if db.observed != nil {
 		guid := "not returned"
 		if db.observed.GUID != nil {
@@ -129,11 +129,11 @@ func detailsFor(fake *Fake, conn *fakeConnection, dbID m.DatabaseID, key *m.Obje
 	return view, nil
 }
 
-func envWord(e m.Environment) string {
-	if e == m.EnvUnset {
-		return "unset (treated as live)"
+func accessWord(readOnly bool) string {
+	if readOnly {
+		return "read-only"
 	}
-	return string(e)
+	return "changes allowed"
 }
 
 // verifyFor runs the checks V1 to V6 of design §7 against made-up second

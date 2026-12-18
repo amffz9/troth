@@ -51,7 +51,7 @@ func (f *Fake) Search(ctx context.Context, query string, limit int) api.SearchVi
 					mark = api.Mark{Kind: api.MarkStale, At: object.mark.At, Reasons: []string{search.Reason}}
 				}
 				hit := api.SearchHit{Profile: conn.profile.ID, Connection: conn.profile.Label,
-					Database: db.name, Environment: environmentOf(conn, db), Object: object.obj, Mark: mark}
+					Database: db.name, ReadOnly: readOnly(conn, db), Tag: tagOf(conn, db), Object: object.obj, Mark: mark}
 				if needle != "" {
 					columnHits = append(columnHits, columnsFound(object, hit, needle)...)
 				}

@@ -45,15 +45,15 @@ func (h queryHost) Target(id m.ProfileID, dbID m.DatabaseID) (query.Target, erro
 		return query.Target{}, err
 	}
 	target := query.Target{
-		Connection: conn.profile.Label, Ref: m.DatabaseRef{Profile: id, ID: dbID, Name: db.name}, Environment: environmentOf(conn, db),
-		OnLiveServer: conn.profile.Environment == m.EnvLive, User: conn.profile.User, Principal: conn.profile.User,
+		Connection: conn.profile.Label, Ref: m.DatabaseRef{Profile: id, ID: dbID, Name: db.name}, ReadOnly: readOnly(conn, db),
+		User: conn.profile.User, Principal: conn.profile.User,
 		Session: uint64(conn.session), Generation: uint64(db.revision),
 	}
 	if _, read, _ := decide(conn, db); !read.Allow || db.availability == api.AvailNotReady {
 		target.Unusable = read.Reason
 	}
 	for _, other := range conn.dbs {
-		neighbour := query.Neighbour{ID: other.id, Name: other.name, Environment: environmentOf(conn, other)}
+		neighbour := query.Neighbour{ID: other.id, Name: other.name, ReadOnly: readOnly(conn, other)}
 		if other.identity == api.Changed || other.identity == api.Unknown {
 			_, read, _ := decide(conn, other)
 			neighbour.Unusable = read.Reason

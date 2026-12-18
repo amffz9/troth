@@ -13,7 +13,7 @@ import { EDITOR_ID, labelEditor, markErrors, mountEditor, textOf } from "./sqled
 import { changed, dbView, type QueryTab, tabPlace } from "./store";
 import { vis } from "./text";
 import { T } from "./ui";
-import { environmentWord } from "./words";
+import { accessWord } from "./words";
 
 const shortcuts: Record<string, (tab: QueryTab) => void> = {
   "Ctrl+Enter": (tab) => void runQuery(tab),
@@ -62,8 +62,8 @@ function NotKnown(props: { tab: QueryTab }) {
 function SqlEditor(props: { tab: QueryTab }) {
   const { tab } = props;
   const host = useRef<HTMLDivElement>(null);
-  const environment = dbView(tab.profile, tab.db)?.environment;
-  const where = [placeName(tabPlace(tab)!), environment !== undefined && environmentWord(environment)];
+  const database = dbView(tab.profile, tab.db);
+  const where = [placeName(tabPlace(tab)!), database && accessWord(database.readOnly)];
   const label = vis(`SQL for ${where.filter(Boolean).join(", ")}`);
   useLayoutEffect(() => mountEditor(tab, host.current!), [tab]);
   useEffect(() => labelEditor(tab, label), [tab, label]);

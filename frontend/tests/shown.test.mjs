@@ -48,7 +48,6 @@ describe("Names and ids (no browser)", () => {
       offeredColours().length,
       "a free colour was not used first",
     );
-    assert.ok(!conns.some((c) => c.profile.colour === "red"), "red is the sign of a live database");
   });
 
   it("rows whose ids once collided have different element ids", () => {
@@ -172,10 +171,10 @@ describe("Palettes with nothing to pick", { skip }, () => {
     for (const key of ["ArrowDown", "PageDown", "Enter"]) await page.press(key);
     // Act: results arrive without typing, because the core reported a change.
     await wire.unchange("search");
-    await page.core("setEnvironment", {
+    await page.core("setDatabaseSettings", {
       profile: "p-billing",
       database: "p-billing/billing",
-      environment: "staging",
+      settings: { access: "", tag: "staging" },
     });
     await page.waitFor(
       `document.querySelector('#palette-list li[aria-selected=true]')?.textContent.includes('Customers')`,
@@ -231,7 +230,6 @@ describe("The TLS badge and the connection form", { skip }, () => {
     const used = (await page.core("connections")).value.map((c) => c.profile.colour);
     const [colour, glyph] = await swatch();
     assert.ok(colour && glyph && !used.includes(colour), `${colour} ${glyph}`);
-    assert.notEqual(colour, "red", "red is the sign of a live database");
     await page.eval(`document.getElementById('conn-label').focus()`);
     await page.type("payments");
     assert.equal((await swatch())[1], "P");
@@ -530,7 +528,7 @@ describe("Names for assistive technology, and the explorer's width", { skip }, (
   });
 });
 
-describe("The environment of a connection", { skip }, () => {
+describe("Whether a connection is read-only", { skip }, () => {
   let started, page, wire;
   before(async () => {
     started = await session();
@@ -540,57 +538,73 @@ describe("The environment of a connection", { skip }, () => {
     await started?.stop();
   });
 
-  const choose = (environment) =>
+  const setReadOnly = (isReadOnly) =>
     page.eval(`(() => {
-      const select = document.getElementById('conn-environment');
-      select.value = '${environment}';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      const box = document.getElementById('conn-read-only');
+      if (box.checked !== ${isReadOnly}) box.click();
     })()`);
-  const saved = async () =>
-    (await page.core("connections")).value.find((c) => c.profile.id === "p-live").profile.environment;
+  const live = async () => (await page.core("connections")).value.find((c) => c.profile.id === "p-live");
+  const allowsChanges = async () => !!(await live()).profile.allowChanges;
+  const placeSays = (words) => `document.querySelector('.place.here')?.textContent.includes('${words}')`;
 
-  it("is loosened only after a question, whose first answer changes nothing", async () => {
+  it("allows changes only after a question, whose first answer changes nothing", async () => {
     await command(page, "Connection settings…", "live-main,");
     await page.waitFor(`document.getElementById('conn-label')?.value === 'live-main'`);
-    await choose("dev");
+    assert.ok(await page.eval(`document.getElementById('conn-read-only').checked`));
+    await setReadOnly(false);
     await pressButton(page, ".connform .dock button", "Save");
     await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
-    assert.match(await page.text(".question"), /live-main will no longer be treated as live/);
+    assert.match(await page.text(".question"), /Queries will be able to change data in live-main/);
     await page.press("Enter");
     await page.waitFor(`!document.querySelector('.question')`);
     assert.equal((await wire.calls("saveConnection")).length, 0);
-    assert.equal(await saved(), "live");
+    assert.equal(await allowsChanges(), false);
   });
 
-  it("is saved without ending the session once the question is answered", async () => {
+  it("is saved without ending the session once the question is answered, and the tag stays", async () => {
     const connects = (await wire.calls("connect")).length;
     await pressButton(page, ".connform .dock button", "Save");
     await page.waitFor(`document.querySelector('.question')`);
-    await pressButton(page, ".question button", "Make it dev");
-    await page.waitFor(`!document.querySelector('.place.here .env-live')`);
-    assert.equal(await saved(), "dev");
+    await pressButton(page, ".question button", "Allow changes");
+    await page.waitFor(placeSays("changes allowed"));
+    assert.equal(await allowsChanges(), true);
+    assert.equal((await live()).profile.tag, "live", "a tag decides nothing and follows nothing");
     assert.equal((await wire.calls("connect")).length, connects);
   });
 
-  it("is tightened without a question", async () => {
-    await choose("live");
+  it("becomes read-only again without a question", async () => {
+    await setReadOnly(true);
     await pressButton(page, ".connform .dock button", "Save");
-    await page.waitFor(`document.querySelector('.place.here .env-live')`);
-    assert.equal(await saved(), "live");
+    await page.waitFor(placeSays("read-only"));
+    assert.equal(await allowsChanges(), false);
   });
 
-  it("can be taken back after a database got one of its own", async () => {
-    await command(page, "Environment: dev, for Reporting only", "Reporting, live-main");
+  it("a new tag changes neither what queries may do nor when the catalog is read", async () => {
+    const before = (await live()).profile;
+    await page.eval(`(() => {
+      const field = document.getElementById('conn-tag');
+      field.value = 'client A';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await pressButton(page, ".connform .dock button", "Save");
+    await page.waitFor(placeSays("client A"));
+    const after = (await live()).profile;
+    assert.deepEqual(
+      [after.allowChanges ?? false, after.refreshMode],
+      [before.allowChanges ?? false, before.refreshMode],
+    );
+  });
+
+  it("can be taken back after a database got a setting of its own", async () => {
+    await command(page, "Queries: Allow changes, for Reporting only", "Reporting, live-main");
     await page.waitFor(`document.querySelector('.question')`);
-    await pressButton(page, ".question button", "Make it dev");
-    const own = async () =>
-      (await page.core("connections")).value
-        .find((c) => c.profile.id === "p-live")
-        .databases.find((d) => d.name === "Reporting").ownEnvironment;
-    await page.waitFor(`document.querySelector('.messages').textContent.includes('Reporting is dev now')`);
-    assert.equal(await own(), "dev");
+    await pressButton(page, ".question button", "Allow changes");
+    const own = async () => (await live()).databases.find((d) => d.name === "Reporting").ownAccess;
+    const said = `document.querySelector('.messages').textContent.includes('Reporting: changes allowed now')`;
+    await page.waitFor(said);
+    assert.equal(await own(), "writable");
     await pressButton(page, ".messages button", "Undo");
-    await page.waitFor(`!document.querySelector('.messages').textContent.includes('Reporting is dev now')`);
+    await page.waitFor(`!${said}`);
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(await own(), "");
   });

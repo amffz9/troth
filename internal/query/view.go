@@ -10,9 +10,9 @@ import (
 )
 
 // view is what the window sees of a tab. The caller holds e.mu.
-func (t *tab) view(target Target) api.QueryView {
+func (t *tab) view(e *Engine, target Target) api.QueryView {
 	view := api.QueryView{ID: t.id, Profile: t.profile, Database: t.database, DatabaseName: target.Ref.Name,
-		Right: t.right(target), Transaction: api.TransactionView{Mode: t.mode}}
+		Right: e.right(target), Transaction: api.TransactionView{Mode: t.mode}}
 	if open := t.transaction; open != nil {
 		since := open.since
 		view.Transaction = api.TransactionView{Mode: t.mode, Open: true, Since: &since, Rows: open.rows, OnlyRollback: open.onlyRollback, Ending: open.ending}

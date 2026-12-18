@@ -18,7 +18,8 @@ function partMenu(view: ObjectView, name: string, groups: Menu["groups"]): Menu 
     head: {
       title: name,
       place: `${place}, ${qualifiedName(schema, table)}`,
-      environment: dbView(view.profile, view.key.db)?.environment,
+      readOnly: dbView(view.profile, view.key.db)?.readOnly,
+      tag: dbView(view.profile, view.key.db)?.tag,
     },
     groups,
   };

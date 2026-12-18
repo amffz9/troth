@@ -16,10 +16,11 @@ import (
 
 // Log actions.
 const (
-	ActionApprove     = "approve"  // written by version 0.1
-	ActionRemember    = "remember" // seen for the first time, or a small change followed by itself
-	ActionAccept      = "accept"   // the user accepted a different database
-	ActionEnvironment = "environment"
+	ActionApprove     = "approve"     // written by version 0.1
+	ActionRemember    = "remember"    // seen for the first time, or a small change followed by itself
+	ActionAccept      = "accept"      // the user accepted a different database
+	ActionEnvironment = "environment" // written before format version 2
+	ActionSettings    = "settings"    // a database's own access or tag
 	ActionPinCert     = "pin-certificate"
 	ActionRemove      = "remove"
 )
@@ -37,8 +38,10 @@ type LogEntry struct {
 	Principal      string              `json:"principal,omitempty"`
 	OldEvidence    *m.DatabaseEvidence `json:"oldEvidence,omitempty"`
 	NewEvidence    *m.DatabaseEvidence `json:"newEvidence,omitempty"`
-	OldEnvironment m.Environment       `json:"oldEnvironment,omitempty"`
-	NewEnvironment m.Environment       `json:"newEnvironment,omitempty"`
+	OldEnvironment string              `json:"oldEnvironment,omitempty"` // written before format version 2
+	NewEnvironment string              `json:"newEnvironment,omitempty"`
+	OldAccess      m.Access            `json:"oldAccess,omitempty"`
+	NewAccess      m.Access            `json:"newAccess,omitempty"`
 	OldCertificate string              `json:"oldCertificate,omitempty"`
 	NewCertificate string              `json:"newCertificate,omitempty"`
 	Differences    []string            `json:"differences,omitempty"`

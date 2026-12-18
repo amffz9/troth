@@ -10,7 +10,7 @@ import { waitFor } from "./waits";
 import { openAttention, openOverview } from "./databaseActions";
 import { reviewCertificate } from "./certificateActions";
 import { draftOf, profileOf } from "./connectionDraft";
-import { askBeforeLoosening } from "./environments";
+import { askBeforeAllowingChanges } from "./access";
 import { focusSoon } from "./focus";
 import { freeSwatch } from "./connectionSwatch";
 import { forgetConnection, refetchConnections, refetchWarnings } from "./heldViews";
@@ -165,15 +165,14 @@ export function editConnection(profileId: string, focus?: "password") {
   });
 }
 
-/** Saves the form, and then connects if asked. Asks first if a live server would lose its care. */
+/** Saves the form, and then connects if asked. Asks first if a read-only connection would allow changes. */
 export function saveConnection(tab: ConnectionTab, andConnect: boolean) {
   const saved = tab.profile ? conn(tab.profile)?.profile : undefined;
-  const after = tab.draft.environment;
-  askBeforeLoosening(
+  askBeforeAllowingChanges(
     {
       name: saved?.label ?? "",
-      before: saved ? (saved.environment ?? "") : after, // a new connection loses nothing
-      after,
+      wasReadOnly: !!saved && !saved.allowChanges, // a new connection is as it was made
+      isReadOnly: !tab.draft.allowChanges,
       stillOpen: () => isOpen(tab),
     },
     () => void save(tab, andConnect),

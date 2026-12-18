@@ -12,7 +12,7 @@ import (
 
 // manyDatabases is a server with the given number of databases, Db0 onwards,
 // and a connection to it with the given environment.
-func manyDatabases(t *testing.T, count int, environment m.Environment) (*harness, *fake.Server, m.ProfileID) {
+func manyDatabases(t *testing.T, count int, environment m.Access) (*harness, *fake.Server, m.ProfileID) {
 	e := newHarness(t)
 	server := e.server("srv")
 	for i := range count {
@@ -20,7 +20,7 @@ func manyDatabases(t *testing.T, count int, environment m.Environment) (*harness
 	}
 	profileID := e.profile("p", server)
 	settings := e.connectionView(profileID).Profile
-	settings.Environment = environment
+	settings.AllowChanges = environment == writable
 	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: settings}); err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func manyDatabases(t *testing.T, count int, environment m.Environment) (*harness
 
 // Connecting loads every database's names without being asked, on live too.
 func TestNamesAreLoadedAfterConnecting(t *testing.T) {
-	for _, environment := range []m.Environment{m.EnvDev, m.EnvLive} {
+	for _, environment := range []m.Access{writable, readOnly} {
 		e, server, profileID := manyDatabases(t, 5, environment)
 		e.core.loadsNames = true
 
@@ -48,10 +48,10 @@ func TestNamesAreLoadedAfterConnecting(t *testing.T) {
 	}
 }
 
-// Several databases are worked on together, but never more than the limit, and
-// one at a time on live.
+// Several databases are worked on together, but never more than the limit,
+// whatever queries may do there.
 func TestHowManyDatabasesAreOpenedAtOnce(t *testing.T) {
-	for environment, limit := range map[m.Environment]int{m.EnvDev: databasesAtOnce, m.EnvLive: 1, m.EnvUnset: 1} {
+	for environment, limit := range map[m.Access]int{writable: databasesAtOnce, readOnly: databasesAtOnce} {
 		e, server, profileID := manyDatabases(t, 6, environment)
 		var probes []*fake.Pause
 		for i := range 6 {
@@ -86,7 +86,7 @@ func TestHowManyDatabasesAreOpenedAtOnce(t *testing.T) {
 // A database that does not answer keeps nobody waiting for the others, and
 // disconnecting does not wait for it either.
 func TestASlowDatabaseHoldsNothingUp(t *testing.T) {
-	e, server, profileID := manyDatabases(t, 5, m.EnvDev)
+	e, server, profileID := manyDatabases(t, 5, writable)
 	e.core.loadsNames = true
 	slow := server.Pause("names:after-stamp@Db0")
 	defer slow.Release()
@@ -113,7 +113,7 @@ func TestASlowDatabaseHoldsNothingUp(t *testing.T) {
 // A server that was just started lists a database as online before it lets
 // anybody in. It is tried again without anybody pressing Retry.
 func TestADatabaseThatOpensLate(t *testing.T) {
-	e, server, profileID := manyDatabases(t, 2, m.EnvLive)
+	e, server, profileID := manyDatabases(t, 2, readOnly)
 	e.core.loadsNames = true
 	e.core.limits.ReopenAfter = []time.Duration{time.Millisecond, time.Millisecond}
 	for range 2 {
@@ -135,7 +135,7 @@ func TestADatabaseThatOpensLate(t *testing.T) {
 // The same goes for an object that the user opens in that moment: it is read as
 // soon as the database opens, also on live, where nothing is read unasked.
 func TestAnObjectOfADatabaseThatOpensLate(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	f.core.limits.ReopenAfter = []time.Duration{time.Millisecond, time.Millisecond}
 	f.core.loadsNames = true

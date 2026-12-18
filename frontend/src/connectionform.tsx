@@ -12,14 +12,14 @@ import {
   refusedField,
 } from "./connectionDraft";
 import { freeSwatch, offeredColours } from "./connectionSwatch";
-import { environments } from "./environments";
+import { chooseAccess, setDatabaseTag } from "./access";
 import { focusSoon } from "./focus";
 import { Choice, Choices, Group, type Option, SelectField, TextField } from "./formfields";
 import { NamedDatabases } from "./nameddatabases";
 import { vis } from "./text";
 import { connectionState, isTrouble } from "./states";
 import { changed, conn, type ConnectionTab, state } from "./store";
-import type { ConnectionView, TLSPolicy } from "./types";
+import type { Access as AccessSetting, ConnectionView, TLSPolicy } from "./types";
 import { Btn, Glyph, T } from "./ui";
 import { shownWait } from "./waits";
 import { WaitView } from "./waitview";
@@ -78,7 +78,10 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
               hint="An IP address, or a name such as db.example.com."
               remedy={
                 draft.host.trim().toLowerCase() === "localhost" && (
-                  <Btn onClick={() => set({ host: "127.0.0.1" })}>Use 127.0.0.1</Btn>
+                  <>
+                    <Btn onClick={() => set({ host: "127.0.0.1" })}>Use 127.0.0.1</Btn>
+                    <Btn onClick={() => set({ host: "::1" })}>Use ::1</Btn>
+                  </>
                 )
               }
             />
@@ -92,20 +95,16 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
             />
           </div>
         </Group>
-        <Group title="Environment">
-          <div class="field-row">
-            <SelectField
-              id="conn-environment"
-              label="All its databases"
-              value={draft.environment}
-              options={environments}
-              onChange={(environment) => set({ environment })}
-            />
-          </div>
-          <p class="field-hint">
-            Live and unset restrict queries to reads. Dev and staging allow changes.{" "}
-            <OwnEnvironments saved={saved} />
-          </p>
+        <Group title="Queries">
+          <Choice
+            type="checkbox"
+            id="conn-read-only"
+            label="Read-only"
+            explanation="Troth sends only statements that read. Turn this off to let queries change data: a change then waits in a transaction until you commit it."
+            checked={!draft.allowChanges}
+            onChange={(isReadOnly) => set({ allowChanges: !isReadOnly })}
+          />
+          <SingleDatabases saved={saved} />
         </Group>
         <Group title="Login">
           <div class="field-row">
@@ -146,20 +145,19 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
           <Looks tab={tab} set={set} field={field} />
         </Group>
         <Group title="Databases">
-          <SelectField<"" | "manual" | "focus">
+          <SelectField<"manual" | "focus">
             id="conn-refresh"
-            label="Automatic catalog refresh"
-            value={draft.refreshMode ?? ""}
+            label="Refresh the catalog"
+            value={draft.refreshMode}
             options={[
-              { value: "", label: "Default (dev and staging only)" },
-              { value: "manual", label: "Manual only" },
-              { value: "focus", label: "All selected databases, including live" },
+              { value: "focus", label: "When I come back to Troth" },
+              { value: "manual", label: "Only when I ask" },
             ]}
             onChange={(refreshMode) => set({ refreshMode })}
           />
           <p class="field-hint">
-            When you return to Troth, refresh loaded catalogs at least five minutes old. This also updates
-            displayed details when catalog names change. Queries never rerun automatically.
+            Coming back to Troth reads loaded catalogs again once they are five minutes old, and with them the
+            details on screen. It reads structure only. Queries never run again by themselves.
           </p>
           <Choice
             type="checkbox"
@@ -252,11 +250,51 @@ function Trouble(props: { tab: ConnectionTab; saved: ConnectionView | undefined 
   );
 }
 
-function OwnEnvironments(props: { saved: ConnectionView | undefined }) {
-  const own = (props.saved?.databases ?? []).filter((database) => database.ownEnvironment);
-  if (!own.length) return <>One database can have its own, from its menu.</>;
-  const each = own.map(({ name, ownEnvironment }) => `${name} has its own: ${ownEnvironment}.`);
-  return <T text={each.join(" ")} />;
+const accessChoices: Array<Option<AccessSetting>> = [
+  { value: "", label: "As the connection" },
+  { value: "read-only", label: "Read-only" },
+  { value: "writable", label: "Allow changes" },
+];
+
+/**
+ * The exceptions single databases have. They belong to the databases and not
+ * to the form, so each takes effect at once, as from the database's menu.
+ */
+function SingleDatabases(props: { saved: ConnectionView | undefined }) {
+  const { saved } = props;
+  const databases = saved?.databases ?? [];
+  if (!saved || !databases.length)
+    return <p class="field-hint">Once connected, a single database can have a setting of its own.</p>;
+  const own = databases.filter((database) => database.ownAccess || database.ownTag);
+  return (
+    <details class="single-databases" open={own.length > 0}>
+      <summary>
+        {own.length ? `${own.length} of ${databases.length} databases have their own` : "Single databases"}
+      </summary>
+      <p class="field-hint">These take effect at once, without Save.</p>
+      {databases.map((database) => {
+        const place = { profile: saved.profile.id, db: database.id };
+        return (
+          <div class="field-row" key={database.id}>
+            <SelectField
+              id={`access-${database.id}`}
+              label={vis(database.name)}
+              value={database.ownAccess}
+              options={accessChoices}
+              onChange={(access) => chooseAccess(place, access)}
+            />
+            <TextField
+              id={`tag-${database.id}`}
+              label="Tag"
+              value={database.ownTag}
+              maxLength={24}
+              onChange={(tag) => void setDatabaseTag(place, tag)}
+            />
+          </div>
+        );
+      })}
+    </details>
+  );
 }
 
 const certificateChecks: Array<Option<TLSPolicy>> = [
@@ -351,6 +389,14 @@ function Looks(props: {
         short
         onInput={(typed) => choose({ glyph: typed })}
       />
+      <TextField
+        id="conn-tag"
+        label="Tag"
+        value={tab.draft.tag}
+        maxLength={24}
+        onInput={(tag) => set({ tag })}
+        hint="Optional: your own word, such as live. It decides nothing."
+      />
       <div class="form-field">
         <span class="label">Its mark</span>
         <span class="mark-shown">
@@ -361,7 +407,7 @@ function Looks(props: {
   );
 }
 
-/** Whether the main button has to connect after saving. A new name or environment ends no session. */
+/** Whether the main button has to connect after saving. A new name or setting ends no session. */
 const mustConnect = (tab: ConnectionTab, saved: ConnectionView | undefined) =>
   saved?.transport !== "connected" || tab.password !== "" || changesRoute(tab.draft, saved.profile);
 

@@ -24,7 +24,7 @@ func columnNames(view api.ObjectView) []string {
 
 // C1: dbo.Orders with different columns in two databases on one server.
 func TestC1_SameNameInTwoDatabases(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	f.loadNames(f.profileID, f.archiveID)
 	billingOrders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
@@ -43,7 +43,7 @@ func TestC1_SameNameInTwoDatabases(t *testing.T) {
 
 // C2: dbo.Orders and sales.Orders in one database.
 func TestC2_SameNameInTwoSchemas(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.billing.AddTable("sales", "Orders", fake.Col{Name: "SaleId", Type: "int"})
 
 	view := f.loadNames(f.profileID, f.billingID)
@@ -90,7 +90,7 @@ func TestC3_CaseSensitiveNames(t *testing.T) {
 
 // C4: drop and recreate a table with the same name: new key; old detail gone.
 func TestC4_DropAndRecreateGivesNewKey(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	old := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, old)
@@ -119,7 +119,7 @@ func TestC4_DropAndRecreateGivesNewKey(t *testing.T) {
 
 // C5: move dbo.Orders to sales, then refresh: one node, under sales.
 func TestC5_MoveThenRefreshGivesOneNodeUnderSales(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, key)
@@ -145,7 +145,7 @@ func TestC5_MoveThenRefreshGivesOneNodeUnderSales(t *testing.T) {
 
 // C6: rename a table: one node, same key, new name.
 func TestC6_RenameKeepsKey(t *testing.T) {
-	f := newFixture(t, m.EnvLive)
+	f := newFixture(t, readOnly)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.catalog.Rename(f.orders, "Purchases")
@@ -161,7 +161,7 @@ func TestC6_RenameKeepsKey(t *testing.T) {
 // C7a: change a table between the two passes: discarded and retried, visibly;
 // nothing mixed is shown.
 func TestC7a_ChangeBetweenPassesIsRetried(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	var once atomic.Bool
 	var pausePointer atomic.Pointer[fake.Pause]
@@ -198,7 +198,7 @@ func TestC7a_ChangeBetweenPassesIsRetried(t *testing.T) {
 // catalog reads is for the live-server suite.
 func TestC7b_LockTimeoutAndDeadlineAreVisible(t *testing.T) {
 	t.Run("lock-timeout", func(t *testing.T) {
-		f := newFixture(t, m.EnvDev)
+		f := newFixture(t, writable)
 		f.loadNames(f.profileID, f.billingID)
 		f.catalog.FailNext("names", &m.Error{Kind: m.ErrLockTimeout, Code: 1222, Message: "Lock request time out period exceeded."})
 		view := f.loadNames(f.profileID, f.billingID)
@@ -240,7 +240,7 @@ func TestC7b_LockTimeoutAndDeadlineAreVisible(t *testing.T) {
 // C7c: change and revert between the passes: may be accepted; shows read, never
 // consistent; the details panel states the limit.
 func TestC7c_ChangeAndRevertMayBeAcceptedWithStatedLimit(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	remove := f.catalog.Hook("names:between-passes", func() {
 		f.catalog.Rename(f.orders, "Temp")
 		f.catalog.Rename(f.orders, "Orders")
@@ -261,7 +261,7 @@ func TestC7c_ChangeAndRevertMayBeAcceptedWithStatedLimit(t *testing.T) {
 
 // C7d: content changes between the passes while modify_date is equal: found.
 func TestC7d_ContentChangeWithEqualModifyDateIsFound(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	var once atomic.Bool
@@ -285,7 +285,7 @@ func TestC7d_ContentChangeWithEqualModifyDateIsFound(t *testing.T) {
 // C7e: change continuously: failed after three attempts; the previous unit
 // stays, marked stale. Without a previous unit the read is failed and inconsistent.
 func TestC7e_ContinuousChangeFailsAfterThreeAttempts(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	count := 0
 	remove := f.catalog.Hook("names:between-passes", func() {
@@ -315,7 +315,7 @@ func TestC7e_ContinuousChangeFailsAfterThreeAttempts(t *testing.T) {
 // C9: a table with many indexes, keys, checks and foreign keys shows no
 // repeated column or part.
 func TestC9_ManyIndexesKeysChecksAndForeignKeys(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	var columns []fake.Col
 	for i := 1; i <= 12; i++ {
 		columns = append(columns, fake.Col{Name: fmt.Sprintf("C%d", i), Type: "int"})
@@ -358,7 +358,7 @@ func TestC9_ManyIndexesKeysChecksAndForeignKeys(t *testing.T) {
 // C13: trigger-only, default-only, index-only and foreign-key-only edits each
 // appear after a refresh.
 func TestC13_SmallEditsAppearAfterRefresh(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	orders := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.openObject(f.profileID, orders)
@@ -384,7 +384,7 @@ func TestC13_SmallEditsAppearAfterRefresh(t *testing.T) {
 
 // C14: a table listed with zero columns returned: failed read, never an empty table.
 func TestC14_ZeroColumnsIsAFailedRead(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.loadNames(f.profileID, f.billingID)
 	key := f.keyOf(f.profileID, f.billingID, "dbo", "Orders")
 	f.catalog.SetZeroColumns(f.orders, true)
@@ -397,7 +397,7 @@ func TestC14_ZeroColumnsIsAFailedRead(t *testing.T) {
 // C15: repeated index numbers on different tables, and a synonym, view and
 // routine with similar names, do not collide.
 func TestC15_RepeatedEngineIDsDoNotCollide(t *testing.T) {
-	f := newFixture(t, m.EnvDev)
+	f := newFixture(t, writable)
 	f.catalog.AddIndex(f.orders, "IX_Orders", "NONCLUSTERED", false, false, []string{"Total"}, nil)
 	f.catalog.AddIndex(f.customers, "IX_Customers", "NONCLUSTERED", false, false, []string{"Id"}, nil)
 	f.billing.AddObject(m.ClassView, "dbo", "OrdersView", fake.Col{Name: "Id", Type: "int"})

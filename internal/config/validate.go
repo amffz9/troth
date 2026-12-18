@@ -3,6 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	m "troth/internal/model"
 )
@@ -13,8 +16,8 @@ func validateState(state stateDocument) error {
 		if profile.ID == "" || profiles[profile.ID] {
 			return fmt.Errorf("missing or repeated profile id %q", profile.ID)
 		}
-		if !profile.Environment.Valid() {
-			return fmt.Errorf("profile %s has an unknown environment", profile.ID)
+		if err := ValidTag(profile.Tag); err != nil {
+			return fmt.Errorf("profile %s: %w", profile.ID, err)
 		}
 		profiles[profile.ID] = true
 	}
@@ -27,8 +30,10 @@ func validateState(state stateDocument) error {
 			return fmt.Errorf("database %s belongs to no profile", known.DB)
 		case known.Revision < 1:
 			return fmt.Errorf("database %s has revision %d", known.DB, known.Revision)
-		case !known.Environment.Valid():
-			return fmt.Errorf("database %s has an unknown environment", known.DB)
+		case !known.Access.Valid():
+			return fmt.Errorf("database %s has an unknown access setting", known.DB)
+		case ValidTag(known.Tag) != nil:
+			return fmt.Errorf("database %s: %w", known.DB, ValidTag(known.Tag))
 		case known.Principal == "":
 			return fmt.Errorf("database %s has no principal", known.DB)
 		case known.Since.IsZero():
@@ -52,6 +57,20 @@ func ValidEvidence(evidence m.DatabaseEvidence) error {
 		return errors.New("the evidence has no creation date")
 	case evidence.GUID != nil && *evidence.GUID == "":
 		return errors.New("the evidence has an empty GUID")
+	}
+	return nil
+}
+
+// ValidTag reports whether a tag can stand beside a name: one short line as it
+// would be stored, without spaces around it.
+func ValidTag(tag string) error {
+	switch {
+	case utf8.RuneCountInString(tag) > m.MaxTagLength:
+		return fmt.Errorf("a tag has at most %d characters", m.MaxTagLength)
+	case tag != strings.TrimSpace(tag):
+		return errors.New("a tag has no spaces around it")
+	case strings.ContainsFunc(tag, unicode.IsControl):
+		return errors.New("a tag is one line of text")
 	}
 	return nil
 }

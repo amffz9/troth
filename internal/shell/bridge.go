@@ -94,10 +94,10 @@ type (
 		Profile m.ProfileID      `json:"profile"`
 		Items   []api.AcceptItem `json:"items"`
 	}
-	setEnvironmentArgs struct {
-		Profile     m.ProfileID    `json:"profile"`
-		Database    m.DatabaseID   `json:"database"`
-		Environment *m.Environment `json:"environment"`
+	setDatabaseSettingsArgs struct {
+		Profile  m.ProfileID           `json:"profile"`
+		Database m.DatabaseID          `json:"database"`
+		Settings *api.DatabaseSettings `json:"settings"`
 	}
 	searchArgs struct {
 		Query string `json:"query"`
@@ -181,11 +181,11 @@ var methods = map[string]method{
 	"acceptDatabases": takes(func(ctx context.Context, b *Bridge, args acceptDatabasesArgs) (any, error) {
 		return b.core.AcceptDatabases(ctx, args.Profile, args.Items)
 	}),
-	"setEnvironment": takes(func(ctx context.Context, b *Bridge, args setEnvironmentArgs) (any, error) {
-		if args.Environment == nil {
-			return nil, errors.New("missing environment")
+	"setDatabaseSettings": takes(func(ctx context.Context, b *Bridge, args setDatabaseSettingsArgs) (any, error) {
+		if args.Settings == nil {
+			return nil, errors.New("missing settings")
 		}
-		return nil, b.core.SetEnvironment(ctx, args.Profile, args.Database, *args.Environment)
+		return nil, b.core.SetDatabaseSettings(ctx, args.Profile, args.Database, *args.Settings)
 	}),
 
 	// Names and objects.
@@ -261,8 +261,8 @@ var methods = map[string]method{
 		}
 		return b.core.EndTransaction(ctx, args.Query, *args.Commit)
 	}),
-	"allowOnLive": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
-		return b.core.AllowOnLive(ctx, args.Query)
+	"allowQueries": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
+		return b.core.AllowQueries(ctx, args.Query)
 	}),
 	"dismissNotice": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
 		return b.core.DismissNotice(ctx, args.Query)

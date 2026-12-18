@@ -92,7 +92,7 @@ func (c *Core) searchLists() (lists []searchList, coverageLine string) {
 		coverage.add(label, unit, reasons)
 		lists = append(lists, searchList{names: unit.names, hit: api.SearchHit{
 			Profile: entry.profile.settings.ID, Connection: entry.profile.settings.Label,
-			Database: entry.database.name, Environment: entry.profile.environmentOf(entry.database), Mark: markFor(unit, reasons.stale, reasons.partial),
+			Database: entry.database.name, ReadOnly: entry.profile.readOnly(entry.database), Tag: entry.profile.tagOf(entry.database), Mark: markFor(unit, reasons.stale, reasons.partial),
 		}})
 	}
 	return lists, coverage.line(len(entries))

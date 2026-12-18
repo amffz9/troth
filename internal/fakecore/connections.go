@@ -42,13 +42,6 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 		return api.ConnectionView{}, errors.New("The port must be between 1 and 65535.")
 	case profile.User == "":
 		return api.ConnectionView{}, errors.New("A login is required.")
-	case !profile.Environment.Valid():
-		return api.ConnectionView{}, errors.New("Unknown environment.")
-	}
-	for _, conn := range f.conns {
-		if conn.profile.ID != profile.ID && conn.profile.Colour == profile.Colour && conn.profile.Glyph == profile.Glyph {
-			return api.ConnectionView{}, fmt.Errorf("%q already uses this colour and glyph.", conn.profile.Label)
-		}
 	}
 	if profile.Engine == "" {
 		profile.Engine = "sqlserver"
@@ -233,13 +226,13 @@ func (f *Fake) AcceptCertificate(ctx context.Context, id m.ProfileID, presented 
 // dev and staging databases (design §5.4: live and unset are never refreshed
 // automatically).
 func (f *Fake) FocusGained(ctx context.Context) {
-	// Automatic refresh never touches live or unset databases. The demo only
-	// refreshes dev and staging names that are already loaded and online.
+	// The demo refreshes only names that are already loaded and online, where
+	// the connection asks for it.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, conn := range f.conns {
 		for _, db := range conn.dbs {
-			if !conn.profile.RefreshesOnFocus(db.name, environmentOf(conn, db)) {
+			if !conn.profile.RefreshesOnFocus(db.name) {
 				continue
 			}
 			if db.loaded && conn.transport == api.Connected && db.identity == api.Matching && db.availability == api.AvailOnline && db.names.State == api.UnitRead {

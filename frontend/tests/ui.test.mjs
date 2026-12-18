@@ -617,13 +617,13 @@ describe("Layout: places are named in full and nothing that tells two things apa
     await page.press("Enter");
     await page.waitFor(`document.querySelectorAll('.place').length === 2`);
 
-    // Expect: one tab here, and both places with connection, database and environment.
+    // Expect: one tab here, and both places with connection, database, tag and what queries may do.
     assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 1);
     const places = await page.eval(
       `[...document.querySelectorAll('.place')].map(p => [p.textContent, p.getAttribute('aria-selected')])`,
     );
-    assert.match(places[0][0], /billing-dev›Billingdev$/);
-    assert.match(places[1][0], /live-main›Reportinglive$/);
+    assert.match(places[0][0], /billing-dev›Billingdevchanges allowed$/);
+    assert.match(places[1][0], /live-main›Reportingliveread-only$/);
     assert.deepEqual(
       places.map((place) => place[1]),
       ["false", "true"],
@@ -632,12 +632,6 @@ describe("Layout: places are named in full and nothing that tells two things apa
       `[...document.querySelectorAll('.place-name, .tab-name')].some(e => e.scrollWidth > e.clientWidth + 1)`,
     );
     assert.equal(cut, false, "part of a name is cut");
-    // Expect: the row of a live database is red, and that of the other is not once it is open.
-    assert.ok(await page.eval(`!!document.querySelector('.place-row.on-live')`));
-    await page.eval(`document.querySelector('.place').click()`);
-    await page.waitFor(`!document.querySelector('.place-row.on-live')`);
-    await page.eval(`document.querySelectorAll('.place')[1].click()`);
-    await page.waitFor(`document.querySelector('.place-row.on-live')`);
   });
 
   it("the tooltip of a connection names its host and port", async () => {

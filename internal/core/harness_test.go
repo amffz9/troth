@@ -226,13 +226,30 @@ func (e *harness) accept(profileID m.ProfileID, names ...string) api.ConnectionV
 	return e.connectionView(profileID)
 }
 
-// setEnvironment gives the named databases an environment of their own (all
-// when empty).
-func (e *harness) setEnvironment(profileID m.ProfileID, environment m.Environment, names ...string) {
+// What a database's queries may do, as the tests say it.
+const (
+	writable     = m.AccessWritable
+	readOnly     = m.AccessReadOnly
+	asConnection = m.AccessInherit
+)
+
+// setRefresh chooses whether the connection's catalogs are read again by
+// themselves.
+func (e *harness) setRefresh(profileID m.ProfileID, mode m.RefreshMode) {
+	e.t.Helper()
+	settings := e.connectionView(profileID).Profile
+	settings.RefreshMode = mode
+	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: settings}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// setAccess gives the named databases a setting of their own (all when empty).
+func (e *harness) setAccess(profileID m.ProfileID, environment m.Access, names ...string) {
 	e.t.Helper()
 	for _, database := range e.connectionView(profileID).Databases {
 		if len(names) == 0 || contains(names, database.Name) {
-			if err := e.core.SetEnvironment(e.ctx, profileID, database.ID, environment); err != nil {
+			if err := e.core.SetDatabaseSettings(e.ctx, profileID, database.ID, api.DatabaseSettings{Access: environment}); err != nil {
 				e.t.Fatal(err)
 			}
 		}
@@ -419,7 +436,10 @@ type fixture struct {
 	billingID, archiveID                  m.DatabaseID
 }
 
-func newFixture(t *testing.T, environment m.Environment) *fixture {
+// newFixture connects to a server with two databases. Writable ones refresh
+// by themselves and the others do not, which keeps the two kinds of test
+// apart: neither setting depends on the other in the program.
+func newFixture(t *testing.T, environment m.Access) *fixture {
 	e := newHarness(t)
 	f := &fixture{harness: e, catalog: e.server("srvA")}
 	f.billing = f.catalog.AddDB("Billing", "6f1d0000-0000-0000-0000-000000000001", "2026-12-01T10:00:00.000")
@@ -432,9 +452,12 @@ func newFixture(t *testing.T, environment m.Environment) *fixture {
 	f.orderLinesToOrders = f.billing.AddFK("FK_OrderLines_Orders", f.orderLines, []string{"OrderId"}, f.orders, []string{"Id"})
 	f.archive.AddTable("dbo", "Orders", fake.Col{Name: "ArchivedId", Type: "int"})
 	f.profileID = e.profile("billing-dev", f.catalog)
+	if environment != writable {
+		e.setRefresh(f.profileID, m.RefreshManual)
+	}
 	e.connect(f.profileID)
-	if environment != m.EnvUnset {
-		e.setEnvironment(f.profileID, environment)
+	if environment != asConnection {
+		e.setAccess(f.profileID, environment)
 	}
 	f.billingID = e.databaseID(f.profileID, "Billing")
 	f.archiveID = e.databaseID(f.profileID, "Archive")

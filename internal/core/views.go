@@ -56,12 +56,12 @@ func leftOut(profile *profileState, database *databaseState) bool {
 // 6.2 and the state of its name list.
 func (c *Core) databaseViewLocked(profile *profileState, database *databaseState) api.DatabaseView {
 	view := api.DatabaseView{
-		ID: database.id, Name: database.name, Generation: database.generation, Environment: profile.environmentOf(database), Opening: database.opening > 0, Identity: database.comparison.identity, Availability: database.availability,
+		ID: database.id, Name: database.name, Generation: database.generation, ReadOnly: profile.readOnly(database), Tag: profile.tagOf(database), Opening: database.opening > 0, Identity: database.comparison.identity, Availability: database.availability,
 		EngineState: database.engineState, Coverage: database.coverage,
 		Show: may(api.ActShow, profile, database), Read: may(api.ActRead, profile, database), Search: may(api.ActSearch, profile, database),
 	}
 	if database.known != nil {
-		view.OwnEnvironment = database.known.Environment
+		view.OwnAccess, view.OwnTag = database.known.Access, database.known.Tag
 	}
 	if database.comparison.identity == api.Changed {
 		view.Difference = profile.differenceLocked(database)
