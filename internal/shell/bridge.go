@@ -307,9 +307,6 @@ var methods = map[string]method{
 		}
 		return b.core.EndTransaction(ctx, args.Query, *args.Commit)
 	}),
-	"allowQueries": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
-		return b.core.AllowQueries(ctx, args.Query)
-	}),
 	"dismissNotice": takes(func(ctx context.Context, b *Bridge, args queryArgs) (any, error) {
 		return b.core.DismissNotice(ctx, args.Query)
 	}),

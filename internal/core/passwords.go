@@ -14,10 +14,41 @@ import (
 type account struct {
 	host, user  string
 	windowsAuth bool
+	engine      string
 }
 
 func accountOf(settings m.Profile) account {
-	return account{settings.Host, settings.User, settings.WindowsAuth}
+	return account{settings.Host, settings.User, settings.WindowsAuth, settings.Engine}
+}
+
+// Discover credentials saved by previous runs without holding up settings or
+// explorer reads while the credential store responds.
+func (c *Core) discoverStoredPasswords(profiles []m.Profile, creds Credentials) {
+	if len(profiles) == 0 || c.enter() != nil {
+		return
+	}
+	go func() {
+		defer c.leave()
+		for _, settings := range profiles {
+			if c.root.Err() != nil {
+				return
+			}
+			engine, _ := m.EngineOf(settings.Engine)
+			if settings.WindowsAuth || engine.FileBased {
+				continue
+			}
+			c.credentialMu.Lock()
+			_, found, err := creds.Get(settings.ID)
+			c.mu.Lock()
+			profile := c.profiles[settings.ID]
+			if profile != nil && accountOf(profile.settings) == accountOf(settings) && err == nil && profile.storedPassword != found {
+				profile.storedPassword = found
+				c.emitLocked(settings.ID, "", nil)
+			}
+			c.mu.Unlock()
+			c.credentialMu.Unlock()
+		}
+	}()
 }
 
 var errAccountChanged = errors.New("the connection's host or login was changed meanwhile; connect again")
@@ -74,7 +105,14 @@ func (c *Core) storedPassword(profileID m.ProfileID, wanted account) (password s
 	if changed {
 		return "", false, errAccountChanged
 	}
-	return c.creds.Get(profileID)
+	password, found, err = c.creds.Get(profileID)
+	c.mu.Lock()
+	if err == nil && c.profiles[profileID] == profile && profile.storedPassword != found {
+		profile.storedPassword = found
+		c.emitLocked(profileID, "", nil)
+	}
+	c.mu.Unlock()
+	return password, found, err
 }
 
 // updateStoredPassword brings the credential store in line with a profile just
@@ -82,6 +120,10 @@ func (c *Core) storedPassword(profileID m.ProfileID, wanted account) (password s
 // user must know where the password is (review 42).
 func (c *Core) updateStoredPassword(profileID m.ProfileID, in api.ProfileInput, otherAccount bool) error {
 	switch {
+	case in.RemoveStoredPassword:
+		if err := c.creds.Delete(profileID); err != nil {
+			return errors.New("the credential store could not remove the saved password; it may still be stored there")
+		}
 	case in.Password != "" && in.SavePassword:
 		if err := c.creds.Set(profileID, in.Password); err != nil {
 			return errors.New("the credential store could not save the password; it is kept for this session only")

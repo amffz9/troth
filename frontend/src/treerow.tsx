@@ -109,7 +109,7 @@ function rowFace(row: Row, appState: State): Face {
         isOld: !!state?.old,
         end: (
           <>
-            <Access readOnly={!profile.allowChanges} tag={profile.tag} />
+            <Access inFull readOnly={!profile.allowChanges} tag={profile.tag} />
             {profile.tlsPolicy === "trust-unverified" && <span class="word t-bad">not verified</span>}
             <Word state={state} row={row} />
             {!row.isOpen && <ToLookAt count={different.length} tone="bad" />}
@@ -181,7 +181,10 @@ function Word(props: { state: ItemState | undefined; row: Row }) {
   const wait = state.tone === "info" ? shownWait(rowPlace(props.row)) : undefined;
   return (
     <span class={`word t-${state.tone}`}>
-      {vis(state.word)} {wait && <Since since={wait.since} />}
+      <Icon name={state.tone === "bad" ? "error" : state.tone === "warn" ? "warn" : "info"} />
+      <span>
+        {vis(state.word)} {wait && <Since since={wait.since} />}
+      </span>
     </span>
   );
 }

@@ -76,7 +76,7 @@
   font: var(--t-code);
 }
 .result-grid :is(th, td) {
-  height: 22px;
+  height: var(--result-height);
   padding: 0 12px;
   overflow: hidden;
   border-right: 1px solid var(--hair);
@@ -88,7 +88,7 @@
   position: sticky;
   z-index: 1;
   top: 0;
-  height: 27px;
+  height: var(--result-head);
   border-right-color: var(--line);
   background: var(--nav);
   font: var(--t-strong);
@@ -120,7 +120,7 @@
 .result-grid td.marked {
   background: var(--sel-off);
   box-shadow: inset 0 0 0 1px var(--muted);
-  scroll-margin: 27px 0 0 52px;
+  scroll-margin: var(--result-head) 0 0 52px;
 }
 .result-grid:focus td.marked {
   background: var(--sel);

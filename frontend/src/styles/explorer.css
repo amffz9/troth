@@ -13,7 +13,7 @@
   flex: none;
   align-items: center;
   gap: 4px;
-  height: 36px;
+  height: var(--bar-h);
   padding: 4px;
   background: var(--frame);
 }
@@ -23,7 +23,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  height: 26px;
+  height: var(--control-h);
+  border-radius: var(--radius);
   padding: 0 8px;
   background: var(--nav);
   color: var(--muted);
@@ -51,7 +52,7 @@
 }
 .no-rows {
   position: absolute;
-  inset: 36px 0 auto;
+  inset: var(--bar-h) 0 auto;
   padding: 16px 12px;
   color: var(--muted);
 }
@@ -242,4 +243,48 @@
 .splitter:focus-visible {
   outline: none;
   background: var(--accent);
+}
+.trow .word:has(.icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.trow .word .icon {
+  width: 14px;
+  height: 14px;
+}
+.trow .word span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trow .tag {
+  max-width: 24%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trow.k-db .name {
+  flex-shrink: 0;
+  max-width: 62%;
+}
+.trow .access span {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+}
+.trow .access {
+  padding: 2px;
+}
+.trow {
+  container-type: inline-size;
+}
+@container (max-width:330px) {
+  .word:has(.icon) span {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
 }

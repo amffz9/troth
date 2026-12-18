@@ -1,6 +1,6 @@
 // Changing the structure of a database: a tab with a form, the plan the
 // program writes from it, and the run. Nothing runs before the user has seen
-// the plan's SQL, its warnings and the database it runs on, and pressed Run.
+// the plan's SQL, its warnings and the database it runs on, and confirmed.
 // The program decides everything: what can be changed, which values are
 // right, the SQL, and whether it may run.
 import { invoke } from "./bridge";
@@ -77,9 +77,12 @@ async function loadOptions(tab: ChangeTab) {
 
 /** The operation in the program's words, with the table it is about. */
 function titleOf(tab: ChangeTab): string {
-  const words = tab.options?.operations?.find((one) => one.kind === tab.draft.kind)?.title ?? "Change";
+  const words = changeOperation(tab);
   return tab.tableName ? `${words}: ${tab.tableName}` : words;
 }
+
+export const changeOperation = (tab: ChangeTab): string =>
+  tab.options?.operations?.find((one) => one.kind === tab.draft.kind)?.title ?? "Apply change";
 
 /** Asks the program to write the plan. It reads the table again first. */
 export async function review(tab: ChangeTab) {

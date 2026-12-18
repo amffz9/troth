@@ -1,0 +1,18 @@
+.settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tool-gap, 8px);
+  max-width: 920px;
+  margin-bottom: var(--section-gap, 24px);
+}
+.settings-nav > a {
+  text-decoration: none;
+}
+.settings-page > section {
+  max-width: 920px;
+  scroll-margin-block-start: var(--inset, 24px);
+}
+.settings-page > section + section {
+  padding-top: var(--section-gap, 24px);
+  border-top: 1px solid var(--hair);
+}

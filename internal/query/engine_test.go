@@ -459,16 +459,9 @@ func TestLoginThatCanWriteWhereOnlyReadingIsAllowed(t *testing.T) {
 	w := newWorld(t)
 	w.may = []string{"on the database: UPDATE"}
 	id := w.open("prod")
-	view := w.until(id, "the question is asked", func(view api.QueryView) bool { return view.Right.MayAllow })
-	if view.Right.Allow || len(view.Right.Rights) != 1 {
+	view := w.until(id, "warning", func(v api.QueryView) bool { return v.Right.Allow })
+	if !view.Right.Warn || view.Right.Words != wordsAllowed || len(view.Right.Rights) != 1 {
 		t.Fatalf("right: %+v", view.Right)
-	}
-	if _, err := w.engine.RunQuery(t.Context(), id, api.QueryInput{Text: "SELECT 1"}); err == nil {
-		t.Fatal("it ran before it was allowed")
-	}
-	view, err := w.engine.AllowQueries(t.Context(), id)
-	if err != nil || !view.Right.Allow || !view.Right.Warn || view.Right.Words != wordsAllowed {
-		t.Fatalf("allowed: %+v, %v", view.Right, err)
 	}
 	wantState(t, w.run(id, "SELECT 1"), api.RunDone)
 	wantState(t, w.run(id, "DELETE dbo.T"), api.RunFailed) // the gate stays
@@ -482,18 +475,14 @@ func TestLoginThatCanWriteWhereOnlyReadingIsAllowed(t *testing.T) {
 		t.Errorf("%d permission checks for two tabs", checks)
 	}
 
-	// So does another database under the name, and a new connection.
+	// Recheck the login when the database or connection changes.
 	w.set(func() { w.generation++ })
-	view = w.until(id, "the question is asked again", func(view api.QueryView) bool { return view.Right.MayAllow })
-	if view.Right.Allow {
-		t.Error("the permission outlived the database")
-	}
-	w.engine.AllowQueries(t.Context(), id)
+	w.until(id, "new database", func(v api.QueryView) bool { return v.Right.Allow && v.Right.Warn })
 	w.engine.ConnectionEnded("p")
 	w.set(func() { w.session = 2 })
-	view = w.until(id, "the question is asked again", func(view api.QueryView) bool { return view.Right.MayAllow })
-	if view.Right.Allow {
-		t.Error("the permission outlived the connection")
+	w.until(id, "new connection", func(v api.QueryView) bool { return v.Right.Allow && v.Right.Warn })
+	if w.count("rights") != 3 {
+		t.Fatal("login permissions were not refreshed")
 	}
 }
 
@@ -505,11 +494,14 @@ func TestUnknownRightsAreNotReadOnly(t *testing.T) {
 		}
 		return nil
 	}
-	view := w.until(w.open("prod"), "the question is asked", func(view api.QueryView) bool { return view.Right.MayAllow })
-	if view.Right.Allow {
-		t.Errorf("right: %+v", view.Right)
+	id := w.open("prod")
+	view := w.until(id, "warning", func(v api.QueryView) bool { return v.Right.Allow })
+	if !view.Right.Warn {
+		t.Fatal(view.Right)
 	}
-	wantText(t, view.Right.Reason, "not known")
+	wantText(t, view.Right.Words, "unknown")
+	wantState(t, w.run(id, "SELECT 1"), api.RunDone)
+	wantState(t, w.run(id, "DELETE dbo.T"), api.RunFailed)
 }
 
 func TestAskBeforeKeeping(t *testing.T) {

@@ -9,7 +9,10 @@ import { selectInText, textOf } from "./sqleditor";
 import { changed, dbView, type QueryTab } from "./store";
 import { hhmmss } from "./text";
 import type { QueryNotice, QueryRun, RunMessage } from "./types";
-import { Btn, T } from "./ui";
+import { copyCell } from "./querymenu";
+import { exportItems } from "./resultexport";
+import { openMenuUnder } from "./menu";
+import { Btn, T, IconButton } from "./ui";
 import { Later, Since } from "./waitview";
 import { counted, shownKeys } from "./words";
 
@@ -67,6 +70,22 @@ function Run(props: { tab: QueryTab; run: QueryRun }) {
       <div class="result-tabs">
         <ResultTabs tab={tab} run={run} shown={shown} />
         <span class="grow" />
+        {shown !== "messages" && !isRunning && !run.editing && (
+          <>
+            <IconButton
+              icon="copy"
+              label="Copy selected value"
+              disabled={!results[shown]?.rows}
+              onClick={() => copyCell(tab, run, shown)}
+            />
+            <IconButton
+              icon="export"
+              label="Export results"
+              disabled={!results[shown]?.rows}
+              onClick={(e) => openMenuUnder(e.currentTarget, { groups: [exportItems(tab, run, shown)] })}
+            />
+          </>
+        )}
         {run.editing && <Editing words={run.editing} />}
         {isRunning ? <Waiting run={run} /> : <HowItEnded run={run} />}
       </div>

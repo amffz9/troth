@@ -14,7 +14,7 @@
   outline-offset: -1px;
 }
 .page {
-  padding: 24px 24px 40px;
+  padding: var(--inset) var(--inset) 40px;
 }
 
 /* A band above the page: why something is not as it should be, and the next step */
@@ -179,11 +179,46 @@
 
 /* A page with nothing to show */
 .empty-page {
-  max-width: 62ch;
-  padding: clamp(24px, 12vh, 96px) 24px;
+  max-width: 680px;
+  margin: auto;
+  padding: clamp(24px, 10vh, 92px) var(--inset);
+}
+.welcome-brand {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.welcome-actions {
+  margin: 28px 0 18px;
+  display: grid;
+  gap: var(--field-gap);
+  grid-template-columns: repeat(auto-fit, minmax(min(234px, 100%), 1fr));
+}
+.welcome-actions button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: var(--page);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font: var(--t-strong);
+}
+.welcome-actions .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+}
+.welcome-actions button:hover {
+  background: var(--nav);
+  border-color: var(--accent);
+}
+.welcome-actions kbd {
+  margin-left: auto;
 }
 .empty-page h2 {
-  font: var(--t-fact);
+  font: 600 30px/36px var(--ui);
+  letter-spacing: -0.03em;
 }
 .empty-page h3 {
   margin: 16px 0 4px;

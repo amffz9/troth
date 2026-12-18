@@ -3,9 +3,20 @@
 .connform {
   padding-bottom: 0;
 }
-.welcome {
-  max-width: 78ch;
-  margin-bottom: 24px;
+.conn-authentication {
+  display: grid;
+  gap: var(--field-gap, 12px);
+}
+.conn-credential,
+.conn-credential > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tool-gap, 8px);
+}
+.conn-credential > span {
+  color: var(--muted);
+  font: var(--t-small);
 }
 .looks {
   grid-template-columns: 1.2fr 0.8fr 0.5fr 1fr;
@@ -46,10 +57,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-inline: -24px;
-  padding: 12px 24px;
+  gap: var(--tool-gap, 8px);
+  margin-inline: calc(-1 * var(--inset, 24px));
+  padding: 12px var(--inset, 24px);
   background: var(--nav);
+}
+.dock-target {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dock-end {
   display: flex;
@@ -62,9 +77,5 @@
 @container work (max-width: 760px) {
   .looks {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .dock {
-    margin-inline: -16px;
-    padding-inline: 16px;
   }
 }

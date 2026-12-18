@@ -58,6 +58,34 @@
 
   /* What a section is stands at the left, its rows beside it */
   --rail: 148px;
+  --control-h: 26px;
+  --input-h: 28px;
+  --tool-gap: 4px;
+  --field-gap: 8px;
+  --section-gap: 16px;
+  --icon-size: 16px;
+  --hit: 24px;
+  --tab-h: 32px;
+  --bar-h: 36px;
+  --inset: 16px;
+  --radius: 5px;
+}
+:root[data-density="roomy"] {
+  --control-h: 32px;
+  --input-h: 34px;
+  --tool-gap: 8px;
+  --field-gap: 12px;
+  --section-gap: 24px;
+  --icon-size: 18px;
+  --hit: 32px;
+  --tab-h: 38px;
+  --bar-h: 46px;
+  --inset: 24px;
+  --t-body: 400 14px/20px var(--ui);
+  --t-strong: 600 14px/20px var(--ui);
+  --t-code: 400 13px/19px var(--mono);
+  --t-small: 400 12.5px/17px var(--ui);
+  --rail: 164px;
 }
 :root[data-theme="light"] {
   color-scheme: light;

@@ -70,7 +70,7 @@ const SERVICE = "troth/internal/shell.Service.";
 let counter = 0;
 
 async function call(
-  method: "Invoke" | "Events",
+  method: "Invoke" | "Events" | "SetWindowTheme",
   args: unknown[],
   deadline?: number,
   giveUp?: AbortSignal,
@@ -98,4 +98,17 @@ async function call(
     window.clearTimeout(timer);
     giveUp?.removeEventListener("abort", stop);
   }
+}
+
+// Serialize rapid preference changes so the last choice wins in the native caption.
+let caption = Promise.resolve();
+export function setWindowTheme(theme: string) {
+  if (location.origin !== "http://wails.localhost") return;
+  caption = caption
+    .then(async () => {
+      await call("SetWindowTheme", [theme], HELD_DEADLINE);
+    })
+    .catch(() => {
+      /* A native caption failure must not block the interface. */
+    });
 }

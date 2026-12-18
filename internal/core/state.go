@@ -14,6 +14,7 @@ import (
 type profileState struct {
 	settings      m.Profile
 	password      string // typed this session and not saved; memory only
+	storedPassword bool
 	conn          m.Conn
 	session       uint64
 	transport     api.Transport

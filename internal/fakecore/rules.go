@@ -50,7 +50,7 @@ func decide(conn *fakeConnection, db *fakeDatabase) (show, read, search api.Deci
 func (f *Fake) connView(conn *fakeConnection) api.ConnectionView {
 	view := api.ConnectionView{
 		Profile: conn.profile, Transport: conn.transport, Since: conn.since, Message: conn.message,
-		Server: conn.server, NeedsPassword: conn.needsPassword && !conn.savedPassword,
+		Server: conn.server, NeedsPassword: conn.needsPassword && !conn.savedPassword, StoredPassword: conn.savedPassword,
 	}
 	view.Engine, _ = m.EngineOf(conn.profile.Engine)
 	if conn.refusedCert != "" {

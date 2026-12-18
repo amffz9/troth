@@ -133,6 +133,7 @@ export interface ConnectionView {
   server: ServerInfo | null;
   certificateChange: CertificateChange | null;
   needsPassword: boolean;
+  storedPassword?: boolean;
   needsReview: boolean;
   /** How its engine differs from the others. */
   engine: EngineInfo;
@@ -398,7 +399,6 @@ export interface QueryRight {
   readOnly: boolean;
   words?: string;
   warn: boolean;
-  mayAllow: boolean;
   rights: string[] | null;
 }
 export interface TransactionView {

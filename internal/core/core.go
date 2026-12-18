@@ -92,10 +92,12 @@ func New(adapter m.Adapter, creds Credentials, store *config.Store, clock Clock,
 		closeDone:    make(chan struct{}),
 	}
 	c.Engine = query.NewEngine(queryHost{c})
-	for _, settings := range store.Profiles() {
+	profiles := store.Profiles()
+	for _, settings := range profiles {
 		c.profiles[settings.ID] = newProfState(settings, c.clock.Now())
 	}
 	go c.dispatch()
+	c.discoverStoredPasswords(profiles, creds)
 	c.watchIdle()
 	return c, nil
 }

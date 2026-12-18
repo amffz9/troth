@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
@@ -10,21 +9,8 @@ import (
 	m "troth/internal/model"
 )
 
-// In a read-only database two things stand between a query and the data. The
-// gate lets only statements pass that read (refuse.go), but it cannot look
-// into functions, views and triggers. Only a login that may not write is
-// certain. So Troth asks the server what the login may do there, and if that
-// is more than reading, nothing runs until the user allows it. Both are asked
-// once for each login to a connection, and hold for every tab.
-//
-// On PostgreSQL, MySQL and SQLite there is a third layer: a session of a
-// read-only database is opened read-only (model.QueryOptions.Careful), and
-// the gate refuses what would switch that off. It is Troth's own setting,
-// though, not a limit of the login, so the rights are still asked; the query
-// bar says which layers hold.
-
-// rightsKey is what a finding or a permission belongs to. When any of it
-// changes, both are void.
+// Rights describe the login for the query bar. The read-only statement
+// checks and careful sessions apply regardless of the login's privileges.
 type rightsKey struct {
 	profile    m.ProfileID
 	session    uint64
@@ -45,7 +31,7 @@ type rightsChecked struct {
 const (
 	wordsEnforced = "Read-only, enforced by the server"
 	wordsAllowed  = "Read-only requested, server permits writes"
-	// wordsSession: the login could write, the user allowed reading, and the
+	// wordsSession: the login could write, and the
 	// session is read-only at the server besides the gate.
 	wordsSession = "Read-only session requested, the login could write"
 )
@@ -64,7 +50,7 @@ func (e *Engine) right(target Target) api.QueryRight {
 	key := keyOf(target)
 	checked := e.rights[key]
 	if checked == nil {
-		right.Reason = fmt.Sprintf("Finding out what %s may do here.", target.User)
+		right.Reason = "Finding out what this login may do here."
 		return right
 	}
 	if checked.problem == "" && len(checked.rights) == 0 {
@@ -72,18 +58,13 @@ func (e *Engine) right(target Target) api.QueryRight {
 		return right
 	}
 	right.Rights = slices.Clone(checked.rights)
-	if e.allowed[key] {
-		right.Allow, right.Words, right.Warn = true, wordsAllowed, true
-		if target.dialect().ServerReadOnly() {
-			right.Words = wordsSession
-		}
-		return right
+	right.Allow, right.Warn, right.Words = true, true, wordsAllowed
+	if target.dialect().ServerReadOnly() {
+		right.Words = wordsSession
 	}
-	right.MayAllow = true
-	right.Reason = fmt.Sprintf("%s can change data here, so nothing runs yet.", target.User)
 	if checked.problem != "" {
-		right.Reason = fmt.Sprintf("It is not known whether %s can change data here, so nothing runs yet. %s", target.User, checked.problem)
-		right.Rights = []string{}
+		right.Words = "Read-only in Troth, login permissions unknown"
+		right.Rights = nil
 	}
 	return right
 }
@@ -141,29 +122,4 @@ func (e *Engine) tabsOfLocked(profile m.ProfileID, database m.DatabaseID, except
 		}
 	}
 	return tabs
-}
-
-// AllowQueries lets reading statements run in a read-only database although
-// the login could change data there. It holds for every tab of the database
-// until the connection ends.
-func (e *Engine) AllowQueries(ctx context.Context, id api.QueryID) (api.QueryView, error) {
-	target, tab, err := e.find(id)
-	if err != nil {
-		return api.QueryView{}, err
-	}
-	right := e.right(target)
-	if !right.MayAllow && !right.Allow {
-		defer e.mu.Unlock()
-		return tab.view(e, target), fmt.Errorf("this cannot be allowed now: %s", right.Reason)
-	}
-	if right.MayAllow {
-		e.allowed[keyOf(target)] = true
-	}
-	view := tab.view(e, target)
-	others := e.tabsOfLocked(target.Ref.Profile, target.Ref.ID, tab)
-	e.mu.Unlock()
-	for _, other := range others {
-		e.changed(other)
-	}
-	return view, nil
 }

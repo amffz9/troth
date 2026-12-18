@@ -148,3 +148,25 @@ func TestPasswordIsNotSentToAnAccountEditedMeanwhile(t *testing.T) {
 		t.Errorf("a connection was opened with it: %v", err)
 	}
 }
+
+func TestSavedPasswordIndicatorAndRemoval(t *testing.T) {
+	e := newHarness(t)
+	p := m.Profile{Label: "dev", Colour: "d", Glyph: "g", Host: "127.0.0.1", Port: 1501, User: "sa"}
+	view, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: p, Password: "example", SavePassword: true})
+	if err != nil || !view.StoredPassword {
+		t.Fatalf("save: %v, stored %v", err, view.StoredPassword)
+	}
+	p = view.Profile
+	p.Label = "renamed"
+	view, err = e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: p})
+	if err != nil || !view.StoredPassword {
+		t.Fatalf("rename: %v, stored %v", err, view.StoredPassword)
+	}
+	view, err = e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: p, RemoveStoredPassword: true})
+	if err != nil || view.StoredPassword || !view.NeedsPassword {
+		t.Fatalf("removal: %v, stored %v, needs password %v", err, view.StoredPassword, view.NeedsPassword)
+	}
+	if _, found, err := e.creds.Get(p.ID); found || err != nil {
+		t.Fatalf("credential still present or inaccessible: %v", err)
+	}
+}

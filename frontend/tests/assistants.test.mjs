@@ -29,10 +29,12 @@ describe("AI assistants in the settings", { skip }, () => {
     await page.press(",", ["Ctrl"]);
     await page.waitFor(`!!document.getElementById('mcp-enabled')`, 5000, "the MCP switch");
     assert.equal(await page.eval(`document.getElementById('mcp-enabled').checked`), false);
-    assert.match(await status(), /^Off\./);
+    assert.match(await status(), /^Off · No active sharing/);
     const text = await section();
     assert.match(text, /never rows or SQL/);
-    assert.deepEqual(await approved(), ["billing-dev / Billing | MCP is off. | Stop sharing"]);
+    assert.deepEqual(await approved(), [
+      "billing-dev / Billing | Saved · Applies when MCP is on | Remove approval",
+    ]);
     assert.match(text, /None while MCP is off\./);
   });
 
@@ -45,7 +47,7 @@ describe("AI assistants in the settings", { skip }, () => {
       8000,
       "the assistant's session",
     );
-    assert.deepEqual(await approved(), ["billing-dev / Billing | Shared | Stop sharing"]);
+    assert.deepEqual(await approved(), ["billing-dev / Billing | Sharing enabled | Stop sharing"]);
     await page.waitFor(`document.getElementById('mcp-status').textContent.includes('1 assistant connected')`);
     // Expect: its two calls, counted, and the last tool it used.
     await page.waitFor(
@@ -66,7 +68,7 @@ describe("AI assistants in the settings", { skip }, () => {
     assert.match(await page.text(".messages"), /Warehouse is shared with AI assistants\./);
   });
 
-  it("approves another database from the list in the section, and stops sharing it again", async () => {
+  it("approves another database from the list in the section, and removes the saved approval while Audit is unavailable", async () => {
     await page.eval(`(() => {
       const select = document.getElementById('mcp-approve');
       select.selectedIndex = [...select.options].findIndex(o => o.textContent === 'billing-dev / Audit');
@@ -81,8 +83,8 @@ describe("AI assistants in the settings", { skip }, () => {
     );
     await pressButton(
       page,
-      ".assistants-row .btn[aria-label='Stop sharing: billing-dev / Audit']",
-      "Stop sharing",
+      ".assistants-row .btn[aria-label='Remove approval: billing-dev / Audit']",
+      "Remove approval",
     );
     await page.waitFor(
       `![...document.querySelectorAll('.assistants-row')].some(r => r.textContent.includes('Audit'))`,
@@ -104,7 +106,7 @@ describe("AI assistants in the settings", { skip }, () => {
     await page.press(" ");
     await page.waitFor(`!document.getElementById('mcp-enabled').checked`, 5000, "MCP off");
     await page.waitFor(`document.getElementById('mcp-status').textContent.includes('Turned off in Troth.')`);
-    assert.match(await status(), /^Off since \d\d:\d\d: Turned off in Troth\.$/);
+    assert.match(await status(), /^Off · No active sharing\s*Since \d\d:\d\d · Turned off in Troth\.$/);
   });
 
   it("is reached from the list of actions", async () => {

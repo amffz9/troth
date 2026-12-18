@@ -168,7 +168,7 @@ function Entry(props: { item: MenuItem; isOpened: boolean; onOpen: () => void; o
           if (!isOpened) props.onClose(); // a submenu belongs to the entry that has the focus
         }}
       >
-        <span class="tick">{item.on && <Icon name="tick" />}</span>
+        <span class="tick">{item.on ? <Icon name="tick" /> : item.icon && <Icon name={item.icon} />}</span>
         <span class="menu-label">
           <T text={item.label} />
           {item.off && (

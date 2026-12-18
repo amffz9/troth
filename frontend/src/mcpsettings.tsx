@@ -49,8 +49,8 @@ function Assistants(props: { view: MCPState; conns: ConnectionView[] }) {
       <p class="field-hint" id="mcp-status" role="status">
         <StatusLine view={view} />
       </p>
-      <h3 class="assistants-head">Approved databases</h3>
-      <Approved databases={view.databases} />
+      <h3 class="assistants-head">Saved database approvals</h3>
+      <Approved databases={view.databases} enabled={view.enabled} />
       <Approve view={view} conns={props.conns} />
       <h3 class="assistants-head">Connected assistants</h3>
       <Sessions sessions={view.sessions} enabled={view.enabled} />
@@ -60,12 +60,15 @@ function Assistants(props: { view: MCPState; conns: ConnectionView[] }) {
 
 function StatusLine({ view }: { view: MCPState }) {
   if (!view.enabled)
-    return view.stopped ? (
+    return (
       <>
-        Off since {hhmm(view.stopped.at)}: <T text={view.stopped.reason} />
+        Off · No active sharing
+        {view.stopped && (
+          <span class="mcp-stop-reason">
+            Since {hhmm(view.stopped.at)} · <T text={view.stopped.reason} />
+          </span>
+        )}
       </>
-    ) : (
-      <>Off. No assistant can connect.</>
     );
   return view.connected ? (
     <>On: {counted(view.sessions.length, "assistant")} connected.</>
@@ -74,13 +77,11 @@ function StatusLine({ view }: { view: MCPState }) {
   );
 }
 
-function Approved({ databases }: { databases: MCPDatabase[] }) {
+function Approved({ databases, enabled }: { databases: MCPDatabase[]; enabled: boolean }) {
   if (!databases.length)
-    return (
-      <p class="field-hint">None yet. A database is shared only once it is approved here or in its menu.</p>
-    );
+    return <p class="field-hint">Approve databases individually here or from their menus.</p>;
   return (
-    <ul class="assistants-list" aria-label="Approved databases">
+    <ul class="assistants-list" aria-label="Saved database approvals">
       {databases.map((one) => {
         const about = `${one.connection} / ${one.name}`;
         return (
@@ -88,8 +89,14 @@ function Approved({ databases }: { databases: MCPDatabase[] }) {
             <span class="assistants-name">
               <T text={one.connection} /> / <T text={one.name} />
             </span>
-            <span class={"assistants-state" + (one.shared ? " shared" : "")}>
-              {one.shared ? "Shared" : <T text={one.problem} />}
+            <span class={"assistants-state" + (enabled && one.shared ? " shared" : "")}>
+              {enabled && one.shared ? (
+                "Sharing enabled"
+              ) : !enabled && !one.identityChanged ? (
+                "Saved · Applies when MCP is on"
+              ) : (
+                <T text={one.problem} />
+              )}
             </span>
             <span class="assistants-actions">
               {one.identityChanged && (
@@ -98,7 +105,7 @@ function Approved({ databases }: { databases: MCPDatabase[] }) {
                 </Btn>
               )}
               <Btn about={about} onClick={() => void revokeMCP(one.profile, one.database)}>
-                Stop sharing
+                {enabled && one.shared ? "Stop sharing" : "Remove approval"}
               </Btn>
             </span>
           </li>

@@ -44,7 +44,7 @@ export function VList(props: VListProps) {
     if (offset - covered < element.scrollTop) element.scrollTop = offset - covered;
     else if (offset + props.rowH > element.scrollTop + element.clientHeight)
       element.scrollTop = offset + props.rowH - element.clientHeight;
-  }, [props.scrollTo, props.count, h]);
+  }, [props.scrollTo, props.count, h, props.rowH]);
 
   const first = Math.max(0, Math.floor(top / props.rowH) - OVERSCAN);
   const last = Math.min(props.count, Math.ceil((top + h) / props.rowH) + OVERSCAN);

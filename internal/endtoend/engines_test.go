@@ -214,11 +214,6 @@ func walkEngine(t *testing.T, c engineCase) {
 	// Read-only: Troth refuses the write, and the session refuses what slips past.
 	troth.setAccess(profile, server.database, model.AccessReadOnly)
 	careful := troth.openQuery(profile, names)
-	if careful.Right.MayAllow {
-		if careful, err = troth.core.AllowQueries(testContext(t), careful.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
 	careful = troth.waitQuery(careful.ID, func(view api.QueryView) bool { return view.Right.Allow })
 	if !careful.Right.ReadOnly || careful.Right.Words == "" {
 		t.Errorf("the query bar does not say it is read-only: %+v", careful.Right)

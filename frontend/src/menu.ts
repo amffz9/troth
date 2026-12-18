@@ -3,10 +3,12 @@
 // in full, so it can never act on a namesake somewhere else. An entry that
 // cannot run now stays in the list and says why.
 import { say } from "./messages";
+import type { IconName } from "./icons";
 import { changed, state } from "./store";
 
 export interface MenuItem {
   label: string;
+  icon?: IconName;
   run?: () => void;
   /** The shortcut that does the same. */
   keys?: string;

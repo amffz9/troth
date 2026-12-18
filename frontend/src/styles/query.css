@@ -93,18 +93,32 @@
   color: inherit;
   font-weight: 600;
 }
-
-.allow-question {
-  flex: none;
-  max-width: 84ch;
-  padding: 16px;
+.query-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(24vw, 240px);
+  font-weight: 600;
 }
-.allow-question h3 {
-  font: var(--t-fact);
+.query-target span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.allow-question p {
-  margin-top: 8px;
+.query-right {
+  min-width: 0;
 }
-.allow-question .actions {
-  margin-top: 16px;
+.query-bar {
+  column-gap: 12px;
+}
+.query-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  margin-left: 6px;
+}
+body:has(.query-page) .messages {
+  bottom: auto;
+  top: calc(var(--bar-h) + var(--tab-h) + 12px);
 }

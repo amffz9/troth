@@ -376,28 +376,16 @@ describe("A query in a read-only database", { skip }, () => {
   let page;
   eachFresh((started) => ({ page } = started));
 
-  it("says why it may not run, and sends nothing until that is allowed", async () => {
+  it("warns about a writable login and runs reads without an approval prompt", async () => {
     await command(page, "New query", "Billing, billing-dev");
     await page.waitFor(`document.getElementById('sql-editor')`);
     await run(page, "SELECT 1 AS one");
     // The database becomes read-only while the query is open.
     await command(page, "Queries: Read-only, for Billing only");
-    await page.waitFor(
-      `document.querySelector('.query-right')?.textContent.includes('can change data here')`,
-    );
-    assert.ok(await page.eval(`document.getElementById('query-run').disabled`));
-
-    await pressButton(page, ".query-bar .btn", "Allow for this session");
-    await page.waitFor(`document.querySelector('.allow-question')`);
-    await pressButton(page, "#do-not-allow");
-    await page.waitFor(`!document.querySelector('.allow-question')`);
-    assert.ok(await page.eval(`document.getElementById('query-run').disabled`));
-
-    await pressButton(page, ".query-bar .btn", "Allow for this session");
-    await page.waitFor(`document.querySelector('.allow-question')`);
-    await pressButton(page, ".allow-question .btn", "Allow until I disconnect");
-    await page.waitFor(`!document.getElementById('query-run').disabled`);
-    assert.match(await page.text(".query-bar"), /server permits writes/);
+    await page.waitFor("document.querySelector('.query-right')?.textContent.includes('Login can write')");
+    assert.equal(await page.eval("document.getElementById('query-run').disabled"), false);
+    await run(page, "SELECT 2 AS two");
+    assert.match(await page.text(".query-bar"), /Login can write/);
   });
 
   it("never sends a statement that changes something", async () => {

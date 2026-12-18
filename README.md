@@ -81,6 +81,12 @@ the file and never creates one.
 For SQL Server on Windows, select **Windows authentication** to connect with
 your current Windows account. The server must grant that account access.
 Saving this choice removes the previous SQL password for that connection.
+
+For SQL logins, check **Save this password** to store a new password.
+Leaving the field blank when editing the same account preserves a saved
+password. Use **Remove saved password** and save the connection to delete it.
+Typing a replacement without checking the box removes the previous saved
+password and keeps the replacement for this session only.
 The certificate policy still applies. Use the server's DNS name for Kerberos.
 
 Two more settings are off unless you choose them:
@@ -145,8 +151,8 @@ only what is selected.
   `NEXT VALUE FOR` or an identity column has counted.
 - **In a read-only database** only statements that read are sent, judged by
   the engine's own reading of the text; what Troth cannot place with certainty
-  is refused. If the login itself could change something, you must allow
-  queries once for that database, until you disconnect. On PostgreSQL, MySQL
+  is refused. You can run reads without approving the session. The query bar
+  warns if the login can write or its permissions are unknown. On PostgreSQL, MySQL
   and SQLite the session is also opened read-only at the server, and set so
   again before every batch; the query bar says which of the two holds. Troth
   cannot see what a function or a trigger does, so the safe way is a login
@@ -337,6 +343,9 @@ In the explorer:
 | Menu key or Shift+F10 | Everything that can be done with it |
 | Left / Right on its border | Make it narrower or wider (Shift for bigger steps, Home and End for the limits). You can also drag the border. The width is kept. |
 
+New installations use **Roomy** spacing. Choose **Compact** in Settings
+under Appearance to fit more rows on screen. Existing preferences are kept.
+
 ## Change the window
 
 ```
@@ -348,6 +357,13 @@ npm run build
 Run `npm run format` before you commit. `npm run build` checks the TypeScript
 and writes `frontend/dist`. Commit the result:
 `go build` embeds whatever is there.
+
+The Windows EXE carries its own icon. Go links the committed Windows
+resource objects in `cmd/troth` automatically. After changing
+`design/troth-knot.png`, run `./build/windows-icon.ps1` from a Visual Studio
+Developer PowerShell with Go and the Windows SDK installed. Include the
+updated ICO and resource objects with the artwork. The welcome page uses
+the 64 px PNG in `frontend/src/knot.png`.
 
 To work on the window in a normal browser, use a development server. It listens
 on loopback only and is not in release builds. With the demo core only, which

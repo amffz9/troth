@@ -52,10 +52,6 @@ func (r *recorder) EndTransaction(_ context.Context, id api.QueryID, commit bool
 	return tabNamed("EndTransaction"), r.note("EndTransaction", id, commit)
 }
 
-func (r *recorder) AllowQueries(_ context.Context, id api.QueryID) (api.QueryView, error) {
-	return tabNamed("AllowQueries"), r.note("AllowQueries", id)
-}
-
 func (r *recorder) DismissNotice(_ context.Context, id api.QueryID) (api.QueryView, error) {
 	return tabNamed("DismissNotice"), r.note("DismissNotice", id)
 }

@@ -224,8 +224,6 @@ export async function endTransaction(tab: QueryTab, commit: boolean) {
   await tell(tab, "endTransaction", { commit });
 }
 
-export const allowQueries = (tab: QueryTab) => tell(tab, "allowQueries");
-
 export const dismissNotice = (tab: QueryTab) => tell(tab, "dismissNotice");
 
 // ---- moving ----------------------------------------------------------------------------------

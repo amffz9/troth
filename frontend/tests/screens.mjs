@@ -148,7 +148,7 @@ async function changeScreens(shot, column) {
   await pressButton(page, ".dock button", "Review the change");
   await page.waitFor(`!!document.querySelector('.change-review')`, 5000, "the plan");
   await shot("27-change-plan");
-  await pressButton(page, ".dock .btn.primary", "Run");
+  await pressButton(page, ".dock .change-confirm", "Add a column");
   await page.waitFor(`!!document.querySelector('.change-outcome')`, 5000, "the outcome");
   await shot("28-change-committed");
   while (await page.eval(`!!document.querySelector('.tabs .tab')`)) await page.press("w", ["Ctrl"]);

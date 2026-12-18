@@ -3,10 +3,14 @@
 import { changed, state } from "./store";
 import { load, save } from "./storage";
 
-const ROW_HEIGHT = { compact: 24, roomy: 30 };
+const metrics = {
+  compact: { tree: 24, result: 22, header: 27 },
+  roomy: { tree: 30, result: 26, header: 32 },
+};
+export const sizes = () => metrics[state.settings.density];
 
 /** Height of an explorer row in pixels. */
-export const rowHeight = () => ROW_HEIGHT[state.settings.density];
+export const rowHeight = () => sizes().tree;
 
 /** The explorer's width in pixels: at start, and what the user can choose. */
 const START_WIDTH = 300;
@@ -57,6 +61,8 @@ export const keepExplorerWidth = () => save(STORED_AS, state.explorerWidth);
 /** The sizes as custom properties, for the window's outermost element. */
 export function layoutProperties(): Record<string, string> {
   return {
+    "--result-height": sizes().result + "px",
+    "--result-head": sizes().header + "px",
     "--row-height": `${rowHeight()}px`,
     "--explorer-width": `${shownExplorerWidth()}px`,
     "--details-width": `${DETAILS_WIDTH}px`,

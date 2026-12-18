@@ -1,5 +1,5 @@
 // Changing structure: a form, then the plan with its warnings, its database
-// and its exact SQL, then Run. The demo pretends to run and changes its own
+// and its exact SQL, then an operation-specific confirmation. The demo changes its own
 // structure, so the page of the table shows the result.
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -57,15 +57,51 @@ const script = (page) => page.text(".change-script");
 
 /** Opens a structure button of the open table. */
 const tableButton = (page, label) => pressButton(page, ".change-actions .btn", label);
+const confirmChange = (page, label) => pressButton(page, ".dock .change-confirm", label);
+const focusedMenuLabel = `document.activeElement.querySelector('.menu-label')?.firstElementChild.textContent`;
 
 describe("Adding a column", { skip }, () => {
   let page;
   eachFresh((started) => ({ page } = started));
 
   before(async () => {
+    await page.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
     await expandBilling(page);
     await openRow(page, "Customers");
     await page.waitFor(isOpen("dbo.Customers"), 5000, "Customers");
+  });
+
+  it("keeps the structure toolbar on one row and returns focus after closing a menu", async () => {
+    assert.deepEqual(
+      await page.eval(
+        `[...document.querySelectorAll('.change-actions .btn')].map(b => b.textContent.trim())`,
+      ),
+      ["Add column…", "Add", "Table actions"],
+    );
+    assert.equal(
+      await page.eval(
+        `new Set([...document.querySelectorAll('.change-actions .btn')].map(b => b.offsetTop)).size`,
+      ),
+      1,
+    );
+    await tableButton(page, "Table actions");
+    await page.waitFor(`!!document.querySelector('.menu')`, 2000, "the table actions menu");
+    assert.equal(await page.eval(focusedMenuLabel), "Rename table…");
+    assert.equal(await page.eval(`document.querySelectorAll('.menu > [role=group]').length`), 2);
+    await page.press("ArrowDown");
+    assert.equal(await page.eval(focusedMenuLabel), "Delete table…");
+    await page.press("Escape");
+    await page.waitFor(
+      `document.activeElement.matches('.change-actions button[aria-expanded=false]') &&
+        document.activeElement.textContent.trim() === 'Table actions'`,
+      2000,
+      "focus returned to Table actions",
+    );
   });
 
   it("opens a form whose type field suggests the engine's types", async () => {
@@ -89,14 +125,16 @@ describe("Adding a column", { skip }, () => {
     await fill(page, "chg-name", "Phone");
     await pressButton(page, ".dock button", "Review the change");
     await page.waitFor(isReviewed, 5000, "the plan");
+    assert.match(await page.text(".change-summary"), /Add column Phone to dbo\.Customers/);
+    assert.match(await page.text(".change-summary"), /Target\s*Billing on billing-dev/);
+    assert.match(await page.text(".change-summary"), /Locks\s*An exclusive lock on the target table/);
+    assert.match(await page.text(".change-summary"), /Commit\s*The transaction commits automatically/);
     const sql = await script(page);
     assert.match(sql, /ALTER TABLE \[dbo\]\.\[Customers\] ADD \[Phone\] varchar\(30\) NULL;/);
     assert.match(sql, /SET XACT_ABORT ON;/);
     assert.match(sql, /COMMIT TRANSACTION;/);
-    assert.ok(
-      await page.eval(`!document.querySelector('.dock .btn.primary').disabled`),
-      "Run can be pressed",
-    );
+    assert.ok(await page.eval(`!document.querySelector('.dock .change-confirm').disabled`));
+    assert.equal(await page.text(".dock .change-confirm"), "Add a column");
     assert.match(await page.text(".change-reverse summary"), /reverses it/);
     assert.doesNotMatch(await page.text(".change-reverse"), /undo the/i);
   });
@@ -117,13 +155,13 @@ describe("Adding a column", { skip }, () => {
   });
 
   it("runs once, and the table shows the new column", async () => {
-    await pressButton(page, ".dock .btn.primary", "Run");
+    await confirmChange(page, "Add a column");
     await page.waitFor(`!!document.querySelector('.change-outcome')`, 5000, "the outcome");
     assert.match(await page.text(".change-outcome"), /Committed/);
     assert.equal(
-      await page.eval(`!!document.querySelector('.dock .btn.primary')`),
+      await page.eval(`!!document.querySelector('.dock .change-confirm')`),
       false,
-      "no Run after a run",
+      "the confirmation is removed after the change",
     );
     await goToTab(page, "dbo.Customers");
     await page.waitFor(
@@ -149,12 +187,14 @@ describe("Deleting and foreign keys", { skip }, () => {
     );
     await page.press("F10", ["Shift"]);
     await page.waitFor(`!!document.querySelector('.menu')`, 2000, "the menu of the column");
-    const label = `document.activeElement.querySelector('.menu-label')?.firstElementChild.textContent`;
-    for (let i = 0; i < 30 && (await page.eval(label)) !== "Delete…"; i++) await page.press("ArrowDown");
+    for (let i = 0; i < 30 && (await page.eval(focusedMenuLabel)) !== "Delete…"; i++) {
+      await page.press("ArrowDown");
+    }
     await page.press("Enter");
     await page.waitFor(isReviewed, 5000, "the plan, written at once");
     assert.match(await script(page), /ALTER TABLE \[dbo\]\.\[Customers\] DROP COLUMN \[RegionId\];/);
     assert.match(await page.text(".change-warnings"), /deleted with the column/);
+    assert.equal(await page.text(".dock .change-confirm.danger"), "Delete a column");
     const warningsFirst = await page.eval(
       `document.querySelector('.change-warnings').compareDocumentPosition(document.querySelector('.change-script')) & Node.DOCUMENT_POSITION_FOLLOWING`,
     );
@@ -164,7 +204,13 @@ describe("Deleting and foreign keys", { skip }, () => {
   it("the form of a foreign key completes tables and columns from what is held", async () => {
     await goToTab(page, "dbo.Customers");
     await page.waitFor(`!!document.querySelector('.change-actions')`, 5000, "the page of Customers");
-    await tableButton(page, "Add foreign key…");
+    await page.eval(`document.querySelector('.change-actions .btn[aria-haspopup=menu]').focus()`);
+    await page.press("ArrowDown");
+    await page.waitFor(`!!document.querySelector('.menu')`, 2000, "the Add menu");
+    assert.equal(await page.eval(focusedMenuLabel), "Add index…");
+    await page.press("ArrowDown");
+    assert.equal(await page.eval(focusedMenuLabel), "Add foreign key…");
+    await page.press("Enter");
     await page.waitFor(`!!document.getElementById('chg-refTable')`, 5000, "the form");
     const tables = await page.eval(`[...document.querySelectorAll('#chg-tables option')].map(o => o.value)`);
     assert.ok(tables.includes("Orders"), `tables offered: ${tables}`);
@@ -217,7 +263,7 @@ describe("A new table", { skip }, () => {
     assert.match(sql, /CREATE TABLE \[dbo\]\.\[Notes\]/);
     assert.match(sql, /\[Id\] int IDENTITY\(1, 1\) NOT NULL/);
     assert.match(sql, /PRIMARY KEY \(\[Id\]\)/);
-    await pressButton(page, ".dock .btn.primary", "Run");
+    await confirmChange(page, "Create a table");
     await page.waitFor(`!!document.querySelector('.change-outcome')`, 5000, "the outcome");
     assert.match(await page.text(".change-outcome"), /Committed/);
     await page.waitFor(

@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { launchBrowser } from "./cdp.mjs";
-import { cells, newQuery, resultTabs, run, waitForSuggestion, write } from "./queryscene.mjs";
+import { cells, newQuery, resultTabs, run, waitForSuggestion } from "./queryscene.mjs";
 import { command, footOf, header, openRow, pressButton, rowWords } from "./scene.mjs";
 
 const { TROTH_URL: url, TROTH_PORT: port, TROTH_PASSWORD: password, TROTH_SHOTS: shots } = process.env;
@@ -99,12 +99,7 @@ async function queries() {
   await page.press("Escape");
 
   // New connections are read-only by default, even when sa could make changes.
-  await write(page, "SELECT DB_NAME() AS place");
-  await page.press("Enter", ["Ctrl"]);
-  await pressButton(page, ".query-bar .btn", "Allow for this session");
-  await page.waitFor(`document.querySelector('.allow-question')`);
-  await pressButton(page, ".allow-question .btn", "Allow until I disconnect");
-  await page.waitFor(`!document.getElementById('query-run').disabled`);
+  await page.waitFor("document.querySelector('.query-right')?.textContent.includes('Login can write')");
   await run(page, "SELECT DB_NAME() AS place");
   assert.deepEqual(await cells(page, 1), ["Shop"]);
   await run(page, "INSERT INTO dbo.Customers VALUES (1)");

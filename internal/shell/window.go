@@ -14,7 +14,10 @@ import (
 
 // Service is the one object bound into the window. Its method names are part
 // of the window's code: troth/internal/shell.Service.Invoke and .Events.
-type Service struct{ bridge *Bridge }
+type Service struct {
+	bridge   *Bridge
+	setTheme func(string)
+}
 
 // Invoke runs one core call in process.
 func (s *Service) Invoke(ctx context.Context, method string, args json.RawMessage) Reply {
@@ -24,6 +27,13 @@ func (s *Service) Invoke(ctx context.Context, method string, args json.RawMessag
 // Events waits up to 20 seconds for events after since.
 func (s *Service) Events(ctx context.Context, since uint64) EventBatch {
 	return s.bridge.Events(ctx, since, 20*time.Second)
+}
+
+// SetWindowTheme keeps the native Windows caption in step with Appearance.
+func (s *Service) SetWindowTheme(theme string) {
+	if s.setTheme != nil {
+		s.setTheme(theme)
+	}
 }
 
 // Window is a running desktop window.
@@ -54,17 +64,18 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	pages := &pageWatch{}
-	app := application.New(application.Options{
+	service := &Service{bridge: bridge}
+	appOptions := application.Options{
 		Name:     "Troth",
-		Services: []application.Service{application.NewService(&Service{bridge: bridge})},
+		Services: []application.Service{application.NewService(service)},
 		Assets:   application.AssetOptions{Handler: Assets(options.Dist), Middleware: pages.guard, DisableLogging: true},
 		Logger:   logger,
 		LogLevel: slog.LevelWarn,
 		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		// Quitting without closing the window first, as Cmd+Q does on a Mac.
 		ShouldQuit: bridge.mayClose,
-	})
-	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	}
+	winOptions := application.WebviewWindowOptions{
 		Name:                       "main",
 		Title:                      options.Title,
 		Width:                      1440,
@@ -73,7 +84,11 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 		MinHeight:                  420,
 		URL:                        "/",
 		DefaultContextMenuDisabled: true,
-	})
+	}
+	attachFrame := configureWindowFrame(&appOptions, &winOptions)
+	app := application.New(appOptions)
+	win := app.Window.NewWithOptions(winOptions)
+	attachFrame(win, service)
 	returnToOwnPage(win, pages)
 	askBeforeClosing(win, bridge)
 	offerSaveDialog(app, win, bridge)

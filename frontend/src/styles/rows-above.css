@@ -15,7 +15,7 @@
   display: flex;
   flex: none;
   align-items: stretch;
-  height: 36px;
+  height: var(--bar-h);
   background: var(--frame);
 }
 .places {
@@ -91,7 +91,7 @@
   display: flex;
   flex: none;
   align-items: flex-end;
-  height: 36px;
+  height: calc(var(--tab-h) + 4px);
   padding: 0 8px 0 4px;
   background: var(--nav);
 }
@@ -99,7 +99,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  height: 32px;
+  height: var(--tab-h);
   margin-right: 4px;
 }
 .tabs {
@@ -112,7 +112,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  height: 32px;
+  height: var(--tab-h);
   padding-right: 4px;
   color: var(--muted);
   white-space: nowrap;
@@ -121,6 +121,7 @@
   background: var(--hover);
 }
 .tab.on {
+  border-radius: var(--radius) var(--radius) 0 0;
   background: var(--page);
   box-shadow: inset 0 2px var(--accent);
   color: var(--ink);
@@ -180,12 +181,13 @@
   flex: none;
   gap: 4px;
   align-items: center;
-  height: 32px;
+  height: var(--tab-h);
   margin-left: auto;
   padding-left: 16px;
 }
 .views button {
-  height: 24px;
+  height: var(--control-h);
+  border-radius: var(--radius);
   padding: 0 8px;
   color: var(--muted);
   line-height: 24px;
@@ -198,4 +200,67 @@
 .views button[aria-checked="true"] {
   background: var(--sel-off);
   color: var(--ink);
+}
+
+.find-tools,
+.global-search {
+  display: flex;
+  align-items: center;
+}
+.find-tools {
+  gap: var(--tool-gap);
+  margin: 0 4px;
+}
+.global-search {
+  gap: 8px;
+  height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--nav);
+  color: var(--muted);
+  font: var(--t-body);
+  white-space: nowrap;
+}
+.global-search:hover {
+  color: var(--ink);
+  background: var(--page);
+}
+.global-search kbd {
+  margin-left: 14px;
+}
+@container work (max-width: 950px) {
+  .global-search :is(span, kbd) {
+    display: none;
+  }
+  .global-search {
+    padding: 0;
+    width: var(--hit);
+    justify-content: center;
+    border: none;
+    background: none;
+  }
+}
+@container work (max-width: 580px) {
+  .find-tools .icon-button,
+  .read-at span,
+  .place .tag {
+    display: none;
+  }
+  .place {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .place .access > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .place-side,
+  .find-tools {
+    gap: 0;
+    margin: 0;
+  }
 }

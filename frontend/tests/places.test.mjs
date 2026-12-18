@@ -173,7 +173,7 @@ describe("Tabs of a place", { skip }, () => {
   it("when the last one is closed the page offers what was open, by keyboard", async () => {
     for (let i = 0; i < 4; i++) await page.press("w", ["Ctrl"]);
     await page.waitFor(`!document.querySelector('.tabs .tab')`);
-    assert.match(await page.text("#panel"), /Nothing is open.*Reopen.*Used last/);
+    assert.match(await page.text("#panel"), /New connection.*Reopen.*Used last/);
     // The links of "Used last" are in the order of use, the newest first.
     assert.match(await page.text("#panel ul li"), /dbo\.\w+ ?(billing-dev|live-main) ›/);
     await page.eval(`document.querySelector('#panel ul .link').focus()`);

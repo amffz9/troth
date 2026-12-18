@@ -1,13 +1,17 @@
 // The structure of one object on a single page (design §7), with no clicks
 // needed. A foreign key is told at the column it begins with.
+import { useRef } from "preact/hooks";
+import { noChange, tableChangeActions } from "./changemenu";
 import { EndView, KeyFacts } from "./edgeview";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
+import { type Menu, openMenuUnder } from "./menu";
 import { Note, Row, Rows, Section } from "./page";
 import { checkMenu, columnMenu, edgeMenu, indexMenu, triggerMenu } from "./partmenus";
-import { hhmm, joinNames, quoteName, vis } from "./text";
+import { placeName } from "./places";
+import { state } from "./store";
+import { hhmm, joinNames, qualifiedName, quoteName, vis } from "./text";
 import type { Column, Edge, Index, IndexPart, ObjectDetail, ObjectView } from "./types";
-import { Btn, Def, T } from "./ui";
-import { noChange, tableChangeItems } from "./changemenu";
+import { Def, T } from "./ui";
 
 export function Structure(props: { view: ObjectView }) {
   const { view } = props;
@@ -36,26 +40,34 @@ export function Structure(props: { view: ObjectView }) {
   );
 }
 
-/** The changes a table can have, as buttons; the same as in its menu, and as disabled with the reason. */
+/** Keep the most common structure action in sight. The menus share the context menu's actions. */
 function ChangeActions(props: { view: ObjectView }) {
   const { view } = props;
   const { schema, name } = view.detail!.object;
-  const items = tableChangeItems(view.profile, { key: view.key, schema, name });
+  const { addColumn, add, rename, drop } = tableChangeActions(view.profile, { key: view.key, schema, name });
   const off = noChange(view.profile, view.key.db);
+  const title = qualifiedName(schema, name);
+  const head = { title, place: placeName({ profile: view.profile, db: view.key.db, key: view.key }) };
   return (
     <div class="change-actions">
-      <div class="actions">
-        {items.map((item) => (
-          <Btn
-            key={item.label}
-            about={name}
-            disabled={!!item.off}
-            title={item.off}
-            onClick={() => item.run?.()}
-          >
-            {item.label}
-          </Btn>
-        ))}
+      <div class="actions" role="group" aria-label="Change structure">
+        <button
+          type="button"
+          class="btn primary"
+          aria-label={`${addColumn.label} ${vis(title)}`}
+          disabled={!!off}
+          title={off}
+          onClick={addColumn.run}
+        >
+          <Icon name="plus" /> {addColumn.label}
+        </button>
+        <ChangeMenuButton label="Add" icon="down" menu={{ head, groups: [add] }} off={off} />
+        <ChangeMenuButton
+          label="Table actions"
+          icon="more"
+          menu={{ head, groups: [[rename], [drop]] }}
+          off={off}
+        />
       </div>
       {off && (
         <p class="field-hint">
@@ -63,6 +75,33 @@ function ChangeActions(props: { view: ObjectView }) {
         </p>
       )}
     </div>
+  );
+}
+
+function ChangeMenuButton(props: { label: string; icon: IconName; menu: Menu; off?: string }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const open = (trigger: HTMLButtonElement) => {
+    trigger.focus();
+    openMenuUnder(trigger, props.menu);
+  };
+  return (
+    <button
+      ref={button}
+      type="button"
+      class="btn"
+      title={props.off}
+      disabled={!!props.off}
+      aria-haspopup="menu"
+      aria-expanded={state.menu?.from === button.current}
+      onClick={(event) => open(event.currentTarget)}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowDown") return;
+        event.preventDefault();
+        open(event.currentTarget);
+      }}
+    >
+      {props.label} <Icon name={props.icon} />
+    </button>
   );
 }
 

@@ -11,18 +11,20 @@ import {
   loadEngines,
   saveConnection,
 } from "./connectionActions";
-import { EngineField, FileField, IdleGroup, QueryTextsGroup } from "./connectionextras";
+import { Authentication, EngineField, FileField, IdleGroup, QueryTextsGroup } from "./connectionextras";
 import {
   changesRoute,
   type ConnectionDraft,
   type FormField,
   isEdited,
+  profileOf,
   refusedField,
 } from "./connectionDraft";
 import { freeSwatch, offeredColours } from "./connectionSwatch";
 import { chooseAccess, setDatabaseTag } from "./access";
 import { focusSoon } from "./focus";
 import { Choice, Choices, Group, type Option, SelectField, TextField } from "./formfields";
+import { Icon } from "./icons";
 import { NamedDatabases } from "./nameddatabases";
 import { vis } from "./text";
 import { connectionState, isTrouble } from "./states";
@@ -52,7 +54,7 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
   // Until the program has listed the engines, the saved connection says what its own is like.
   const engine =
     engineOf(draft.engine) ?? (saved?.profile.engine === draft.engine ? saved.engine : undefined);
-  const fileBased = !!engine?.fileBased;
+  const fileBased = engine?.fileBased ?? draft.engine === "sqlite";
 
   const set = (values: Partial<ConnectionDraft>) => {
     Object.assign(draft, values);
@@ -77,12 +79,6 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
           if (!tab.busy) submit(tab, saved);
         }}
       >
-        {!state.conns.length && (
-          <p class="welcome">
-            Troth shows the structure of a database, and says when it is old, partial or not certain. It
-            changes nothing on a server. Start with a connection.
-          </p>
-        )}
         <Group title={fileBased ? "Database file" : "Server"}>
           <EngineField tab={tab} />
           {fileBased ? (
@@ -118,69 +114,23 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
             </div>
           )}
         </Group>
-        <Group title="Queries">
+        {!fileBased && (
+          <Authentication tab={tab} saved={saved} engineName={engine?.name} set={set} field={field} />
+        )}
+        <Group title="Query access">
           <Choice
             type="checkbox"
             id="conn-read-only"
             label="Read-only"
-            explanation="Troth sends only statements that read. Turn this off to allow changes. Some MySQL and MariaDB statements commit immediately."
+            explanation={
+              "Troth sends only statements that read. Turn this off to allow changes." +
+              (draft.engine === "mysql" ? " Some MySQL and MariaDB statements commit immediately." : "")
+            }
             checked={!draft.allowChanges}
             onChange={(isReadOnly) => set({ allowChanges: !isReadOnly })}
           />
           <SingleDatabases saved={saved} />
         </Group>
-        {!fileBased && (
-          <Group title="Login">
-            {draft.engine === "sqlserver" && (state.info?.platform.os === "windows" || draft.windowsAuth) && (
-              <Choice
-                type="checkbox"
-                id="conn-windows-auth"
-                label="Windows authentication"
-                explanation="Use the current Windows account. Saving removes any stored SQL password for this connection."
-                checked={!!draft.windowsAuth}
-                onChange={(enabled) => {
-                  tab.password = "";
-                  tab.savePassword = false;
-                  set({ windowsAuth: enabled || undefined, user: "" });
-                }}
-              />
-            )}
-            {!draft.windowsAuth && (
-              <>
-                <div class="field-row">
-                  <TextField
-                    {...field("user")}
-                    label={`${engine?.name ?? "Server"} login`}
-                    value={draft.user}
-                    onInput={(user) => set({ user })}
-                  />
-                  <TextField
-                    {...field("password")}
-                    label="Password"
-                    isSecret
-                    value={tab.password}
-                    onInput={(password) => {
-                      tab.password = password;
-                      changed();
-                    }}
-                    hint={passwordHint(saved, draft)}
-                  />
-                </div>
-                <Choice
-                  type="checkbox"
-                  id="conn-save-password"
-                  label={`Keep the password in ${credentialStore()}`}
-                  explanation="Without this, a password typed here is forgotten when Troth closes, and one kept earlier is removed."
-                  checked={tab.savePassword}
-                  onChange={(isKept) => {
-                    tab.savePassword = isKept;
-                    changed();
-                  }}
-                />
-              </>
-            )}
-          </Group>
-        )}
         {!fileBased && (
           <Group title="Certificate">
             <CertificateCheck draft={draft} set={set} />
@@ -246,7 +196,7 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
         </Group>
         <IdleGroup tab={tab} set={set} field={field} fileBased={fileBased} />
         <QueryTextsGroup tab={tab} set={set} />
-        <Dock tab={tab} saved={saved} />
+        <Dock tab={tab} saved={saved} fileBased={fileBased} />
       </form>
     </>
   );
@@ -461,29 +411,50 @@ function Looks(props: {
 
 /** Whether the main button has to connect after saving. A new name or setting ends no session. */
 const mustConnect = (tab: ConnectionTab, saved: ConnectionView | undefined) =>
-  saved?.transport !== "connected" || tab.password !== "" || changesRoute(tab.draft, saved.profile);
+  !tab.removeStoredPassword &&
+  (saved?.transport !== "connected" || tab.password !== "" || changesRoute(tab.draft, saved.profile));
 
 function submit(tab: ConnectionTab, saved: ConnectionView | undefined) {
-  const isSaved = saved && !isEdited(tab.draft, saved.profile) && !tab.savePassword;
+  const isSaved =
+    saved && !isEdited(tab.draft, saved.profile) && !tab.savePassword && !tab.removeStoredPassword;
   const connects = mustConnect(tab, saved);
   if (isSaved && connects) void connectFromTab(tab);
   else saveConnection(tab, connects);
 }
 
 /** The buttons, always in sight below the fields. */
-function Dock(props: { tab: ConnectionTab; saved: ConnectionView | undefined }) {
-  const { tab, saved } = props;
+function Dock(props: { tab: ConnectionTab; saved: ConnectionView | undefined; fileBased: boolean }) {
+  const { tab, saved, fileBased } = props;
   const connects = mustConnect(tab, saved);
   const wait = tab.profile ? shownWait({ profile: tab.profile }) : undefined;
+  const profile = profileOf(tab.draft, fileBased);
+  const endpoint = fileBased
+    ? (profile.file ?? "")
+    : [profile.host.trim(), profile.port || ""].filter(Boolean).join(" · ");
+  const target =
+    profile.label && profile.label !== endpoint
+      ? [profile.label, endpoint].filter(Boolean).join(" · ")
+      : endpoint;
   return (
     <div class="dock">
-      <button type="submit" class="btn primary" disabled={tab.busy}>
+      <button
+        type="submit"
+        class="btn primary"
+        disabled={tab.busy}
+        aria-describedby={target ? "conn-target" : undefined}
+      >
+        {connects && <Icon name="plug" />}
         {!connects ? "Save" : saved?.transport === "connected" ? "Save and reconnect" : "Connect"}
       </button>
       {connects && (
         <Btn disabled={tab.busy} onClick={() => saveConnection(tab, false)}>
           Save only
         </Btn>
+      )}
+      {target && (
+        <span class="dock-target quiet" id="conn-target" title={vis(target)}>
+          <T text={target} />
+        </span>
       )}
       {wait && <WaitView wait={wait} />}
       {saved && <RemoveButtons tab={tab} />}
@@ -512,22 +483,4 @@ function RemoveButtons(props: { tab: ConnectionTab }) {
       </Btn>
     </span>
   );
-}
-
-function credentialStore(): string {
-  switch (state.info?.platform.os) {
-    case "windows":
-      return "Windows Credential Manager";
-    case "darwin":
-      return "the macOS Keychain";
-    default:
-      return "the system's credential store";
-  }
-}
-
-function passwordHint(saved: ConnectionView | undefined, draft: ConnectionDraft): string {
-  if (!saved) return "";
-  if (saved.profile.host !== draft.host || saved.profile.user !== draft.user)
-    return "The password used so far is not sent to another host or login. Type the one for these.";
-  return saved.needsPassword ? "Needed for this session." : "Leave empty to use the one Troth has.";
 }

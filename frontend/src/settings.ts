@@ -1,5 +1,6 @@
 // The window's own settings. They change how things look and nothing else, so
 // they are kept in the web view and not sent to the program.
+import { setWindowTheme } from "./bridge";
 import { changed, state } from "./store";
 import { load, save } from "./storage";
 
@@ -31,7 +32,7 @@ export const densities: Array<{ value: Density; label: string }> = [
 
 export const defaultSettings: Settings = {
   theme: "system",
-  density: "compact",
+  density: "roomy",
   groupByKind: true,
   wrapSource: false,
   fullNames: false,
@@ -60,14 +61,16 @@ const oneOf = <T>(choices: Array<{ value: T }>, stored: unknown): T | undefined 
 export function setSetting<K extends keyof Settings>(name: K, value: Settings[K]) {
   state.settings = { ...state.settings, [name]: value };
   save(STORED_AS, state.settings);
-  showTheme();
+  showTheme(name === "theme");
   changed();
 }
 
 /** Puts the chosen theme on the root element, where theme.css reads it. */
-function showTheme() {
+function showTheme(native = true) {
   const { theme } = state.settings;
+  if (native) setWindowTheme(theme);
   const root = document.documentElement;
+  root.dataset.density = state.settings.density;
   if (theme === "system") delete root.dataset.theme;
   else root.dataset.theme = theme;
 }

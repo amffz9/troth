@@ -55,7 +55,7 @@ describe("The theme", { skip }, () => {
     await page.eval(`localStorage.setItem('troth.settings', '{"theme":"<b>","density":7,"showDev":"yes"}')`);
     await reload();
     assert.equal(await page.eval(`document.documentElement.dataset.theme ?? ''`), "");
-    assert.equal(await page.eval(`document.querySelector('.trow').offsetHeight`), 24);
+    assert.equal(await page.eval(`document.querySelector('.trow').offsetHeight`), 30);
   });
 });
 
@@ -70,6 +70,8 @@ describe("The settings page", { skip }, () => {
     await page.waitFor(`!!document.querySelector('.segments')`, 2000, "the settings");
     assert.equal(await page.text(".tabs .tab.on .tab-name"), "Settings");
     await page.eval(`document.querySelector('[name=density]:checked').focus()`);
+    await page.press("ArrowLeft");
+    await page.waitFor(`document.querySelector('.trow').offsetHeight === 24`, 2000, "compact rows");
     await page.press("ArrowRight");
     await page.waitFor(`document.querySelector('.trow').offsetHeight === 30`, 2000, "roomy rows");
     await page.eval(`document.querySelector('[name=theme]:checked').focus()`);

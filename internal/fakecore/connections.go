@@ -74,17 +74,22 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 			return api.ConnectionView{}, err
 		}
 		routeChanged := !sameRoute(conn.profile, profile)
-		if profile.WindowsAuth || conn.profile.WindowsAuth {
+		otherAccount := profile.Engine != conn.profile.Engine || profile.Host != conn.profile.Host ||
+			profile.User != conn.profile.User || profile.WindowsAuth != conn.profile.WindowsAuth
+		switch {
+		case input.RemoveStoredPassword:
 			conn.savedPassword = false
-			conn.needsPassword = !profile.WindowsAuth
+			conn.needsPassword = input.Password == ""
+		case input.Password != "":
+			conn.savedPassword = input.SavePassword
+		case otherAccount:
+			conn.savedPassword = false
+			conn.needsPassword = true
 		}
 		conn.profile = profile
-		conn.needsPassword = conn.needsPassword && !engine.FileBased
+		conn.needsPassword = conn.needsPassword && !engine.FileBased && !profile.WindowsAuth
 		if routeChanged && (conn.transport == api.Connected || conn.transport == api.Connecting) {
 			f.disconnect(conn, "the connection settings changed")
-		}
-		if input.SavePassword && input.Password != "" {
-			conn.savedPassword = true
 		}
 		f.emit(api.Event{Profile: profile.ID})
 		return f.connView(conn), nil
@@ -92,7 +97,7 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 	f.nextID++
 	profile.ID = m.ProfileID(fmt.Sprintf("profile-new-%d", f.nextID))
 	conn := &fakeConnection{profile: profile, transport: api.Disconnected, since: f.now(), needsPassword: !engine.FileBased && !profile.WindowsAuth,
-		savedPassword: input.SavePassword && input.Password != "", onConnect: connectNewProfile}
+		savedPassword: input.SavePassword && !input.RemoveStoredPassword && !engine.FileBased && input.Password != "", onConnect: connectNewProfile}
 	f.conns = append(f.conns, conn)
 	f.emit(api.Event{Profile: profile.ID})
 	return f.connView(conn), nil

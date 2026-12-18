@@ -117,6 +117,23 @@ export function newConnection() {
   void loadEngines();
 }
 
+/** Opens a new SQLite profile and lets the user choose its file. */
+export function newSQLiteConnection() {
+  if (state.tabs.some((tab) => tab.id === NEW)) return activate(NEW);
+  openNew({
+    id: "",
+    label: "",
+    ...freeSwatch("", state.conns),
+    engine: "sqlite",
+    host: "",
+    port: 0,
+    tlsPolicy: "pin-first-use",
+    user: "",
+  });
+  const tab = state.tabs.find((tab): tab is ConnectionTab => tab.id === NEW && tab.kind === "connection");
+  if (tab) void browseForFile(tab);
+}
+
 /** Asks the program once which engines it knows. The form offers those and no others. */
 export async function loadEngines() {
   if (state.engines.length) return;
@@ -138,6 +155,9 @@ export function chooseEngine(tab: ConnectionTab, id: string) {
   const engine = engineOf(id);
   if (!engine) return;
   tab.draft.engine = engine.id;
+  tab.password = "";
+  tab.savePassword = false;
+  tab.removeStoredPassword = false;
   if (engine.id !== "sqlserver") delete tab.draft.windowsAuth;
   if (!tab.portTyped) tab.draft.port = engine.defaultPort ? String(engine.defaultPort) : "";
   changed();
@@ -174,7 +194,7 @@ function openNew(profile: Profile) {
     savePassword: false,
     busy: false,
     confirmDelete: false,
-    focus: "host",
+    focus: profile.engine === "sqlite" ? "file" : "host",
     swatchChosen: false,
     portTyped: false,
   });
@@ -239,13 +259,14 @@ async function save(tab: ConnectionTab, andConnect: boolean) {
   changed();
   // What is being saved. The form stays open for typing meanwhile, and anything
   // typed from here on belongs to the next save, never to this connection.
-  const { password: typedPassword, draft: submitted } = tab;
+  const { password: typedPassword, removeStoredPassword, draft: submitted } = tab;
   const submittedText = JSON.stringify(submitted);
   const reply = await invoke<ConnectionView>("saveConnection", {
     input: {
       profile: profileOf(tab.draft, !!engineOf(tab.draft.engine)?.fileBased),
       password: tab.password,
       savePassword: tab.savePassword,
+      removeStoredPassword,
     },
   });
   const saved = reply.value?.profile;
@@ -257,6 +278,7 @@ async function save(tab: ConnectionTab, andConnect: boolean) {
   }
   // Saved. An error beside it is about the password only.
   if (tab.password === typedPassword) tab.password = "";
+  if (!reply.error && tab.removeStoredPassword === removeStoredPassword) tab.removeStoredPassword = false;
   await refetchConnections(); // first, so the tab never names a connection the list lacks
   keptSettingChanged();
   tab.busy = false;

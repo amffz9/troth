@@ -2,6 +2,16 @@
 // them. An icon never stands alone: a word or an accessible name is beside it.
 
 const paths = {
+  key: "M7.6 8.4a3.7 3.7 0 1 1 1.7 1.7L5 14.5H2v-3h2v-2h2zM11 5h.1",
+  trash: "M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 7v4M9 7v4",
+  edit: "M2 14l1-4 9-9 3 3-9 9zM10 3l3 3M3 10l3 3",
+  more: "M2.5 8a.5.5 0 1 0 1 0 .5.5 0 1 0-1 0M7.5 8a.5.5 0 1 0 1 0 .5.5 0 1 0-1 0M12.5 8a.5.5 0 1 0 1 0 .5.5 0 1 0-1 0",
+  command: "M5 5H3a2 2 0 1 1 2-2v10a2 2 0 1 1-2-2h10a2 2 0 1 1-2 2V3a2 2 0 1 1 2 2H5",
+  export: "M8 1.5v9m-3.5-3.5L8 10.5 11.5 7M2 10v4h12v-4",
+  rollback: "M6 2L2 6l4 4M2 6h7a4 4 0 0 1 0 8H7",
+  history: "M2.2 6a6 6 0 1 1 .4 5M1 2v4h4M8 4.5V8l2.5 1.5",
+  folder: "M1 4V2h5l2 2h5v3M1 4v9h12l2-6H3l-2 6",
+  error: "M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 1 0 0-13M6 6l4 4m0-4-4 4",
   database:
     "M3 3.8a5 2 0 1 0 10 0a5 2 0 1 0-10 0M3 3.8v8.4c0 1.1 2.2 2 5 2s5-.9 5-2V3.8M3 8c0 1.1 2.2 2 5 2s5-.9 5-2",
   query: "M3 2h7l3 3v9H3zM5.5 8h5M5.5 10.8h3.5",

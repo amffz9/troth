@@ -96,16 +96,34 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	if otherAddress {
 		c.dropStructureLocked(profile)
 	}
-	if settings.WindowsAuth {
+	engine, _ := m.EngineOf(settings.Engine)
+	usesPassword := !settings.WindowsAuth && !engine.FileBased
+	if !usesPassword {
 		in.Password, in.SavePassword = "", false
 		profile.needsPassword = false
 	}
-	if otherAccount || settings.WindowsAuth {
+	if otherAccount || !usesPassword || in.RemoveStoredPassword {
 		profile.password = ""
 	}
 	if in.Password != "" {
 		profile.password = in.Password
 		profile.needsPassword = false
+	}
+	c.mu.Unlock()
+	passwordErr := c.updateStoredPassword(settings.ID, in, otherAccount)
+	c.mu.Lock()
+	if passwordErr == nil {
+		switch {
+		case in.RemoveStoredPassword:
+			profile.storedPassword = false
+			if usesPassword && in.Password == "" {
+				profile.needsPassword = true
+			}
+		case in.Password != "":
+			profile.storedPassword = in.SavePassword
+		case otherAccount:
+			profile.storedPassword = false
+		}
 	}
 	c.emitLocked(settings.ID, "", nil)
 	view := c.connectionViewLocked(profile)
@@ -113,7 +131,7 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	if toClose != nil {
 		toClose.Close()
 	}
-	return view, c.updateStoredPassword(settings.ID, in, otherAccount)
+	return view, passwordErr
 }
 
 // normaliseProfile checks a profile as typed and fills in its defaults.

@@ -153,6 +153,7 @@ type ConnectionView struct {
 	CertificateChange *CertificateChange `json:"certificateChange"`
 	Server            *m.ServerInfo      `json:"server"`
 	NeedsPassword     bool               `json:"needsPassword"`
+	StoredPassword    bool               `json:"storedPassword"`
 	NeedsReview       bool               `json:"needsReview"` // a database changed, or the server list could not be used
 	// Engine is how the connection's engine differs from the others: whether
 	// it is a file, has schemas, can name other databases.
@@ -167,9 +168,10 @@ type CertificateChange struct {
 }
 
 type ProfileInput struct {
-	Profile      m.Profile `json:"profile"`
-	Password     string    `json:"password"` // empty keeps the stored one
-	SavePassword bool      `json:"savePassword"`
+	Profile              m.Profile `json:"profile"`
+	Password             string    `json:"password"` // empty keeps the stored one unless explicitly removed or the account changes
+	SavePassword         bool      `json:"savePassword"`
+	RemoveStoredPassword bool     `json:"removeStoredPassword"`
 }
 
 type ObjectRow struct {

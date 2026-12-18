@@ -1,8 +1,7 @@
 // The page of a change of structure: the form, then the plan to review, then
-// how the run ended. Warnings come first, then the database and connection it
-// runs on, then the exact SQL. Every word about the change, every refusal
-// and the SQL come from the program; the page lays them out.
+// how the run ended. The target, effect and warnings are visible before the SQL.
 import {
+  changeOperation,
   columnsOfTable,
   copyScript,
   editAgain,
@@ -48,10 +47,8 @@ export function ChangePage(props: { tab: ChangeTab }) {
           if (!reviewed) void review(tab);
         }}
       >
-        <h2 class="change-title">
-          <T text={tab.title} />
-        </h2>
-        {options && <Where options={options} plan={plan} />}
+        <h2 class="change-title">{reviewed ? "Review change" : <T text={tab.title} />}</h2>
+        {options && !reviewed && <Where options={options} plan={plan} />}
         {options && <Support tab={tab} options={options} />}
         {options && !reviewed && <Form tab={tab} options={options} />}
         {plan && !reviewed && <Problems tab={tab} plan={plan} />}
@@ -63,11 +60,11 @@ export function ChangePage(props: { tab: ChangeTab }) {
 }
 
 /** The database and connection the change is for, as the program names them. */
-function Where(props: { options: ChangeOptions; plan?: PlanView }) {
+function Where(props: { options: ChangeOptions; plan?: PlanView; review?: boolean }) {
   const { options, plan } = props;
   return (
-    <p class="change-where">
-      In <T text={plan?.database ?? options.database} cls="code" /> of{" "}
+    <span class={props.review ? undefined : "change-where"}>
+      <T text={plan?.database ?? options.database} cls="code" /> on{" "}
       <T text={plan?.connection ?? options.connection} />
       {plan?.server && (
         <>
@@ -76,7 +73,7 @@ function Where(props: { options: ChangeOptions; plan?: PlanView }) {
         </>
       )}
       , <T text={options.engineName} />
-    </p>
+    </span>
   );
 }
 
@@ -624,11 +621,32 @@ const outcomeWord: Record<OutcomeState, string> = {
   unknown: "Not known",
 };
 
+function commitBehavior(plan: PlanView) {
+  if (!plan.steps.some((step) => step.role === "commit")) {
+    return plan.mark === "script"
+      ? "Commit behavior depends on the statements in this script."
+      : "The server keeps each successful step as it runs.";
+  }
+  const extraSteps = plan.steps.some((step) => step.role === "change" && !step.inTransaction);
+  return extraSteps
+    ? "The script commits the transaction, then the server keeps each remaining step as it runs."
+    : "The transaction commits automatically after the change succeeds.";
+}
+
+function lockBehavior(tab: ChangeTab, plan: PlanView) {
+  const begins = plan.steps.some((step) => step.role === "begin");
+  if (begins && tab.options?.engine === "sqlite") return "The transaction takes a database write lock.";
+  if (begins && tab.table && (tab.options?.engine === "sqlserver" || tab.options?.engine === "postgres")) {
+    return "An exclusive lock on the target table lasts until the transaction ends.";
+  }
+  return "The engine can lock affected objects while the change runs.";
+}
+
 function Review(props: { tab: ChangeTab; plan: PlanView }) {
   const { tab, plan } = props;
   const { outcome } = tab;
   return (
-    <div class="change-review" tabIndex={-1}>
+    <div class="change-review" tabIndex={-1} aria-labelledby="change-effect">
       {outcome && (
         <Band tone={outcomeTone[outcome.state]} cls="change-outcome">
           <strong>{outcomeWord[outcome.state]}.</strong> <T text={outcome.summary} />
@@ -655,9 +673,28 @@ function Review(props: { tab: ChangeTab; plan: PlanView }) {
           ))}
         </ol>
       )}
+      <section class="change-summary" aria-labelledby="change-effect">
+        <h3 id="change-effect">
+          <T text={plan.title} />
+        </h3>
+        <dl>
+          {tab.options && (
+            <>
+              <dt>Target</dt>
+              <dd>
+                <Where options={tab.options} plan={plan} review />
+              </dd>
+            </>
+          )}
+          <dt>Locks</dt>
+          <dd>{lockBehavior(tab, plan)}</dd>
+          <dt>Commit</dt>
+          <dd>{commitBehavior(plan)}</dd>
+        </dl>
+      </section>
       {plan.warnings.length > 0 && (
         <div class="change-warnings" role="note">
-          <h3>Before you run it</h3>
+          <h3>Warnings</h3>
           <ul>
             {plan.warnings.map((warning, i) => (
               <li key={i}>
@@ -672,7 +709,7 @@ function Review(props: { tab: ChangeTab; plan: PlanView }) {
           <T text={plan.noRun} />
         </p>
       )}
-      <h3>The script{plan.steps.length > 1 && <span class="quiet">, {plan.steps.length} steps</span>}</h3>
+      <h3>SQL preview{plan.steps.length > 1 && <span class="quiet">, {plan.steps.length} steps</span>}</h3>
       <pre class="code wrap change-script">
         <T text={plan.script} ml />
       </pre>
@@ -704,6 +741,7 @@ function Dock(props: { tab: ChangeTab }) {
   const wait = shownWait({ profile: tab.profile, db: tab.db, key: tab.table });
   const reviewed = isReviewed(tab);
   const canEdit = !needsNoInput(tab.draft.kind);
+  const confirmStyle = tab.draft.kind.startsWith("drop-") ? "danger" : "primary";
   return (
     <div class="dock">
       {!reviewed && (
@@ -715,12 +753,12 @@ function Dock(props: { tab: ChangeTab }) {
         <>
           {!outcome && (
             <Btn
-              cls="primary"
+              cls={`change-confirm ${confirmStyle}`}
               disabled={tab.busy || !plan.canRun}
               title={plan.canRun ? undefined : plan.noRun}
               onClick={() => void runPlan(tab)}
             >
-              Run
+              {changeOperation(tab)}
             </Btn>
           )}
           <Btn onClick={() => void copyScript(plan.script)}>Copy script</Btn>

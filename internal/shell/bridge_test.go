@@ -89,24 +89,24 @@ var dispatchCases = map[string]dispatchCase{
 	"queryRows":           {args: `{"query":"q","rows":{"run":1,"result":2,"from":3,"count":4}}`, call: "QueryRows(q, 1, 2, 3, 4)", reply: `"length":77`, fails: true},
 	"setTransactionMode":  {args: `{"query":"q","mode":"each"}`, call: "SetTransactionMode(q, each)", reply: `"databaseName":"SetTransactionMode"`, fails: true},
 	"endTransaction":      {args: `{"query":"q","commit":true}`, call: "EndTransaction(q, true)", reply: `"databaseName":"EndTransaction"`, fails: true},
-	"allowQueries":        {args: `{"query":"q"}`, call: "AllowQueries(q)", reply: `"databaseName":"AllowQueries"`, fails: true},
-	"dismissNotice":       {args: `{"query":"q"}`, call: "DismissNotice(q)", reply: `"databaseName":"DismissNotice"`, fails: true},
-	"savedQueries":        {args: `null`, call: "SavedQueries()", reply: `"title":"SavedQueries"`, fails: true},
-	"saveQueries":         {args: `{"saved":{"off":true,"queries":[{"title":"Q","text":"SELECT 1"}]}}`, call: "SaveQueries(true, SELECT 1)", fails: true},
-	"completeQuery":       {args: `{"query":"q","wanted":{"text":"SEL","at":3,"fullNames":true}}`, call: "CompleteQuery(q, SEL, 3, true)", reply: `"expected":"CompleteQuery"`, fails: true},
-	"queryParameters":     {args: `{"query":"q","input":{"text":"SELECT :a","from":1,"to":2,"values":{":a":"1"}}}`, call: "QueryParameters(q, SELECT :a, 1, 2, 1)", reply: `"missing":"QueryParameters"`, fails: true},
-	"rowActions":          {args: `{"query":"q","row":{"run":1,"result":2,"row":3}}`, call: "RowActions(q, 1, 2, 3)", reply: `"change":"RowActions"`, fails: true},
-	"followKey":           {args: `{"query":"q","wanted":{"run":1,"result":2,"row":3,"link":4}}`, call: "FollowKey(q, 1, 2, 3, 4)", reply: `"title":"FollowKey"`, fails: true},
-	"editRow":             {args: `{"query":"q","edit":{"run":1,"result":2,"row":3,"kind":"update","values":[{"column":4,"text":"x","null":false}]}}`, call: "EditRow(q, 1, 2, 3, update, [{4 x false}])", reply: `"databaseName":"EditRow"`, fails: true},
-	"exportResult":        {args: `{"query":"q","wanted":{"run":1,"result":2,"format":"csv","path":"/x.csv","replace":true,"bom":true,"table":"t"}}`, call: "ExportResult(q, 1, 2, csv, /x.csv, true, true, t)", reply: `"note":"ExportResult"`, fails: true},
-	"resultText":          {args: `{"query":"q","wanted":{"run":1,"result":2,"format":"json"}}`, call: "ResultText(q, 1, 2, json)", reply: `"note":"ResultText"`, fails: true},
-	"chooseExportFile":    {args: `{"format":"csv","name":"Orders"}`, reply: `"noDialog":true`}, // no dialog without a desktop window
-	"changeOptions":       {args: `{"profile":"p","database":"d"}`, call: "ChangeOptions(p, d)", reply: `"database":"ChangeOptions"`, fails: true},
-	"planChange":          {args: `{"profile":"p","database":"d","change":{"kind":"add-column","table":{"db":"d","class":"table","id":"7"},"addColumn":{"name":"C","type":"int","nullable":true}}}`, call: "PlanChange(p, d, add-column, 7, C int)", reply: `"title":"PlanChange"`, fails: true},
-	"runPlan":             {args: `{"plan":"x"}`, call: "RunPlan(x)", reply: `"summary":"RunPlan"`, fails: true},
-	"discardPlan":         {args: `{"plan":"x"}`, call: "DiscardPlan(x)", fails: true},
-	"closeWindow":         {args: `null`}, // for the window itself: closing_test.go
-	"warnings":            {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
+
+	"dismissNotice":    {args: `{"query":"q"}`, call: "DismissNotice(q)", reply: `"databaseName":"DismissNotice"`, fails: true},
+	"savedQueries":     {args: `null`, call: "SavedQueries()", reply: `"title":"SavedQueries"`, fails: true},
+	"saveQueries":      {args: `{"saved":{"off":true,"queries":[{"title":"Q","text":"SELECT 1"}]}}`, call: "SaveQueries(true, SELECT 1)", fails: true},
+	"completeQuery":    {args: `{"query":"q","wanted":{"text":"SEL","at":3,"fullNames":true}}`, call: "CompleteQuery(q, SEL, 3, true)", reply: `"expected":"CompleteQuery"`, fails: true},
+	"queryParameters":  {args: `{"query":"q","input":{"text":"SELECT :a","from":1,"to":2,"values":{":a":"1"}}}`, call: "QueryParameters(q, SELECT :a, 1, 2, 1)", reply: `"missing":"QueryParameters"`, fails: true},
+	"rowActions":       {args: `{"query":"q","row":{"run":1,"result":2,"row":3}}`, call: "RowActions(q, 1, 2, 3)", reply: `"change":"RowActions"`, fails: true},
+	"followKey":        {args: `{"query":"q","wanted":{"run":1,"result":2,"row":3,"link":4}}`, call: "FollowKey(q, 1, 2, 3, 4)", reply: `"title":"FollowKey"`, fails: true},
+	"editRow":          {args: `{"query":"q","edit":{"run":1,"result":2,"row":3,"kind":"update","values":[{"column":4,"text":"x","null":false}]}}`, call: "EditRow(q, 1, 2, 3, update, [{4 x false}])", reply: `"databaseName":"EditRow"`, fails: true},
+	"exportResult":     {args: `{"query":"q","wanted":{"run":1,"result":2,"format":"csv","path":"/x.csv","replace":true,"bom":true,"table":"t"}}`, call: "ExportResult(q, 1, 2, csv, /x.csv, true, true, t)", reply: `"note":"ExportResult"`, fails: true},
+	"resultText":       {args: `{"query":"q","wanted":{"run":1,"result":2,"format":"json"}}`, call: "ResultText(q, 1, 2, json)", reply: `"note":"ResultText"`, fails: true},
+	"chooseExportFile": {args: `{"format":"csv","name":"Orders"}`, reply: `"noDialog":true`}, // no dialog without a desktop window
+	"changeOptions":    {args: `{"profile":"p","database":"d"}`, call: "ChangeOptions(p, d)", reply: `"database":"ChangeOptions"`, fails: true},
+	"planChange":       {args: `{"profile":"p","database":"d","change":{"kind":"add-column","table":{"db":"d","class":"table","id":"7"},"addColumn":{"name":"C","type":"int","nullable":true}}}`, call: "PlanChange(p, d, add-column, 7, C int)", reply: `"title":"PlanChange"`, fails: true},
+	"runPlan":          {args: `{"plan":"x"}`, call: "RunPlan(x)", reply: `"summary":"RunPlan"`, fails: true},
+	"discardPlan":      {args: `{"plan":"x"}`, call: "DiscardPlan(x)", fails: true},
+	"closeWindow":      {args: `null`}, // for the window itself: closing_test.go
+	"warnings":         {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
 }
 
 // Every method the window may call makes exactly its own core call with its

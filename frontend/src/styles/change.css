@@ -2,7 +2,7 @@
 
 .change-actions {
   max-width: 920px;
-  margin-bottom: 24px;
+  margin-bottom: var(--section-gap, 24px);
 }
 .change-actions .field-hint {
   margin-top: 4px;
@@ -12,6 +12,7 @@
   font: var(--t-head);
 }
 .change-where {
+  display: block;
   margin: 4px 0 16px;
   color: var(--muted);
 }
@@ -54,6 +55,28 @@
 .change-review h3 {
   margin: 16px 0 4px;
   font: var(--t-head);
+}
+.change-summary {
+  padding: 12px 16px;
+  margin: 12px 0;
+  border: 1px solid var(--hair);
+  overflow-wrap: anywhere;
+}
+.change-summary h3 {
+  margin: 0 0 8px;
+  font: var(--t-fact);
+}
+.change-summary dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+}
+.change-summary dt {
+  color: var(--muted);
+}
+.change-summary dd {
+  margin: 0;
 }
 .change-warnings {
   padding: 8px 16px;

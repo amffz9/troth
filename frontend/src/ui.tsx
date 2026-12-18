@@ -1,3 +1,5 @@
+import { createPortal } from "preact/compat";
+import { useState } from "preact/hooks";
 // Small building blocks. Every database value goes through T, which renders
 // text nodes only and shows special characters as visible escapes.
 import type { ComponentChildren } from "preact";
@@ -35,7 +37,10 @@ export function Access(props: { readOnly: boolean; tag?: string; inFull?: boolea
     <>
       {!!tag && <T text={tag} cls="tag" />}
       {(inFull || !readOnly) && (
-        <span class={"access " + (readOnly ? "access-read" : "access-change")}>{accessWord(readOnly)}</span>
+        <span class={"access " + (readOnly ? "access-read" : "access-change")} title={accessWord(readOnly)}>
+          <Icon name={readOnly ? "lock" : "edit"} />
+          <span>{accessWord(readOnly)}</span>
+        </span>
       )}
     </>
   );
@@ -64,20 +69,47 @@ export function IconButton(props: {
   tab?: number;
 }) {
   const { label, keys } = props;
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const tip = keys ? label + " (" + shownKeys(keys) + ")" : label;
   return (
-    <button
-      type="button"
-      id={props.id}
-      class={"icon-button " + (props.cls ?? "")}
-      aria-label={label}
-      title={keys ? `${label} (${shownKeys(keys)})` : label}
-      aria-pressed={props.pressed}
-      disabled={props.disabled}
-      tabIndex={props.tab}
-      onClick={props.onClick}
-    >
-      <Icon name={props.icon} />
-    </button>
+    <>
+      <button
+        type="button"
+        id={props.id}
+        class={"icon-button " + (props.cls ?? "")}
+        aria-label={label}
+        title={tip}
+        onFocus={(e) => {
+          if (e.currentTarget.matches(":focus-visible")) setAnchor(e.currentTarget.getBoundingClientRect());
+        }}
+        onBlur={() => setAnchor(null)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setAnchor(null);
+        }}
+        aria-pressed={props.pressed}
+        disabled={props.disabled}
+        tabIndex={props.tab}
+        onClick={props.onClick}
+      >
+        <Icon name={props.icon} />
+      </button>
+      {anchor &&
+        createPortal(
+          <span
+            aria-hidden="true"
+            class="keyboard-tip"
+            style={{
+              left: Math.max(8, Math.min(anchor.left, window.innerWidth - 248)),
+              ...(anchor.bottom + 64 < window.innerHeight
+                ? { top: anchor.bottom + 4 }
+                : { bottom: window.innerHeight - anchor.top + 4 }),
+            }}
+          >
+            {tip}
+          </span>,
+          document.body,
+        )}
+    </>
   );
 }
 

@@ -5,6 +5,9 @@
   gap: 8px;
   max-width: 78ch;
 }
+.mcp-stop-reason {
+  display: block;
+}
 .assistants-head {
   margin-top: 12px;
   font: var(--t-strong);
@@ -36,7 +39,16 @@
 }
 .assistants-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+@container work (max-width: 580px) {
+  .assistants-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .assistants-name {
+    grid-column: 1 / -1;
+  }
 }
 .assistants-approve {
   display: flex;

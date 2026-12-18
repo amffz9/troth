@@ -90,11 +90,12 @@ export interface ConnectionTab {
   draft: ConnectionDraft;
   password: string;
   savePassword: boolean;
+  removeStoredPassword?: boolean;
   error?: string;
   busy: boolean;
   confirmDelete: boolean;
   /** The field that gets the focus when the form is shown. */
-  focus?: "password" | "host";
+  focus?: "password" | "host" | "file";
   /** True once the user chose the colour or glyph; until then both are suggested. */
   swatchChosen: boolean;
   /** True once the user typed a port; until then it follows the engine. */

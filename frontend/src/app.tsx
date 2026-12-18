@@ -117,7 +117,7 @@ function LostContact(props: { appState: State }) {
 
 function Page(props: { appState: State }) {
   const tab = activeTab();
-  const name = tab ? { "aria-labelledby": tabDomId(tab) } : { "aria-label": "Nothing is open" };
+  const name = tab ? { "aria-labelledby": tabDomId(tab) } : { "aria-label": "Start" };
   return (
     <div
       id="panel"

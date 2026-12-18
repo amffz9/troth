@@ -97,12 +97,9 @@ type Engine struct {
 	closed bool
 	tabs   map[api.QueryID]*tab
 	order  []api.QueryID
-	// What is known of a login's rights in a read-only database, and what the
-	// user allowed there. Every tab of the database shares it, so the server is
-	// asked once for each login to a connection, not once for each tab.
-	rights  map[rightsKey]*rightsChecked
-	allowed map[rightsKey]bool
-	plans   map[api.PlanID]*KeptPlan // changes of structure waiting to run (plans.go)
+	// Every tab of the same database shares the login check.
+	rights map[rightsKey]*rightsChecked
+	plans  map[api.PlanID]*KeptPlan // changes of structure waiting to run (plans.go)
 }
 
 // tab is one query tab. At most one goroutine uses its session at a time; busy
@@ -152,7 +149,7 @@ func (s *openSession) actsAsAnother() bool { return s.place.Stamp.Principal != s
 // NewEngine returns an engine without tabs.
 func NewEngine(host Host) *Engine {
 	root, stop := context.WithCancel(context.Background())
-	return &Engine{host: host, root: root, stop: stop, tabs: map[api.QueryID]*tab{}, rights: map[rightsKey]*rightsChecked{}, allowed: map[rightsKey]bool{}}
+	return &Engine{host: host, root: root, stop: stop, tabs: map[api.QueryID]*tab{}, rights: map[rightsKey]*rightsChecked{}}
 }
 
 var _ api.Queries = (*Engine)(nil)
@@ -358,11 +355,6 @@ func (e *Engine) ConnectionEnded(profile m.ProfileID) []api.QueryID {
 	for key := range e.rights {
 		if key.profile == profile {
 			delete(e.rights, key)
-		}
-	}
-	for key := range e.allowed {
-		if key.profile == profile {
-			delete(e.allowed, key)
 		}
 	}
 	return concerned

@@ -1,12 +1,10 @@
 // The bar between the text of a query and its results: Run or Stop, whether and
 // how it may run here, what happens to changes, and the open transaction.
-import { useState } from "preact/hooks";
-import { AllowQuestion } from "./allowquestion";
 import { Icon } from "./icons";
 import { openMenuUnder } from "./menu";
 import { databaseStep } from "./nextstep";
-import { allowQueries, endTransaction, runQuery, setTransactionMode, stopQuery } from "./queryActions";
-import { focusEditor, selectionOf } from "./sqleditor";
+import { endTransaction, runQuery, setTransactionMode, stopQuery } from "./queryActions";
+import { selectionOf } from "./sqleditor";
 import { conn, dbView, type QueryTab, state } from "./store";
 import type { QueryRight, TransactionMode, TransactionView } from "./types";
 import { Btn, T } from "./ui";
@@ -31,36 +29,21 @@ export const modes: Record<TransactionMode, { label: string; why: string }> = {
 
 export function QueryBar(props: { tab: QueryTab }) {
   const { tab } = props;
-  const [isAsking, setAsking] = useState(false);
   const { right, transaction } = tab.held ?? {};
-  const isBlocked = !!right && !right.allow;
-  const asks = isAsking && isBlocked && right.mayAllow;
   return (
-    <>
-      <div class="query-bar" role="toolbar" aria-label="Run and transaction">
-        <RunButton tab={tab} />
-        {right && !asks && <Right tab={tab} right={right} onAsk={() => setAsking(true)} />}
-        {/* Where only statements that read are sent, there is nothing to keep. */}
-        {right?.allow && transaction && (!right.readOnly || transaction.open) && (
-          <ModeButton tab={tab} transaction={transaction} />
-        )}
-        {transaction?.open && <Transaction tab={tab} transaction={transaction} />}
-      </div>
-      {asks && (
-        <AllowQuestion
-          tab={tab}
-          onRefuse={() => {
-            setAsking(false);
-            focusEditor();
-          }}
-          onAllow={() => {
-            setAsking(false);
-            focusEditor();
-            void allowQueries(tab);
-          }}
-        />
+    <div class="query-bar" role="toolbar" aria-label="Run and transaction">
+      <RunButton tab={tab} />
+      <span class="query-target">
+        <Icon name="database" />
+        <T tip text={tab.held?.databaseName || dbView(tab.profile, tab.db)?.name} />
+      </span>
+      {right && <Right tab={tab} right={right} />}
+      {/* Where only statements that read are sent, there is nothing to keep. */}
+      {right?.allow && transaction && (!right.readOnly || transaction.open) && (
+        <ModeButton tab={tab} transaction={transaction} />
       )}
-    </>
+      {transaction?.open && <Transaction tab={tab} transaction={transaction} />}
+    </div>
   );
 }
 
@@ -96,23 +79,33 @@ function RunButton(props: { tab: QueryTab }) {
 }
 
 /** What stands in the way of running it here, or what is special about it. */
-function Right(props: { tab: QueryTab; right: QueryRight; onAsk: () => void }) {
+function Right(props: { tab: QueryTab; right: QueryRight }) {
   const { tab, right } = props;
   if (right.allow)
-    return right.words ? (
-      <span class={"query-right" + (right.warn ? " t-warn" : "")}>
-        <Icon name={right.warn ? "warn" : "lock"} /> <T text={right.words} />
+    return (
+      <span class="query-right" title={[right.words, ...(right.rights ?? [])].join(" · ")}>
+        <Icon name={right.readOnly ? "lock" : "edit"} />{" "}
+        {right.warn ? (
+          <>
+            Read-only in Troth{" "}
+            <span class="query-warning t-warn">
+              <Icon name="warn" />
+              {right.rights?.length ? "Login can write" : "Login permissions unknown"}
+            </span>
+          </>
+        ) : (
+          <T text={right.words || (right.readOnly ? "Read-only" : "Writable")} />
+        )}
       </span>
-    ) : null;
+    );
   const connection = conn(tab.profile);
   const database = dbView(tab.profile, tab.db);
-  const step = !right.mayAllow && connection && database ? databaseStep(connection, database) : undefined;
+  const step = connection && database ? databaseStep(connection, database) : undefined;
   return (
     <>
       <span class="query-right t-warn" role="status">
         <Icon name="warn" /> <T text={right.reason} />
       </span>
-      {right.mayAllow && <Btn onClick={props.onAsk}>Allow for this session…</Btn>}
       {step && <Btn onClick={step.run}>{step.label}</Btn>}
     </>
   );
@@ -172,7 +165,7 @@ function Transaction(props: { tab: QueryTab; transaction: TransactionView }) {
             disabled={isOff || onlyRollback}
             onClick={() => void endTransaction(tab, true)}
           >
-            Commit
+            <Icon name="tick" /> Commit
           </Btn>
           <Btn
             id="query-rollback"
@@ -180,7 +173,7 @@ function Transaction(props: { tab: QueryTab; transaction: TransactionView }) {
             disabled={isOff}
             onClick={() => void endTransaction(tab, false)}
           >
-            Rollback
+            <Icon name="rollback" /> Rollback
           </Btn>
         </>
       )}

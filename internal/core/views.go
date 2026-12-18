@@ -15,7 +15,7 @@ import (
 // NeedsReview.
 func (c *Core) connectionViewLocked(profile *profileState) api.ConnectionView {
 	view := api.ConnectionView{Profile: config.CloneProfile(profile.settings), Transport: profile.transport, Since: profile.since, Message: profile.message, NeedsPassword: profile.needsPassword,
-		CertificateChange: profile.certificateChangeLocked()}
+		CertificateChange: profile.certificateChangeLocked(), StoredPassword: profile.storedPassword}
 	view.Engine, _ = m.EngineOf(profile.settings.Engine)
 	if profile.server != nil && profile.transport == api.Connected {
 		server := *profile.server

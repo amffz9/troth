@@ -1,6 +1,8 @@
+import { shownKeys } from "./words";
 // The first row above the page: where you are. It is the one spot that tells
 // the connection, the database and the environment, so a page never has to, and
 // it is red for as long as that is a live database.
+import { openPalette } from "./palette";
 import { useRef } from "preact/hooks";
 import { explorerIsOverlay } from "./layout";
 import { toggleDetails, toggleExplorer } from "./windowactions";
@@ -85,6 +87,25 @@ export function PlaceRow(props: { appState: State }) {
         />
       )}
       <div class="place-side">
+        <div class="find-tools">
+          <button
+            class="global-search"
+            type="button"
+            title={`Search all connections (` + shownKeys("Ctrl+K") + ")"}
+            aria-label="Search all connections"
+            onClick={() => openPalette("search")}
+          >
+            <Icon name="search" />
+            <span>Search objects</span>
+            <kbd>{shownKeys("Ctrl+K")}</kbd>
+          </button>
+          <IconButton
+            icon="command"
+            label="Command palette"
+            keys="Ctrl+Shift+P"
+            onClick={() => openPalette("command")}
+          />
+        </div>
         {tab?.kind === "object" && <ReadAt tab={tab} />}
         {place && (
           <IconButton

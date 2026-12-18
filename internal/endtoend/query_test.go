@@ -19,7 +19,7 @@ func (troth *tool) openQuery(profile model.ProfileID, names api.NamesView) api.Q
 		troth.t.Fatal(err)
 	}
 	return troth.waitQuery(tab.ID, func(view api.QueryView) bool {
-		return view.Right.Allow || view.Right.MayAllow || !strings.HasPrefix(view.Right.Reason, "Finding out")
+		return view.Right.Allow || !strings.HasPrefix(view.Right.Reason, "Finding out")
 	})
 }
 
@@ -238,11 +238,8 @@ func TestQueryOnLive(t *testing.T) {
 	troth.connect(profile)
 	troth.setAccess(profile, "E2E_Live", model.AccessReadOnly)
 	tab := troth.openQuery(profile, troth.readNames(profile, "E2E_Live"))
-	if tab.Right.Allow || !tab.Right.MayAllow || len(tab.Right.Rights) == 0 {
+	if !tab.Right.Allow || !tab.Right.Warn || len(tab.Right.Rights) == 0 {
 		t.Fatalf("sa on live: %+v", tab.Right)
-	}
-	if _, err := troth.core.AllowQueries(testContext(t), tab.ID); err != nil {
-		t.Fatal(err)
 	}
 	if view := troth.runText(tab.ID, "SELECT COUNT(*) FROM dbo.Orders"); troth.result(view, 0) != "2" {
 		t.Errorf("reading: %s", messages(view))

@@ -4,8 +4,10 @@
 import { browseForFile, chooseEngine, engineOf, forgetQueries, keepQueryTexts } from "./connectionActions";
 import type { ConnectionDraft, FormField } from "./connectionDraft";
 import { Choice, Group, SelectField, TextField } from "./formfields";
+import { Icon } from "./icons";
 import { keptTextsOf } from "./savedQueries";
 import { changed, conn, type ConnectionTab, state } from "./store";
+import type { ConnectionView } from "./types";
 import { Btn, T } from "./ui";
 
 type Set = (values: Partial<ConnectionDraft>) => void;
@@ -48,6 +50,132 @@ export function FileField(props: { tab: ConnectionTab; set: Set; field: Field })
       </div>
     </div>
   );
+}
+
+export function Authentication(props: {
+  tab: ConnectionTab;
+  saved: ConnectionView | undefined;
+  engineName: string | undefined;
+  set: Set;
+  field: Field;
+}) {
+  const { tab, saved, set, field } = props;
+  const { draft } = tab;
+  const sameLogin =
+    saved?.profile.engine === draft.engine &&
+    saved.profile.host === draft.host.trim() &&
+    saved.profile.user === draft.user.trim() &&
+    !saved.profile.windowsAuth;
+  const stored = sameLogin && saved.storedPassword;
+  return (
+    <Group title="Authentication">
+      <div class="conn-authentication">
+        {draft.engine === "sqlserver" && (state.info?.platform.os === "windows" || draft.windowsAuth) && (
+          <SelectField
+            id="conn-windows-auth"
+            label="Authentication method"
+            value={draft.windowsAuth ? "windows" : "sql"}
+            options={[
+              { value: "sql", label: "SQL login" },
+              { value: "windows", label: "Windows authentication" },
+            ]}
+            onChange={(method) => {
+              tab.password = "";
+              tab.savePassword = false;
+              tab.removeStoredPassword = false;
+              set({ windowsAuth: method === "windows" || undefined, user: "" });
+            }}
+          />
+        )}
+        {draft.windowsAuth ? (
+          <p class="field-hint">
+            Connects as your current Windows account.
+            {saved?.storedPassword && " Saving removes the saved SQL password."}
+          </p>
+        ) : (
+          <>
+            <div class="field-row">
+              <TextField
+                {...field("user")}
+                label={`${props.engineName ?? "Server"} login`}
+                value={draft.user}
+                onInput={(user) => set({ user })}
+              />
+              <TextField
+                {...field("password")}
+                label="Password"
+                isSecret
+                value={tab.password}
+                onInput={(password) => {
+                  tab.password = password;
+                  if (!password) tab.savePassword = false;
+                  changed();
+                }}
+                hint={
+                  saved && !sameLogin
+                    ? "Passwords are not sent to another host or login. Enter the password for this account."
+                    : stored && !tab.removeStoredPassword
+                      ? saved.needsPassword
+                        ? "A saved password exists. Enter a new one to try again."
+                        : "Leave blank to use the saved password."
+                      : "Passwords stay in this session unless you choose to save them."
+                }
+              />
+            </div>
+            {(stored || tab.removeStoredPassword) && (
+              <div class="conn-credential">
+                <span role="status">
+                  <Icon name="lock" />
+                  {tab.removeStoredPassword
+                    ? "Saved password will be removed when you save."
+                    : "Password saved"}
+                </span>
+                <Btn
+                  id="conn-remove-password"
+                  disabled={tab.busy}
+                  onClick={() => {
+                    tab.removeStoredPassword = !tab.removeStoredPassword;
+                    if (tab.removeStoredPassword) tab.savePassword = false;
+                    changed();
+                  }}
+                >
+                  {tab.removeStoredPassword ? "Undo removal" : "Remove saved password"}
+                </Btn>
+              </div>
+            )}
+            {tab.password !== "" && !tab.removeStoredPassword && (
+              <Choice
+                type="checkbox"
+                id="conn-save-password"
+                label={`Save this password in ${credentialStore()}`}
+                explanation={
+                  stored
+                    ? "When unchecked, the new password is kept for this session only and replaces any saved password."
+                    : "When unchecked, the password is kept for this session only."
+                }
+                checked={tab.savePassword}
+                onChange={(savePassword) => {
+                  tab.savePassword = savePassword;
+                  changed();
+                }}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </Group>
+  );
+}
+
+function credentialStore(): string {
+  switch (state.info?.platform.os) {
+    case "windows":
+      return "Windows Credential Manager";
+    case "darwin":
+      return "the macOS Keychain";
+    default:
+      return "the system's credential store";
+  }
 }
 
 /** Whether the connection ends after some minutes without use. */

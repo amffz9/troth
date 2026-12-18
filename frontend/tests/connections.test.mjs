@@ -54,11 +54,11 @@ describe("The engine in the connection form", { skip }, () => {
 
     if (process.platform === "win32") {
       await typeInto(page, "conn-password", "discard");
-      await page.eval('document.getElementById("conn-windows-auth").click()');
+      await choose(page, "conn-windows-auth", "Windows authentication");
       await page.waitFor('!document.getElementById("conn-password")');
       assert.equal(await exists(page, "conn-login"), false);
       assert.equal(await exists(page, "conn-save-password"), false);
-      await page.eval('document.getElementById("conn-windows-auth").click()');
+      await choose(page, "conn-windows-auth", "SQL login");
       await page.waitFor('!!document.getElementById("conn-password")');
       assert.equal(await value(page, "conn-password"), "");
     }

@@ -1,6 +1,6 @@
 // The entries that change structure, for the menus of a database, a schema, a
 // table and its parts. Each opens a form; nothing changes before the plan has
-// been read and Run pressed. On a database that is read-only in Troth they
+// been reviewed and confirmed. On a database that is read-only in Troth they
 // stay in the menu and say why they cannot be used.
 import { openChange, type ChangeTarget } from "./changeActions";
 import type { ChangeDraft } from "./changedraft";
@@ -44,24 +44,30 @@ const tableTarget = (profileId: string, object: DbObject): ChangeTarget => ({
   table: { key: object.key, schema: object.schema, name: object.name },
 });
 
-/** What can be changed about a table, as a menu of its own. */
-export function tableChangeItems(profileId: string, object: DbObject): MenuItem[] {
+/** The actions shared by the structure toolbar and the table's context menu. */
+export function tableChangeActions(profileId: string, object: DbObject) {
   const target = tableTarget(profileId, object);
-  return [
-    item("Add column…", target, "add-column"),
-    item("Add index…", target, "create-index"),
-    item("Add foreign key…", target, "add-foreign-key"),
-    item("Add primary key…", target, "add-primary-key"),
-    item("Add unique constraint…", target, "add-unique"),
-    item("Add check…", target, "add-check"),
-    item("Rename…", target, "rename-table", { newName: object.name }),
-    item("Delete table…", target, "drop-table"),
+  const addColumn = item("Add column…", target, "add-column");
+  const add: MenuItem[] = [
+    { ...item("Add index…", target, "create-index"), icon: "index" },
+    { ...item("Add foreign key…", target, "add-foreign-key"), icon: "to" },
+    { ...item("Add primary key…", target, "add-primary-key"), icon: "key" },
+    { ...item("Add unique constraint…", target, "add-unique"), icon: "key" },
+    { ...item("Add check…", target, "add-check"), icon: "check" },
   ];
+  const rename: MenuItem = {
+    ...item("Rename table…", target, "rename-table", { newName: object.name }),
+    icon: "edit",
+  };
+  const drop: MenuItem = { ...item("Delete table…", target, "drop-table"), icon: "trash" };
+  return { addColumn, add, rename, drop };
 }
 
 export function tableChangeMenu(profileId: string, object: DbObject): MenuItem {
   const off = noChange(profileId, object.key.db);
-  return { label: "Change structure", off, items: off ? undefined : tableChangeItems(profileId, object) };
+  if (off) return { label: "Change structure", off };
+  const { addColumn, add, rename, drop } = tableChangeActions(profileId, object);
+  return { label: "Change structure", items: [addColumn, ...add, rename, drop] };
 }
 
 const viewTarget = (view: ObjectView): ChangeTarget => ({

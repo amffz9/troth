@@ -24,8 +24,7 @@ import { dottedName, vis } from "./text";
 import type { QueryColumn, QueryRun, QueryValue } from "./types";
 import { Btn, T } from "./ui";
 
-const ROW_HEIGHT = 22;
-const HEAD_HEIGHT = 27;
+import { sizes } from "./layout";
 const OVERSCAN = 10;
 
 /** What stands over a column such as that of SELECT 1. */
@@ -39,6 +38,7 @@ const ROWS_MEASURED = 100;
 
 export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number }) {
   const { tab, run, index } = props;
+  const { result: rowHeight, header: headHeight } = sizes();
   const box = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(600);
@@ -48,17 +48,24 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
 
   useLayoutEffect(() => {
     const element = box.current!;
+    if (tab.cell.row > 0) {
+      element.scrollTop = Math.max(
+        0,
+        tab.cell.row * rowHeight - (element.clientHeight - headHeight - rowHeight) / 2,
+      );
+      setTop(element.scrollTop);
+    }
     const observer = new ResizeObserver(() => setHeight(element.clientHeight));
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [rowHeight, headHeight]);
   useLayoutEffect(() => {
     box.current?.querySelector(".marked")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [cell.row, cell.column]);
 
-  const inSight = Math.max(1, Math.floor((height - HEAD_HEIGHT) / ROW_HEIGHT));
-  const first = Math.max(0, Math.floor(top / ROW_HEIGHT) - OVERSCAN);
-  const last = Math.min(result.rows, Math.ceil((top + height) / ROW_HEIGHT) + OVERSCAN);
+  const inSight = Math.max(1, Math.floor((height - headHeight) / rowHeight));
+  const first = Math.max(0, Math.floor(top / rowHeight) - OVERSCAN);
+  const last = Math.min(result.rows, Math.ceil((top + height) / rowHeight) + OVERSCAN);
   const rows = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
   const widths = useWidths(tab, run, index, columns);
   const editing = editingIn(tab);
@@ -78,10 +85,10 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
     };
     // A row far away is not drawn yet, so the table is scrolled to where it will be.
     const element = box.current!;
-    const place = tab.cell.row * ROW_HEIGHT;
+    const place = tab.cell.row * rowHeight;
     if (place < element.scrollTop) element.scrollTop = place;
-    else if (place > element.scrollTop + (inSight - 1) * ROW_HEIGHT)
-      element.scrollTop = place - (inSight - 1) * ROW_HEIGHT;
+    else if (place > element.scrollTop + (inSight - 1) * rowHeight)
+      element.scrollTop = place - (inSight - 1) * rowHeight;
     changed();
   };
 
@@ -147,7 +154,7 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
             </tr>
           </thead>
           <tbody>
-            <tr aria-hidden="true" style={{ height: `${first * ROW_HEIGHT}px` }} />
+            <tr aria-hidden="true" style={{ height: `${first * rowHeight}px` }} />
             {rows.map((row) => {
               const values = rowAt(tab, run, index, row);
               return (
@@ -176,7 +183,7 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
                 </tr>
               );
             })}
-            <tr aria-hidden="true" style={{ height: `${(result.rows - last) * ROW_HEIGHT}px` }} />
+            <tr aria-hidden="true" style={{ height: `${(result.rows - last) * rowHeight}px` }} />
           </tbody>
         </table>
         {!result.rows && run.state !== "running" && <p class="query-hint">The query gave no rows.</p>}
