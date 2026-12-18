@@ -135,7 +135,7 @@ func (results *verifyResults) nothingChecked(database string, at time.Time, why 
 // could not, for the view. A refused certificate is a difference V6 found, not
 // merely a check that could not be made.
 func (c *Core) openVerifySession(ctx context.Context, capture *verifyCapture, evidence *checkResult) (m.Conn, string) {
-	if capture.password == "" {
+	if capture.password == "" && !capture.profile.WindowsAuth && capture.profile.Engine != m.EngineSQLite {
 		stored, found, err := c.storedPassword(capture.profile.ID, accountOf(capture.profile))
 		if err != nil || !found {
 			return nil, "Verify opens a new session and needs the password; connect again and enter it."

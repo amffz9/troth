@@ -78,6 +78,11 @@ SQLite connection is a file: give its whole path, or choose it with
 **Browse…**. It has no address, login, password or certificate. Troth opens
 the file and never creates one.
 
+For SQL Server on Windows, select **Windows authentication** to connect with
+your current Windows account. The server must grant that account access.
+Saving this choice removes the previous SQL password for that connection.
+The certificate policy still applies. Use the server's DNS name for Kerberos.
+
 Two more settings are off unless you choose them:
 
 - **Disconnect when not used** ends the connection after so many minutes in
@@ -132,7 +137,9 @@ only what is selected.
 - **Changes** open a transaction, which you commit or roll back. Closing the tab
   asks first. Closing Troth asks too. Losing the connection rolls it back. You can
   also choose to keep each change at once, or to open a transaction before every
-  statement, also one that reads. A `COMMIT` in your own text counts as yours.
+  statement, also one that reads. MySQL and MariaDB keep many schema changes
+  immediately. Troth blocks starting another transaction over pending edits
+  in the protected modes because that would commit the edits. A `COMMIT` in your own text counts as yours.
   Troth does not send a text that goes on changing after it in the same batch,
   because that would be kept without asking. A rollback does not take back what
   `NEXT VALUE FOR` or an identity column has counted.

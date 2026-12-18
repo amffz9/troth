@@ -82,6 +82,9 @@ func (c *conn) driverConfig(database string) (msdsn.Config, error) {
 	settings.Set("connection timeout", "0") // deadlines come from the call's context
 	settings.Set("disableretry", "true")
 	settings.Set("protocol", "tcp")
+	if c.profile.WindowsAuth {
+		settings.Set("authenticator", "winsspi")
+	}
 	address := url.URL{Scheme: "sqlserver", Host: net.JoinHostPort(c.profile.Host, strconv.Itoa(c.profile.Port)), RawQuery: settings.Encode()}
 	config, err := msdsn.Parse(address.String())
 	if err != nil {

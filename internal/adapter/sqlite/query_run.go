@@ -112,13 +112,13 @@ func (q *querySession) runBatch(ctx context.Context, batch string, values map[st
 			if statement != 0 {
 				sqlite3.Xsqlite3_finalize(h.tls, statement)
 			}
-			receive.Message(model.QueryMessage{Text: "SQLite stopped reading the text here; it holds a character SQLite does not read past, such as NUL", Error: true, Line: lineAt(batch, offset)})
+			receive.Message(model.QueryMessage{Text: "SQLite stopped reading the text here; it holds a character SQLite does not read past, such as NUL", Error: true, StatementStart: offset + 1, Line: lineAt(batch, offset)})
 			return nil
 		}
 		if statement != 0 {
 			if missing, rc := h.bind(statement, values); missing != "" || rc != sqlite3.SQLITE_OK {
 				sqlite3.Xsqlite3_finalize(h.tls, statement)
-				message := model.QueryMessage{Text: "no value was given for the parameter " + missing, Error: true, Line: lineAt(batch, firstTokenAt(batch, offset))}
+				message := model.QueryMessage{Text: "no value was given for the parameter " + missing, Error: true, StatementStart: offset + 1, Line: lineAt(batch, firstTokenAt(batch, offset))}
 				if rc != sqlite3.SQLITE_OK {
 					message = q.failure(batch, offset, rc)
 				}
@@ -183,7 +183,7 @@ func (q *querySession) failure(batch string, start int, rc int32) model.QueryMes
 	if offset >= 0 && start+offset <= len(batch) {
 		at = start + offset
 	}
-	return model.QueryMessage{Text: message, Error: true, Number: code, Line: lineAt(batch, at)}
+	return model.QueryMessage{Text: message, Error: true, Number: code, StatementStart: start + 1, Line: lineAt(batch, at)}
 }
 
 // firstTokenAt is where the statement that begins at start has its first

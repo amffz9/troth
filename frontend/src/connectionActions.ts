@@ -138,6 +138,7 @@ export function chooseEngine(tab: ConnectionTab, id: string) {
   const engine = engineOf(id);
   if (!engine) return;
   tab.draft.engine = engine.id;
+  if (engine.id !== "sqlserver") delete tab.draft.windowsAuth;
   if (!tab.portTyped) tab.draft.port = engine.defaultPort ? String(engine.defaultPort) : "";
   changed();
 }

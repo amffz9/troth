@@ -105,9 +105,16 @@ func keptUnasked(d *sqltext.Dialect, text string, open bool) []sqltext.Finding {
 		committing := use.inOpen
 		if committing == nil && open {
 			committing = use.atOnce
+			if committing == nil {
+				committing = use.restart
+			}
 		}
 		if committing != nil {
 			first := committing.Tokens[0]
+			if beginsTransaction(*committing) {
+				findings = append(findings, sqltext.Finding{Start: first.Start, End: first.End, Message: "MySQL commits the open transaction before starting another. Commit or roll back first."})
+				continue
+			}
 			findings = append(findings, sqltext.Finding{Start: first.Start, End: first.End,
 				Message: fmt.Sprintf("MySQL commits the open transaction before %s, and keeps %s at once. Commit or roll back first, or choose “Keep each change at once”.", committing.First, committing.First)})
 		}

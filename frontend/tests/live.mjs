@@ -98,7 +98,7 @@ async function queries() {
   await waitForSuggestion(page, "dbo.Customers AS c ON c.Id = o.CustomerId");
   await page.press("Escape");
 
-  // Nobody has said what this connection is, so it counts as live, and sa could change it.
+  // New connections are read-only by default, even when sa could make changes.
   await write(page, "SELECT DB_NAME() AS place");
   await page.press("Enter", ["Ctrl"]);
   await pressButton(page, ".query-bar .btn", "Allow for this session");
@@ -111,14 +111,10 @@ async function queries() {
   assert.match(await page.text(".run-messages"), /Nothing was sent to the server/);
   await askGo("check that there are 0 customers");
 
-  await command(page, "Environment: dev", "throwaway,");
+  await command(page, "Queries: Allow changes", "throwaway,");
   await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
-  await pressButton(page, ".question .btn", "Make it dev");
-  await page.waitFor(
-    `!/live/.test(document.getElementById('query-run').textContent)`,
-    30000,
-    "a dev database",
-  );
+  await pressButton(page, ".question .btn", "Allow changes");
+  await page.waitFor(`!!document.getElementById('query-mode')`, 30000, "changes allowed");
   await run(page, "INSERT INTO dbo.Customers VALUES (1), (2)");
   await page.waitFor(`document.querySelector('.query-transaction')?.textContent.includes('2 rows changed')`);
   await page.press("Enter", ["Ctrl", "Shift"]);

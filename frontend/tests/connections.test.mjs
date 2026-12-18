@@ -52,6 +52,16 @@ describe("The engine in the connection form", { skip }, () => {
     assert.deepEqual(await page.eval(`[...${field("conn-engine")}.options].map(o => o.textContent)`), listed);
     assert.equal(await value(page, "conn-port"), "1433");
 
+    if (process.platform === "win32") {
+      await typeInto(page, "conn-password", "discard");
+      await page.eval('document.getElementById("conn-windows-auth").click()');
+      await page.waitFor('!document.getElementById("conn-password")');
+      assert.equal(await exists(page, "conn-login"), false);
+      assert.equal(await exists(page, "conn-save-password"), false);
+      await page.eval('document.getElementById("conn-windows-auth").click()');
+      await page.waitFor('!!document.getElementById("conn-password")');
+      assert.equal(await value(page, "conn-password"), "");
+    }
     await choose(page, "conn-engine", "PostgreSQL");
     await page.waitFor(`${field("conn-port")}.value === '5432'`, 2000, "the port of PostgreSQL");
     assert.equal(await labelOf(page, "conn-login"), "PostgreSQL login");

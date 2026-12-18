@@ -64,7 +64,16 @@ const fileName = (path: string) => path.trim().split(/[\\/]/).pop() ?? "";
 /** Exactly as typed, without the fields left empty. */
 const typedNames = (names: string[]) => [...new Set(names.filter((name) => name.trim() !== ""))];
 
-const routeFields = ["engine", "file", "host", "port", "tlsName", "tlsPolicy", "user"] as const;
+const routeFields = [
+  "engine",
+  "file",
+  "host",
+  "port",
+  "tlsName",
+  "tlsPolicy",
+  "user",
+  "windowsAuth",
+] as const;
 const otherFields = [
   "label",
   "colour",

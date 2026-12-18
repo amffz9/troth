@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"maps"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,6 +79,9 @@ func (a *Adapter) Open(ctx context.Context, profile model.Profile, password stri
 	if err := checkProfile(profile); err != nil {
 		return nil, err
 	}
+	if profile.WindowsAuth {
+		password = ""
+	}
 	tlsName := profile.TLSName
 	if tlsName == "" {
 		tlsName = profile.Host
@@ -142,7 +146,11 @@ func checkProfile(profile model.Profile) *model.Error {
 	if profile.PinnedCert != "" && profile.TLSPolicy != model.TLSPinFirstUse {
 		return &model.Error{Kind: model.ErrTLS, Message: "a pinned certificate is set but the policy is not pin-first-use"}
 	}
-	if profile.User == "" {
+	if profile.WindowsAuth {
+		if runtime.GOOS != "windows" || profile.User != "" {
+			return refused("Windows authentication requires the current Windows account")
+		}
+	} else if profile.User == "" {
 		return refused("no login name in the profile")
 	}
 	return nil

@@ -86,6 +86,32 @@ SELECT count(*) AS n FROM q`),
 	)
 }
 
+type errorPosition struct {
+	recorder
+	failure model.QueryMessage
+}
+
+func (r *errorPosition) Message(msg model.QueryMessage) {
+	if msg.Error {
+		r.failure = msg
+	}
+	r.recorder.Message(msg)
+}
+
+func TestPartialDDLPosition(t *testing.T) {
+	c := openConn(t, newFile(t, "partial.db", "CREATE TABLE t(a)"))
+	session := openSession(t, c, false)
+	const first = "ALTER TABLE t ADD COLUMN café TEXT;"
+	r := &errorPosition{}
+	if err := session.Run(testContext(t), first+" SELECT * FROM missing; DROP TABLE t;", r); err != nil {
+		t.Fatal(err)
+	}
+	if r.failure.Line != 1 || r.failure.StatementStart != len(first)+1 {
+		t.Fatalf("incorrect statement position: %+v", r.failure)
+	}
+	wantLines(t, run(t, session, "SELECT café FROM t"), "columns café TEXT")
+}
+
 func TestErrorInTheMiddleStopsTheBatch(t *testing.T) {
 	c := openConn(t, newFile(t, "error.db", "CREATE TABLE t(a)"))
 	session := openSession(t, c, false)

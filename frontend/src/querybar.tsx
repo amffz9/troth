@@ -17,7 +17,7 @@ import { counted, shownKeys } from "./words";
 export const modes: Record<TransactionMode, { label: string; why: string }> = {
   ask: {
     label: "Ask before keeping changes",
-    why: "A statement that changes data opens a transaction. Nothing is kept until you press Commit.",
+    why: "Troth opens a transaction for data changes. SQL that commits explicitly and some MySQL or MariaDB statements can commit immediately.",
   },
   each: {
     label: "Keep each change at once",
@@ -25,7 +25,7 @@ export const modes: Record<TransactionMode, { label: string; why: string }> = {
   },
   manual: {
     label: "Manual",
-    why: "The first statement opens a transaction, also one that only reads. It ends with Commit or Rollback.",
+    why: "Troth starts a transaction even for reads. Some MySQL or MariaDB statements commit immediately.",
   },
 };
 

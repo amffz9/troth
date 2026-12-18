@@ -79,6 +79,24 @@ func TestGateOnOtherEngines(t *testing.T) {
 	}
 }
 
+func TestMySQLRestart(t *testing.T) {
+	target := targetOf(m.EngineMySQL, false)
+	for _, start := range []string{"BEGIN", "START TRANSACTION"} {
+		if len(refusals(target, api.AskBeforeKeeping, true, start)) == 0 ||
+			len(refusals(target, api.AskBeforeKeeping, false, "INSERT INTO t VALUES (1); "+start)) == 0 ||
+			len(refusals(target, api.AskBeforeKeeping, false, start)) != 0 {
+			t.Errorf("unexpected transaction policy for %s", start)
+		}
+	}
+}
+
+func TestSQLitePartialBatch(t *testing.T) {
+	b := sqltext.SQLite.Batches("CREATE TABLE t(id INT); SELECT * FROM missing;")[0]
+	if ran := ranInBatch(b, true, nil, 1, len("CREATE TABLE t(id INT);")+1); len(ran) != 1 || ran[0].First != "CREATE" {
+		t.Fatalf("ran %v", ran)
+	}
+}
+
 // Row edits and following a key write each engine's SQL (review S2).
 func TestEditsWriteEachEngine(t *testing.T) {
 	for _, engine := range []string{m.EnginePostgres, m.EngineSQLite, m.EngineMySQL} {

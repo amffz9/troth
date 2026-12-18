@@ -11,9 +11,14 @@ import (
 // sent to another, also when the profile is edited while it is on its way.
 // Another port alone is the same account: a recreated container usually comes
 // back on another port.
-type account struct{ host, user string }
+type account struct {
+	host, user  string
+	windowsAuth bool
+}
 
-func accountOf(settings m.Profile) account { return account{settings.Host, settings.User} }
+func accountOf(settings m.Profile) account {
+	return account{settings.Host, settings.User, settings.WindowsAuth}
+}
 
 var errAccountChanged = errors.New("the connection's host or login was changed meanwhile; connect again")
 

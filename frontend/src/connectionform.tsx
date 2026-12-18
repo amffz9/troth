@@ -123,7 +123,7 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
             type="checkbox"
             id="conn-read-only"
             label="Read-only"
-            explanation="Troth sends only statements that read. Turn this off to let queries change data: a change then waits in a transaction until you commit it."
+            explanation="Troth sends only statements that read. Turn this off to allow changes. Some MySQL and MariaDB statements commit immediately."
             checked={!draft.allowChanges}
             onChange={(isReadOnly) => set({ allowChanges: !isReadOnly })}
           />
@@ -131,36 +131,54 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
         </Group>
         {!fileBased && (
           <Group title="Login">
-            <div class="field-row">
-              <TextField
-                {...field("user")}
-                label={`${engine?.name ?? "Server"} login`}
-                value={draft.user}
-                onInput={(user) => set({ user })}
-              />
-              <TextField
-                {...field("password")}
-                label="Password"
-                isSecret
-                value={tab.password}
-                onInput={(password) => {
-                  tab.password = password;
-                  changed();
+            {draft.engine === "sqlserver" && (state.info?.platform.os === "windows" || draft.windowsAuth) && (
+              <Choice
+                type="checkbox"
+                id="conn-windows-auth"
+                label="Windows authentication"
+                explanation="Use the current Windows account. Saving removes any stored SQL password for this connection."
+                checked={!!draft.windowsAuth}
+                onChange={(enabled) => {
+                  tab.password = "";
+                  tab.savePassword = false;
+                  set({ windowsAuth: enabled || undefined, user: "" });
                 }}
-                hint={passwordHint(saved, draft)}
               />
-            </div>
-            <Choice
-              type="checkbox"
-              id="conn-save-password"
-              label={`Keep the password in ${credentialStore()}`}
-              explanation="Without this, a password typed here is forgotten when Troth closes, and one kept earlier is removed."
-              checked={tab.savePassword}
-              onChange={(isKept) => {
-                tab.savePassword = isKept;
-                changed();
-              }}
-            />
+            )}
+            {!draft.windowsAuth && (
+              <>
+                <div class="field-row">
+                  <TextField
+                    {...field("user")}
+                    label={`${engine?.name ?? "Server"} login`}
+                    value={draft.user}
+                    onInput={(user) => set({ user })}
+                  />
+                  <TextField
+                    {...field("password")}
+                    label="Password"
+                    isSecret
+                    value={tab.password}
+                    onInput={(password) => {
+                      tab.password = password;
+                      changed();
+                    }}
+                    hint={passwordHint(saved, draft)}
+                  />
+                </div>
+                <Choice
+                  type="checkbox"
+                  id="conn-save-password"
+                  label={`Keep the password in ${credentialStore()}`}
+                  explanation="Without this, a password typed here is forgotten when Troth closes, and one kept earlier is removed."
+                  checked={tab.savePassword}
+                  onChange={(isKept) => {
+                    tab.savePassword = isKept;
+                    changed();
+                  }}
+                />
+              </>
+            )}
           </Group>
         )}
         {!fileBased && (

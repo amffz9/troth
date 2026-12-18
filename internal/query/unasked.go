@@ -25,6 +25,7 @@ type transactionUse struct {
 	// (unasked_others.go). atOnce is the first of them, and inOpen the first
 	// that the batch itself sends inside a transaction it uses.
 	atOnce, inOpen *sqltext.Statement
+	restart        *sqltext.Statement // MySQL BEGIN or START TRANSACTION also commits prior work.
 }
 
 type lateChange struct{ change, end sqltext.Statement }

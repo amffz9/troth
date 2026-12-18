@@ -38,9 +38,9 @@ func (c *Core) Connect(ctx context.Context, profileID m.ProfileID, password stri
 	profile.operationMu.Lock()
 	defer profile.operationMu.Unlock()
 
-	// A file has no login, so nothing is asked for and nothing is stored.
+	// Files and Windows integrated authentication do not use stored passwords.
 	sessionPassword := ""
-	if !engine.FileBased {
+	if !engine.FileBased && !account.windowsAuth {
 		var askView api.ConnectionView
 		sessionPassword, askView, err = c.passwordFor(profile, account, password)
 		if err != nil || sessionPassword == "" {
@@ -73,7 +73,7 @@ func (c *Core) Connect(ctx context.Context, profileID m.ProfileID, password stri
 		c.mu.Unlock()
 		return view, nil
 	}
-	if password != "" {
+	if password != "" && !account.windowsAuth {
 		profile.password = password
 	}
 	profile.conn = conn
@@ -139,7 +139,7 @@ func (c *Core) openFailedLocked(profile *profileState, err error) {
 	var modelErr *m.Error
 	if errors.As(err, &modelErr) && modelErr.Kind == m.ErrLoginRefused {
 		profile.password = ""
-		profile.needsPassword = true
+		profile.needsPassword = !profile.settings.WindowsAuth
 	}
 	c.emitLocked(profile.settings.ID, "", nil)
 }

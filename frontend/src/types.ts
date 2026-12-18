@@ -50,6 +50,7 @@ export interface Profile {
   tlsPolicy: TLSPolicy;
   pinnedCert?: string;
   user: string;
+  windowsAuth?: boolean;
   /** Lets queries change data. Without it the connection is read-only. */
   allowChanges?: boolean;
   /** A word of the user's own, shown beside the name. It decides nothing. */

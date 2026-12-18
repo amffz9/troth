@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -10,6 +11,43 @@ import (
 	"troth/internal/core/fake"
 	m "troth/internal/model"
 )
+
+func TestWindowsAuthentication(t *testing.T) {
+	e := newHarness(t)
+	p := m.Profile{Label: "p", Colour: "c", Glyph: "g", Host: "127.0.0.1", Port: 1500, Engine: m.EnginePostgres, WindowsAuth: true}
+	if _, err := normaliseProfile(p); err == nil {
+		t.Fatal("Windows auth accepted for PostgreSQL")
+	}
+	p.Engine = m.EngineSQLServer
+	if runtime.GOOS != "windows" {
+		if _, err := normaliseProfile(p); err == nil {
+			t.Fatal("Windows auth accepted outside Windows")
+		}
+		return
+	}
+	server := fake.NewServer(e.clock, "s", "current", "")
+	server.AddDB("Billing", "g", "c")
+	e.adapter.Route(p.Host, p.Port, server)
+	p.WindowsAuth, p.User = false, "sa"
+	old, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: p, Password: "previous", SavePassword: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ID, p.WindowsAuth = old.Profile.ID, true
+	view, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: p, Password: "ignored", SavePassword: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Profile.User != "" || view.NeedsPassword {
+		t.Fatal("SQL credentials still active")
+	}
+	if _, found, _ := e.creds.Get(p.ID); found {
+		t.Fatal("retained SQL password")
+	}
+	if got := e.connect(p.ID); got.Transport != api.Connected {
+		t.Fatal(got.Message)
+	}
+}
 
 func TestPasswordNotStoredInConfig(t *testing.T) {
 	e := newHarness(t)

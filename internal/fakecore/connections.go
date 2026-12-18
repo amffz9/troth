@@ -55,10 +55,16 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 		return api.ConnectionView{}, errors.New("An address is required.")
 	case profile.Port < 1 || profile.Port > 65535:
 		return api.ConnectionView{}, errors.New("The port must be between 1 and 65535.")
-	case profile.User == "":
+	case profile.User == "" && !profile.WindowsAuth:
 		return api.ConnectionView{}, errors.New("A login is required.")
 	}
 	profile.Engine = engine.ID
+	if profile.WindowsAuth {
+		if engine.ID != m.EngineSQLServer {
+			return api.ConnectionView{}, errors.New("Windows authentication requires SQL Server.")
+		}
+		profile.User, input.Password, input.SavePassword = "", "", false
+	}
 	if profile.TLSPolicy == "" && !engine.FileBased {
 		profile.TLSPolicy = m.TLSPinFirstUse
 	}
@@ -68,6 +74,10 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 			return api.ConnectionView{}, err
 		}
 		routeChanged := !sameRoute(conn.profile, profile)
+		if profile.WindowsAuth || conn.profile.WindowsAuth {
+			conn.savedPassword = false
+			conn.needsPassword = !profile.WindowsAuth
+		}
 		conn.profile = profile
 		conn.needsPassword = conn.needsPassword && !engine.FileBased
 		if routeChanged && (conn.transport == api.Connected || conn.transport == api.Connecting) {
@@ -81,7 +91,7 @@ func (f *Fake) SaveConnection(ctx context.Context, input api.ProfileInput) (api.
 	}
 	f.nextID++
 	profile.ID = m.ProfileID(fmt.Sprintf("profile-new-%d", f.nextID))
-	conn := &fakeConnection{profile: profile, transport: api.Disconnected, since: f.now(), needsPassword: !engine.FileBased,
+	conn := &fakeConnection{profile: profile, transport: api.Disconnected, since: f.now(), needsPassword: !engine.FileBased && !profile.WindowsAuth,
 		savedPassword: input.SavePassword && input.Password != "", onConnect: connectNewProfile}
 	f.conns = append(f.conns, conn)
 	f.emit(api.Event{Profile: profile.ID})
@@ -109,7 +119,7 @@ func isDrivePath(file string) bool {
 
 // sameRoute reports whether two profiles reach the same server in the same way.
 func sameRoute(a, b m.Profile) bool {
-	return a.Engine == b.Engine && a.File == b.File && a.Host == b.Host && a.Port == b.Port && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
+	return a.Engine == b.Engine && a.File == b.File && a.Host == b.Host && a.Port == b.Port && a.WindowsAuth == b.WindowsAuth && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
 }
 
 func (f *Fake) DeleteConnection(ctx context.Context, id m.ProfileID) error {

@@ -81,16 +81,20 @@ func addConnectionFields(view *api.DetailsView, profile *profileState) {
 func addRouteFields(view *api.DetailsView, profile *profileState) {
 	settings := profile.settings
 	addField(view, "Address", net.JoinHostPort(settings.Host, strconv.Itoa(settings.Port)))
+	login := settings.User
+	if settings.WindowsAuth {
+		login = "Windows authentication"
+	}
 	if server := profile.server; server != nil {
 		addField(view, "Peer", orNone(server.PeerAddress))
 		addField(view, "Server name", server.ServerName)
 		addField(view, "Version", strings.TrimSpace(server.Version+" "+server.Edition))
-		addField(view, "Login", settings.User)
+		addField(view, "Login", login)
 		addField(view, "Principal", server.Principal)
 		addField(view, "TLS", orNone(server.TLSState))
 		addField(view, "Certificate seen", orNone(server.CertSHA256))
 	} else {
-		addField(view, "Login", settings.User)
+		addField(view, "Login", login)
 	}
 	addField(view, "TLS policy", string(settings.TLSPolicy))
 	if settings.TLSPolicy == m.TLSTrustAnyway {

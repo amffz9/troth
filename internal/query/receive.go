@@ -55,8 +55,9 @@ type receiver struct {
 
 	// For what the batch changed of structure (structure.go): whether it was
 	// sent, and the line of its first error, -1 if that has no place in it.
-	reached   bool
-	errorLine int
+	reached    bool
+	errorLine  int
+	errorStart int
 }
 
 var _ m.QueryReceiver = (*receiver)(nil)
@@ -191,6 +192,7 @@ func (r *receiver) Message(message m.QueryMessage) {
 	r.end()
 	r.errorSeen = r.errorSeen || message.Error
 	if message.Error && r.errorLine == 0 {
+		r.errorStart = message.StatementStart
 		r.errorLine = -1
 		if message.Line > 0 && message.Procedure == "" {
 			r.errorLine = message.Line

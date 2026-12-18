@@ -19,7 +19,7 @@ export function askBeforeAllowingChanges(
   if (!wasReadOnly || isReadOnly) return run();
   ask({
     title: `Queries will be able to change data in ${name}`,
-    text: "It is read-only now. A change will still wait in a transaction until you commit it, unless you choose otherwise in the query.",
+    text: "It is read-only now. Check the transaction mode before running a query. Some MySQL and MariaDB statements commit immediately.",
     safe: "Keep it read-only",
     answer: { label: "Allow changes", run },
     stillOpen,

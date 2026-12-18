@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -95,7 +96,11 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 	if otherAddress {
 		c.dropStructureLocked(profile)
 	}
-	if otherAccount {
+	if settings.WindowsAuth {
+		in.Password, in.SavePassword = "", false
+		profile.needsPassword = false
+	}
+	if otherAccount || settings.WindowsAuth {
 		profile.password = ""
 	}
 	if in.Password != "" {
@@ -122,6 +127,12 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 		return settings, fmt.Errorf("the engine %q is not known to this version", settings.Engine)
 	}
 	settings.Engine = engine.ID
+	if settings.WindowsAuth {
+		if engine.ID != m.EngineSQLServer || runtime.GOOS != "windows" {
+			return settings, errors.New("Windows authentication requires SQL Server on a Windows client")
+		}
+		settings.User = ""
+	}
 	var err error
 	if engine.FileBased {
 		settings, err = normaliseFile(settings)
@@ -161,7 +172,7 @@ func normaliseRoute(settings m.Profile) (m.Profile, error) {
 	if settings.Port < 1 || settings.Port > 65535 {
 		return settings, errors.New("the port must be between 1 and 65535")
 	}
-	if settings.User == "" {
+	if !settings.WindowsAuth && settings.User == "" {
 		return settings, errors.New("a login is required")
 	}
 	settings.TLSPolicy, err = tlsPolicyFor(settings.TLSPolicy)
@@ -242,7 +253,7 @@ func tlsPolicyFor(policy m.TLSPolicy) (m.TLSPolicy, error) {
 // as the same login.
 func sameRoute(a, b m.Profile) bool {
 	return a.Engine == b.Engine && a.File == b.File &&
-		a.Host == b.Host && a.Port == b.Port && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
+		a.Host == b.Host && a.Port == b.Port && a.WindowsAuth == b.WindowsAuth && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
 }
 
 // dropStructureLocked forgets what was read at the address or with the login a

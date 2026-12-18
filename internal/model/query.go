@@ -124,7 +124,8 @@ type QueryMessage struct {
 	Number int
 	// State is the engine's text code, such as PostgreSQL's SQLSTATE 25001;
 	// empty if the engine gave none.
-	State     string
-	Line      int    // within the batch, from 1; 0 if unknown
-	Procedure string // the line is one of this procedure, not of the batch
+	State          string
+	StatementStart int    // first byte of the failing statement in the batch, from 1, or 0 if unknown
+	Line           int    // within the batch, from 1; 0 if unknown
+	Procedure      string // the line is one of this procedure, not of the batch
 }

@@ -33,6 +33,12 @@ func (w *transactionWalk) other(statement sqltext.Statement) {
 	case beginsTransaction(statement):
 		if statement.Dialect() == sqltext.MySQL {
 			// MySQL commits the open transaction first.
+			if w.found.restart == nil {
+				w.found.restart = &statement
+			}
+			if (w.begun > 0 || w.found.uncovered) && w.found.inOpen == nil {
+				w.found.inOpen = &statement
+			}
 			w.ended = &statement
 			clear(w.savepoints)
 		}

@@ -469,7 +469,7 @@ func spRename(tokens []sqltext.Token, database string) []ChangedObject {
 // have. sent tells whether the batch reached the server, runErr is how
 // sending it ended, and errorLine the line of the batch where the server's
 // first error stands: 0 for none, -1 for one whose place is not known.
-func ranInBatch(batch sqltext.Batch, sent bool, runErr error, errorLine int) []sqltext.Statement {
+func ranInBatch(batch sqltext.Batch, sent bool, runErr error, errorLine, errorStart int) []sqltext.Statement {
 	switch {
 	case !sent:
 		return nil
@@ -480,9 +480,17 @@ func ranInBatch(batch sqltext.Batch, sent bool, runErr error, errorLine int) []s
 	}
 	var ran []sqltext.Statement
 	for _, statement := range batch.Statements {
-		lastLine := 1 + strings.Count(batch.Text[:max(0, min(len(batch.Text), statement.End-batch.Start))], "\n")
-		if lastLine >= errorLine {
-			break
+		// SQLite reports the byte where preparation of the failed statement
+		// began, even when several statements occupy the same line.
+		if errorStart > 0 {
+			if statement.End-batch.Start >= errorStart {
+				break
+			}
+		} else {
+			lastLine := 1 + strings.Count(batch.Text[:max(0, min(len(batch.Text), statement.End-batch.Start))], "\n")
+			if lastLine >= errorLine {
+				break
+			}
 		}
 		ran = append(ran, statement)
 	}

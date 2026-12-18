@@ -69,8 +69,9 @@ type Profile struct {
 	TLSName   string    `json:"tlsName,omitempty"`
 	TLSPolicy TLSPolicy `json:"tlsPolicy"`
 	// PinnedCert is the hex SHA-256 of the DER leaf certificate (pin-first-use).
-	PinnedCert string `json:"pinnedCert,omitempty"`
-	User       string `json:"user"`
+	PinnedCert  string `json:"pinnedCert,omitempty"`
+	User        string `json:"user"`
+	WindowsAuth bool   `json:"windowsAuth,omitempty"`
 	// File is the path of the database file, for an engine that has no server.
 	File      string `json:"file,omitempty"`
 	Principal string `json:"principal,omitempty"` // written by version 0.1, not used any more

@@ -58,7 +58,10 @@ export function connectionMenu(connection: ConnectionView): Menu {
           copyItem("Name", profile.label, { keys: "Ctrl+C" }),
           ...(fileBased
             ? [copyItem("File", route)]
-            : [copyItem("Address", route), copyItem("Login", profile.user)]),
+            : [
+                copyItem("Address", route),
+                ...(profile.windowsAuth ? [] : [copyItem("Login", profile.user)]),
+              ]),
           copyItem("Message of the server", connection.message),
           copyItem("Certificate SHA-256", server?.certSha256 || profile.pinnedCert, {
             off: "None is remembered yet",
