@@ -55,10 +55,22 @@ troth
 Troth uses the real core: it reads your saved connections and connects to
 SQL Server when you ask it to.
 
-After you connect, Troth checks every database it may use and reads its names in
+By default, Troth checks every database it may use and reads its names in
 the background: three databases at a time, or one at a time if any of them is
-live or its environment is not set. The details of an object are read when you
-open it. On a live database nothing is read again until you ask for it.
+live or its environment is not set among the selected databases. The details
+of an object are read when you open it.
+
+**Automatic catalog refresh** defaults to dev and staging. You can choose
+manual refresh or opt in for all selected databases, including live. On
+returning to Troth, eligible catalogs at least five minutes old refresh.
+This setting does not change query permissions or rerun your SQL.
+
+Under **Databases** in the connection form, select **Automatically load only
+the databases listed below** to limit catalog loading. Leave the list empty
+to discover databases first, then edit the connection to select the ones
+you want. Save and refresh the server to load them. You can still open other
+databases manually. The selection also limits refresh on focus. It does not
+restrict SQL access, cancel existing work or close open sessions.
 
 ```
 troth --demo
@@ -102,11 +114,17 @@ only what is selected.
   queries first, until you disconnect. Troth cannot see what a function or a
   trigger does, so the safe way is a login that can only read.
 - **Text is kept** in `queries.json` in the settings folder, also of the 50 tabs
-  closed last, so do not write secrets into a query, or turn this off in Settings. Results are
-  never written to disk.
+  closed last. Removing a connection leaves its query texts in history. Turn
+  saving off in Settings before entering sensitive text. If history cannot be
+  read, saving pauses for the session. Copy any new work before restarting.
+  A damaged history file is kept separately as `queries.damaged.json` and
+  automatic saving stays off after recovery. Results are never written to disk.
 
-While a query tab or the explorer is connected, others cannot rename, drop or
-restore that database. Disconnect first.
+Troth reuses a catalog connection per database and releases it after about
+ten idle minutes. Each query tab reuses its own session to preserve temporary
+tables and transactions. Catalog cleanup leaves query tabs alone. Open
+sessions can prevent a rename, drop or restore. Disconnect first if you need
+to release them immediately.
 
 ## When the window warns you
 

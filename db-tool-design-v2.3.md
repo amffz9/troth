@@ -4,6 +4,8 @@ Date: 2026-12-16. Status: stage 1 is built, and of stage 2 the query editor for 
 
 ## How to read this document
 
+See the [workflow review](design/workflow-review.md) for assumptions to revisit before wider use and the [editor proposal](design/editor-plugins.md) for the JetBrains and VS Code experiments. Proposed changes are separate from current behavior.
+
 - **Sections 1 to 9 specify stage 1**, the structure explorer for SQL Server. They replace everything v2.2 says about stage 1.
 - **Section 10 lists the conditions each later stage must meet.** v2.2's text for stages 2 to 5 is draft input for those stages. Where v2.2 conflicts with this document, this document wins.
 - Companions: `troth-v2.3-review-and-solutions.md` (detailed reasoning for all 39 findings), `codex-review.md` (the findings X1 to X39), and v2.2 with its ledger and reviews. These earlier documents are not part of this repository.
@@ -44,7 +46,7 @@ From the user [R]:
 Decided on 2026-12-16. Where they differ from the sections below, they win. Test rows B1 to B4 and U2 below are written for this:
 
 - **The purpose comes first: an object is never filed under the wrong database, and never listed twice.** In the tool that prompted this one, tables of one database appeared under another on the same server. So a check of the server alone is not enough: the database that answered is checked on every read.
-- **No approval step** (built, §3.2 and §3.3). After connecting, every database the login can open loads by itself, live ones included. Each database's identity is remembered, and only a difference is reported. The environment stays, set on the connection with exceptions per database; not set counts as live. Live is not refreshed by itself after the first load.
+- **No approval step** (built, §3.2 and §3.3). By default, every eligible database loads on connection. Profiles can narrow automatic catalog loading to a list of exact names. Discovery and identity checks still cover the server list. Unset counts as live. Automatic refresh defaults to dev and staging and can be changed separately per connection.
 - **What is useful at once is loaded at once:** schemas, objects, columns with types, keys, foreign keys, indexes and parameters, read once for the whole database (built, §4.4). Everything else is read when it is opened, twice and compared as in §5.2.
 - **Levels differ per engine** (not yet built). SQL Server and PostgreSQL have connection, database, schema, object. In MySQL and MariaDB database and schema are the same thing, and one connection reads them all, so each row's own schema name says where it belongs, never the question that was asked. SQLite has file and object, plus attached files. The adapter declares its levels; the core and the window do not assume them.
 - **Each engine gets its own way to a consistent read.** SQL Server does not version its metadata, so a transaction does not help there. PostgreSQL and SQLite (WAL) can use a transaction. MySQL is to be tested.
@@ -101,6 +103,7 @@ A profile is a **route and a credential reference**. It is never evidence of whi
 | TLS policy | Always encrypted. By default the certificate is remembered on first use, wherever the server is, because servers with a self-signed or expired certificate have to work without more settings [R]. The first connection is therefore not protected against another server in between; verifying is the setting for that. If a remembered certificate no longer matches, the login is not sent; both certificates are shown and the user accepts the new one in one action. Accepting says nothing about the databases, which are compared with what is remembered of them as always. Measured: SQL Server without a certificate of its own makes a new one at every start, so a restarted container asks once. Trusting an unverified certificate is an explicit choice with a permanent badge. The adapter always sets both driver options and never relies on defaults. |
 | Login | Reference into the operating system's credential store (§8.1), or asked for each session. Connection strings never appear in logs or errors. |
 | Environment | dev, staging, live, or not set. Not set counts as live. It applies to every database of the connection that has none of its own. |
+| Automatic catalog loading | All eligible databases by default. With onlyLoadNamed enabled, only exact entries in namedDatabases load automatically. An empty selection means discovery only. This also limits refresh on focus. Explicit reads remain available. |
 | Principal | Read from the server on every connect. If it changes, what is held becomes stale and visibility is probed again. |
 
 **Azure cloud service (later).** Use the server's full name, `<server>.database.windows.net`. Microsoft says to always use it in connection strings, and that logins made directly to a private IP address or to the `privatelink` name fail [V]. The peer address is shown as information and is never part of identity, because a gateway sits in between. A changed leaf certificate is not an alarm when the chain and the name verify.
@@ -429,7 +432,7 @@ type Conn interface {
 
 `ReadEvidence` holds the stamp the server returned, and whether the two passes matched. Only the core compares it with what is remembered and decides whether to publish. `Resolution` is found, not visible or missing, or cannot tell.
 
-**Sessions:** one per database, kept open, so the tool never switches databases inside a session and does not log in again for every read. Calls for one database take turns on it. Its settings are sent in a batch of their own before each use: inside the reading batch they make the server compile every statement again (measured: six times slower). That first batch also shows whether a kept session is still alive; a dead one is replaced by a new login before anything is read. Verify opens its own session, and so will each query tab. Entra sign-in and the Azure cloud service wait until a database needs them.
+**Session reuse** avoids repeated logins. Catalog reads share a pool per database with one connection by default. The pool releases idle sessions after ten minutes and reconnects on demand. Each query tab holds its own session so temporary tables and transactions survive between runs. The initial master login needs no SQL batch. Each catalog read applies session settings separately because combining them with the read caused recompilation in earlier measurements. That batch also detects dead connections before a read begins. Verify uses its own session.
 
 **One session per database, or a few for all?** A shared session can read any database with `EXEC [Name].sys.sp_executesql`, which runs in that database and leaves the session where it was. Measured with 20 databases of 300 tables each, three reads at a time, databases already warm: 0.69 s with new sessions for each against 0.58 s with three shared ones on 2022, 0.49 s against 0.36 s on 2019; every later refresh takes about the same or is faster with its own sessions. The lists were identical, also for a login with access to one table per database. Sharing saves too little to give up sessions that can never be in the wrong database. Its one real advantage is that an idle session keeps others from renaming, dropping or restoring its database, which a shared one does not.
 
@@ -497,7 +500,7 @@ The structure, identity and publication rows also run on the oldest dev version 
 | B3 | Reconnect with a login that cannot see the GUID | The same database if its name and creation date match; the GUID stays remembered |
 | B4 | Rename a database | Followed to its new name; nothing read under the old name is shown |
 | B5 | Start B from a copy of A's volume | Treated as the same; the limit is stated in the details panel |
-| B6 | Leave the environment unset | Treated as live: no automatic refresh |
+| B6 | Leave the environment unset | Read-only. No automatic refresh unless explicitly enabled. |
 
 ### Publication
 
