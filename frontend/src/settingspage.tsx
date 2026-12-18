@@ -58,13 +58,20 @@ export function SettingsPage(props: { appState: State }) {
             checked={settings.fullNames}
             onChange={(fullNames) => setSetting("fullNames", fullNames)}
           />
-          <Choice
-            type="checkbox"
-            label="Keep the texts of queries on disk"
-            explanation="So that they are there again after a restart. Turn it off if a text can hold a secret: what is kept is then deleted."
-            checked={keepsQueries}
-            onChange={setKeepsQueries}
-          />
+          {props.appState.queryRestoreFailed ? (
+            <p role="status">
+              Troth could not read query history. Saving is paused until restart. Copy any new queries you
+              need to keep.
+            </p>
+          ) : (
+            <Choice
+              type="checkbox"
+              label="Keep the texts of queries on disk"
+              explanation="So that they are there again after a restart. Turn it off if a text can hold a secret: what is kept is then deleted."
+              checked={keepsQueries}
+              onChange={setKeepsQueries}
+            />
+          )}
         </div>
       </Group>
     </div>

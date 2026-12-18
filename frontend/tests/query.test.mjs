@@ -3,7 +3,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { command, expandBilling, pressButton, session, skip } from "./scene.mjs";
-import { wireInto } from "./wire.mjs";
+import { installInPage, wireInto } from "./wire.mjs";
 import {
   cells,
   editor,
@@ -330,6 +330,26 @@ describe("Changes", { skip }, () => {
     await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
     assert.match(await page.text(".question"), /Query \d+, Query \d+: a transaction is open/);
     await page.press("Escape");
+  });
+});
+
+describe("Unreadable query history", { skip }, () => {
+  let page, demo;
+  eachFresh((started) => ({ page, demo } = started));
+
+  it("keeps open transactions reachable without writing over history", async () => {
+    await newQuery(page);
+    await run(page, "UPDATE dbo.Orders SET Total = 1");
+    await page.waitFor("document.querySelector('.query-transaction')");
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(${installInPage})(); window.__wire.failures.savedQueries = 1;`,
+    });
+    await page.goto(demo.url);
+    await page.waitFor("document.querySelector('.query-transaction')");
+    await page.waitFor("document.body.textContent.includes('Query saving is paused')");
+    await write(page, "SELECT 'leave this in memory'");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.equal(await page.eval("window.__wire.calls.some(call => call.method === 'saveQueries')"), false);
   });
 });
 

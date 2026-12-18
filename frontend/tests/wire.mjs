@@ -5,7 +5,7 @@
 // as a second user of the same database would.
 
 /** Runs in the page. Kept as one function so it can be sent as text. */
-function installInPage() {
+export function installInPage() {
   const realFetch = window.fetch.bind(window);
   const wire = { calls: [], held: [], holding: {}, failures: {}, changes: {}, offline: false };
   window.__wire = wire;

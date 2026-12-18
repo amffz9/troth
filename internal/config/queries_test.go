@@ -66,7 +66,21 @@ func TestDamagedQueriesArePutAside(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, damagedQueries)); err != nil {
 		t.Errorf("the damaged file is gone: %v", err)
 	}
-	if saved, err := store.SavedQueries(); err != nil || len(saved.Queries) != 0 {
+	if saved, err := openStore(t, dir).SavedQueries(); err != nil || !saved.Off || len(saved.Queries) != 0 {
 		t.Errorf("afterwards: %+v, %v", saved, err)
+	}
+}
+
+func TestUnreadableQueriesStayInPlace(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, queriesFile)
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openStore(t, dir).SavedQueries(); err == nil {
+		t.Fatal("expected a read error")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("unreadable path was moved", err)
 	}
 }

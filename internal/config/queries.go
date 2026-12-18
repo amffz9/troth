@@ -25,11 +25,25 @@ func (s *Store) SavedQueries() (m.SavedQueries, error) {
 	defer s.mu.Unlock()
 	saved := m.SavedQueries{Queries: []m.SavedQuery{}}
 	path := filepath.Join(s.dir, queriesFile)
-	if _, err := readDocument(path, &saved); err != nil {
+	found, err := readDocument(path, &saved)
+	if err != nil {
+		// A temporary access failure says nothing about the contents.
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return m.SavedQueries{}, err
+		}
+		if _, statErr := os.Stat(filepath.Join(s.dir, damagedQueries)); !errors.Is(statErr, os.ErrNotExist) {
+			return m.SavedQueries{}, fmt.Errorf("saved query texts could not be read. The previous recovery file was left intact: %w", err)
+		}
 		if moveErr := os.Rename(path, filepath.Join(s.dir, damagedQueries)); moveErr != nil {
 			return m.SavedQueries{}, fmt.Errorf("the saved query texts could not be read, nor put aside: %w", err)
 		}
 		return m.SavedQueries{}, fmt.Errorf("the saved query texts could not be read and were put aside as %s: %w", damagedQueries, err)
+	}
+	if !found {
+		// Lost preferences must not silently enable saving on the next launch.
+		_, statErr := os.Stat(filepath.Join(s.dir, damagedQueries))
+		saved.Off = !errors.Is(statErr, os.ErrNotExist)
 	}
 	return saved, nil
 }

@@ -39,7 +39,7 @@ function saveQueries(): Promise<void> {
 }
 
 async function sendQueries() {
-  if (!isRestored) return; // it would replace texts that nobody has seen yet
+  if (!isRestored || state.queryRestoreFailed) return; // preserve unread texts and any recovery file
   const reply = await invoke("saveQueries", { saved: toSave() });
   if (reply.error && !reply.noAnswer) sayError(reply.error, "saved queries");
 }
@@ -108,10 +108,13 @@ export async function restoreQueries() {
   if (isRestored) return;
   const reply = await invokeHeld<SavedQueries>("savedQueries");
   if (reply.noAnswer) return; // contact.ts comes back here once there is an answer
-  if (reply.error) sayError(reply.error, "saved queries");
+  if (reply.error) {
+    state.queryRestoreFailed = true;
+    sayError(`${reply.error} Query saving is paused until restart.`, "saved queries");
+  }
   isRestored = true;
   const { off = false, queries } = reply.value ?? {};
-  state.keepsQueries = !off;
+  state.keepsQueries = !state.queryRestoreFailed && !off;
   for (const query of queries ?? []) restore(query);
   await takeUpOpenTransactions();
   state.active ??= state.tabs.at(-1)?.id ?? null;

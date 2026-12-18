@@ -170,6 +170,7 @@ export interface State {
   closedQueries: Array<{ tab: QueryTab; closed: string }>;
   /** Whether the program keeps the texts of queries on disk. */
   keepsQueries: boolean;
+  queryRestoreFailed: boolean;
   selected: string | null;
   area: "tree" | "content";
   detailsOpen: boolean;
@@ -211,6 +212,7 @@ export const state: State = {
   closed: [],
   closedQueries: [],
   keepsQueries: true,
+  queryRestoreFailed: false,
   selected: null,
   area: "tree",
   detailsOpen: false,
