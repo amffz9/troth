@@ -49,13 +49,21 @@ const (
 	TLSTrustAnyway TLSPolicy = "trust-unverified" // explicit choice, permanent badge
 )
 
+// The engines a profile can name.
+const (
+	EngineSQLServer = "sqlserver"
+	EnginePostgres  = "postgres"
+	EngineMySQL     = "mysql" // also MariaDB
+	EngineSQLite    = "sqlite"
+)
+
 // Profile is a route plus a credential reference. It is never evidence of identity.
 type Profile struct {
 	ID        ProfileID `json:"id"`
 	Label     string    `json:"label"`
 	Colour    string    `json:"colour"`
 	Glyph     string    `json:"glyph"`
-	Engine    string    `json:"engine"` // "sqlserver"
+	Engine    string    `json:"engine"` // one of the Engine constants
 	Host      string    `json:"host"`   // IP literal or DNS name; "localhost" is refused
 	Port      int       `json:"port"`
 	TLSName   string    `json:"tlsName,omitempty"`
@@ -63,7 +71,9 @@ type Profile struct {
 	// PinnedCert is the hex SHA-256 of the DER leaf certificate (pin-first-use).
 	PinnedCert string `json:"pinnedCert,omitempty"`
 	User       string `json:"user"`
-	Principal  string `json:"principal,omitempty"` // written by version 0.1, not used any more
+	// File is the path of the database file, for an engine that has no server.
+	File      string `json:"file,omitempty"`
+	Principal string `json:"principal,omitempty"` // written by version 0.1, not used any more
 	// AllowChanges lets queries change data. Without it the connection is
 	// read-only, which is how a new one starts. A database can have an
 	// exception of its own.
