@@ -99,7 +99,11 @@ var dispatchCases = map[string]dispatchCase{
 	"exportResult":        {args: `{"query":"q","wanted":{"run":1,"result":2,"format":"csv","path":"/x.csv","replace":true,"bom":true,"table":"t"}}`, call: "ExportResult(q, 1, 2, csv, /x.csv, true, true, t)", reply: `"note":"ExportResult"`, fails: true},
 	"resultText":          {args: `{"query":"q","wanted":{"run":1,"result":2,"format":"json"}}`, call: "ResultText(q, 1, 2, json)", reply: `"note":"ResultText"`, fails: true},
 	"chooseExportFile":    {args: `{"format":"csv","name":"Orders"}`, reply: `"noDialog":true`}, // no dialog without a desktop window
-	"closeWindow":         {args: `null`},                                                       // for the window itself: closing_test.go
+	"changeOptions":       {args: `{"profile":"p","database":"d"}`, call: "ChangeOptions(p, d)", reply: `"database":"ChangeOptions"`, fails: true},
+	"planChange":          {args: `{"profile":"p","database":"d","change":{"kind":"add-column","table":{"db":"d","class":"table","id":"7"},"addColumn":{"name":"C","type":"int","nullable":true}}}`, call: "PlanChange(p, d, add-column, 7, C int)", reply: `"title":"PlanChange"`, fails: true},
+	"runPlan":             {args: `{"plan":"x"}`, call: "RunPlan(x)", reply: `"summary":"RunPlan"`, fails: true},
+	"discardPlan":         {args: `{"plan":"x"}`, call: "DiscardPlan(x)", fails: true},
+	"closeWindow":         {args: `null`}, // for the window itself: closing_test.go
 	"warnings":            {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
 }
 
@@ -161,6 +165,7 @@ func TestRefusesUnknownMethodsFieldsAndTrailingContent(t *testing.T) {
 		{"no text", "runQuery", `{"query":"q"}`, "missing query text"},
 		{"no text for parameters", "queryParameters", `{"query":"q"}`, "missing query text"},
 		{"no change", "editRow", `{"query":"q"}`, "missing change"},
+		{"no structure change", "planChange", `{"profile":"p","database":"d"}`, "missing change"},
 		{"a field of the path", "resultText", `{"query":"q","wanted":{"run":1},"path":"/x"}`, "Malformed"},
 		{"neither commit nor rollback", "endTransaction", `{"query":"q"}`, "missing whether to commit"},
 	}

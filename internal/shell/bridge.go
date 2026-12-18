@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"troth/internal/api"
+	"troth/internal/change"
 	m "troth/internal/model"
 	"troth/internal/platform"
 )
@@ -156,6 +157,14 @@ type (
 	followKeyArgs struct {
 		Query  api.QueryID      `json:"query"`
 		Wanted api.FollowWanted `json:"wanted"`
+	}
+	planChangeArgs struct {
+		Profile  m.ProfileID    `json:"profile"`
+		Database m.DatabaseID   `json:"database"`
+		Change   *change.Change `json:"change"`
+	}
+	planArgs struct {
+		Plan api.PlanID `json:"plan"`
 	}
 	editRowArgs struct {
 		Query api.QueryID  `json:"query"`
@@ -328,6 +337,37 @@ var methods = map[string]method{
 	"chooseExportFile": takes(func(ctx context.Context, b *Bridge, args chooseExportFileArgs) (any, error) {
 		return b.chooseExportFile(ctx, args)
 	}),
+	"changeOptions": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
+		changes, err := b.changes()
+		if err != nil {
+			return nil, err
+		}
+		return changes.ChangeOptions(ctx, args.Profile, args.Database)
+	}),
+	"planChange": takes(func(ctx context.Context, b *Bridge, args planChangeArgs) (any, error) {
+		if args.Change == nil {
+			return nil, errors.New("missing change")
+		}
+		changes, err := b.changes()
+		if err != nil {
+			return nil, err
+		}
+		return changes.PlanChange(ctx, args.Profile, args.Database, *args.Change)
+	}),
+	"runPlan": takes(func(ctx context.Context, b *Bridge, args planArgs) (any, error) {
+		changes, err := b.changes()
+		if err != nil {
+			return nil, err
+		}
+		return changes.RunPlan(ctx, args.Plan)
+	}),
+	"discardPlan": takes(func(ctx context.Context, b *Bridge, args planArgs) (any, error) {
+		changes, err := b.changes()
+		if err != nil {
+			return nil, err
+		}
+		return nil, changes.DiscardPlan(ctx, args.Plan)
+	}),
 
 	"closeWindow": takes(func(_ context.Context, b *Bridge, _ noArgs) (any, error) {
 		b.closeWindow()
@@ -336,6 +376,15 @@ var methods = map[string]method{
 	"warnings": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
 		return b.core.Warnings(ctx), nil
 	}),
+}
+
+// changes is the core's side of structure changes (api.Changes); a core
+// without it cannot change structure.
+func (b *Bridge) changes() (api.Changes, error) {
+	if changes, ok := b.core.(api.Changes); ok {
+		return changes, nil
+	}
+	return nil, errors.New("this version cannot change structure")
 }
 
 // errMalformed is what decoding returns; Invoke adds the method's name.

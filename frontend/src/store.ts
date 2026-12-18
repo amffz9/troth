@@ -5,8 +5,10 @@
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import type { ConnectionDraft } from "./connectionDraft";
+import type { ChangeDraft } from "./changedraft";
 import type {
   CertificateChange,
+  ChangeOptions,
   ConnectionView,
   DatabaseView,
   DetailsView,
@@ -14,6 +16,8 @@ import type {
   NamesView,
   ObjectKey,
   ObjectView,
+  PlanOutcome,
+  PlanView,
   QueryView,
   VerifyView,
 } from "./types";
@@ -134,8 +138,26 @@ export interface QueryTab {
   /** The marked value of the result that is shown. */
   cell: { row: number; column: number };
 }
+/** A change of structure: its form, then the plan the program wrote, then how it ended. See changeActions.ts. */
+export interface ChangeTab {
+  id: string;
+  kind: "change";
+  profile: string;
+  db: string;
+  /** The table it is about, and its name in full; none for a new table. */
+  table?: ObjectKey;
+  tableName?: string;
+  title: string;
+  draft: ChangeDraft;
+  options?: ChangeOptions;
+  plan?: PlanView;
+  outcome?: PlanOutcome;
+  error?: string;
+  busy: boolean;
+}
 export type Tab =
   | ObjectTab
+  | ChangeTab
   | OverviewTab
   | AttentionTab
   | SettingsTab
@@ -329,6 +351,8 @@ export function tabPlace(tab: Tab): Place | undefined {
     case "overview":
     case "verify":
       return { profile: tab.profile, db: tab.db };
+    case "change":
+      return { profile: tab.profile, db: tab.db, key: tab.table };
     case "query":
       return { profile: tab.profile, db: tab.db, key: tab.rowsOf };
     case "certificate":

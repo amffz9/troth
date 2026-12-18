@@ -1,0 +1,250 @@
+// Changing structure: a form, then the plan with its warnings, its database
+// and its exact SQL, then Run. The demo pretends to run and changes its own
+// structure, so the page of the table shows the result.
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { command, expandBilling, isOpen, openRow, pressButton, session, skip } from "./scene.mjs";
+import { textIn } from "./queryscene.mjs";
+
+/** A fresh window before all tests of a group, closed after them. The clipboard is the test's own. */
+function eachFresh(use) {
+  let started;
+  before(async () => {
+    started = await session();
+    await started.page.eval(
+      `navigator.clipboard.writeText = async (text) => void (window.__copied = text); undefined`,
+    );
+    use(started);
+  });
+  after(async () => {
+    const { consoleErrors, cspViolations } = started?.page ?? {};
+    await started?.stop();
+    assert.deepEqual([consoleErrors, cspViolations], [[], []]);
+  });
+}
+
+const fieldValue = (id, value) =>
+  `(() => { const field = document.getElementById(${JSON.stringify(id)}); field.focus(); field.select(); return true; })()`;
+
+/** Types into a field of the form, as a user would. */
+async function fill(page, id, text) {
+  await page.waitFor(`!!document.getElementById(${JSON.stringify(id)})`, 5000, `the field ${id}`);
+  await page.eval(fieldValue(id, text));
+  await page.type(text);
+}
+
+/** Goes to an open tab by its exact name, through the list of actions. */
+async function goToTab(page, name) {
+  await page.press("p", ["Ctrl", "Shift"]);
+  await page.waitFor(`document.activeElement?.id === 'palette-input'`, 3000, "action input focused");
+  await page.type(`Go to ${name}`);
+  const position = await page.waitFor(
+    `1 + [...document.querySelectorAll('#palette-list [role=option]')].findIndex((li) => li.title.startsWith('Go to') && li.title.includes(${JSON.stringify(name)}))`,
+    3000,
+    `the tab ${name}`,
+  );
+  for (let i = 1; i < position; i++) await page.press("ArrowDown");
+  await page.press("Enter");
+  await page.waitFor(
+    `document.querySelector('.tab.on .tab-name')?.textContent === ${JSON.stringify(name)}`,
+    5000,
+    `on the tab ${name}`,
+  );
+}
+
+const isReviewed = `!!document.querySelector('.change-review')`;
+const script = (page) => page.text(".change-script");
+
+/** Opens a structure button of the open table. */
+const tableButton = (page, label) => pressButton(page, ".change-actions .btn", label);
+
+describe("Adding a column", { skip }, () => {
+  let page;
+  eachFresh((started) => ({ page } = started));
+
+  before(async () => {
+    await expandBilling(page);
+    await openRow(page, "Customers");
+    await page.waitFor(isOpen("dbo.Customers"), 5000, "Customers");
+  });
+
+  it("opens a form whose type field suggests the engine's types", async () => {
+    await tableButton(page, "Add column…");
+    await page.waitFor(`!!document.getElementById('chg-name')`, 5000, "the form");
+    assert.ok(await page.eval(`document.querySelectorAll('#chg-types option').length > 5`));
+    assert.equal(await page.eval(`document.getElementById('chg-type').getAttribute('list')`), "chg-types");
+    assert.match(await page.text(".change-where"), /Billing.*billing-dev.*SQL Server/);
+  });
+
+  it("says at the field why a value cannot be used", async () => {
+    await fill(page, "chg-name", "Email");
+    await fill(page, "chg-type", "varchar(30)");
+    await pressButton(page, ".dock button", "Review the change");
+    await page.waitFor(`!!document.querySelector('#hint-chg-name.refusal')`, 5000, "a refusal at the name");
+    assert.match(await page.text("#hint-chg-name"), /has a column Email already/);
+    assert.equal(await page.eval(isReviewed), false);
+  });
+
+  it("shows the plan: the database, the warnings and the exact SQL", async () => {
+    await fill(page, "chg-name", "Phone");
+    await pressButton(page, ".dock button", "Review the change");
+    await page.waitFor(isReviewed, 5000, "the plan");
+    const sql = await script(page);
+    assert.match(sql, /ALTER TABLE \[dbo\]\.\[Customers\] ADD \[Phone\] varchar\(30\) NULL;/);
+    assert.match(sql, /SET XACT_ABORT ON;/);
+    assert.match(sql, /COMMIT TRANSACTION;/);
+    assert.ok(
+      await page.eval(`!document.querySelector('.dock .btn.primary').disabled`),
+      "Run can be pressed",
+    );
+    assert.match(await page.text(".change-reverse summary"), /reverses it/);
+    assert.doesNotMatch(await page.text(".change-reverse"), /undo the/i);
+  });
+
+  it("copies the script, and opens it in a query tab", async () => {
+    await pressButton(page, ".dock .btn", "Copy script");
+    await page.waitFor(`window.__copied?.includes('ADD [Phone]')`, 3000, "the copied script");
+    await pressButton(page, ".dock .btn", "Open in a query tab");
+    await page.waitFor(
+      `document.querySelector('.tab.on')?.textContent.includes('Query')`,
+      5000,
+      "a query tab",
+    );
+    await page.waitFor(`!!document.getElementById('sql-editor')`, 5000, "the text of the query");
+    assert.match(await textIn(page), /ADD \[Phone\]/);
+    await goToTab(page, "Add a column: dbo.Customers");
+    await page.waitFor(isReviewed, 5000, "the plan again");
+  });
+
+  it("runs once, and the table shows the new column", async () => {
+    await pressButton(page, ".dock .btn.primary", "Run");
+    await page.waitFor(`!!document.querySelector('.change-outcome')`, 5000, "the outcome");
+    assert.match(await page.text(".change-outcome"), /Committed/);
+    assert.equal(
+      await page.eval(`!!document.querySelector('.dock .btn.primary')`),
+      false,
+      "no Run after a run",
+    );
+    await goToTab(page, "dbo.Customers");
+    await page.waitFor(
+      `[...document.querySelectorAll('.structure [data-row]')].some(row => row.textContent.includes('Phone'))`,
+      8000,
+      "the column Phone on the page of the table",
+    );
+  });
+});
+
+describe("Deleting and foreign keys", { skip }, () => {
+  let page;
+  eachFresh((started) => ({ page } = started));
+
+  before(async () => {
+    await expandBilling(page);
+    await openRow(page, "Customers");
+  });
+
+  it("a column is deleted from its menu, with what is lost said first", async () => {
+    await page.eval(
+      `[...document.querySelectorAll('.structure [data-row]')].find(row => row.textContent.includes('RegionId')).focus()`,
+    );
+    await page.press("F10", ["Shift"]);
+    await page.waitFor(`!!document.querySelector('.menu')`, 2000, "the menu of the column");
+    const label = `document.activeElement.querySelector('.menu-label')?.firstElementChild.textContent`;
+    for (let i = 0; i < 30 && (await page.eval(label)) !== "Delete…"; i++) await page.press("ArrowDown");
+    await page.press("Enter");
+    await page.waitFor(isReviewed, 5000, "the plan, written at once");
+    assert.match(await script(page), /ALTER TABLE \[dbo\]\.\[Customers\] DROP COLUMN \[RegionId\];/);
+    assert.match(await page.text(".change-warnings"), /deleted with the column/);
+    const warningsFirst = await page.eval(
+      `document.querySelector('.change-warnings').compareDocumentPosition(document.querySelector('.change-script')) & Node.DOCUMENT_POSITION_FOLLOWING`,
+    );
+    assert.ok(warningsFirst, "the warnings stand before the script");
+  });
+
+  it("the form of a foreign key completes tables and columns from what is held", async () => {
+    await goToTab(page, "dbo.Customers");
+    await page.waitFor(`!!document.querySelector('.change-actions')`, 5000, "the page of Customers");
+    await tableButton(page, "Add foreign key…");
+    await page.waitFor(`!!document.getElementById('chg-refTable')`, 5000, "the form");
+    const tables = await page.eval(`[...document.querySelectorAll('#chg-tables option')].map(o => o.value)`);
+    assert.ok(tables.includes("Orders"), `tables offered: ${tables}`);
+    await page.eval(
+      `[...document.querySelectorAll('#chg-columns .choice')].find(c => c.textContent.includes('RegionId')).querySelector('input').click()`,
+    );
+    await fill(page, "chg-refTable", "Customers");
+    await page.waitFor(
+      `document.getElementById('chg-refColumns-0')?.value === 'Id'`,
+      3000,
+      "its primary key filled in",
+    );
+    assert.ok(
+      await page.eval(
+        `[...document.querySelectorAll('#chg-ref-columns option')].some(o => o.value === 'Email')`,
+      ),
+    );
+    await pressButton(page, ".dock button", "Review the change");
+    await page.waitFor(isReviewed, 5000, "the plan");
+    assert.match(
+      await script(page),
+      /FOREIGN KEY \(\[RegionId\]\)\s+REFERENCES \[dbo\]\.\[Customers\] \(\[Id\]\)/,
+    );
+  });
+});
+
+describe("A new table", { skip }, () => {
+  let page;
+  eachFresh((started) => ({ page } = started));
+
+  it("is made from the list of actions, and shows in the explorer", async () => {
+    await expandBilling(page);
+    await command(page, "New table…", "Billing");
+    await page.waitFor(`!!document.getElementById('chg-columns-0-name')`, 5000, "the form");
+    assert.equal(await page.eval(`document.getElementById('chg-schema').value`), "dbo");
+    await fill(page, "chg-name", "Notes");
+    await fill(page, "chg-columns-0-name", "Id");
+    await fill(page, "chg-columns-0-type", "int");
+    await page.eval(`document.getElementById('chg-columns-0-nullable').click()`);
+    await page.eval(`document.getElementById('chg-columns-0-identity').click()`);
+    await pressButton(page, ".change-form .btn", "Add a column");
+    await fill(page, "chg-columns-1-name", "Body");
+    await fill(page, "chg-columns-1-type", "nvarchar(400)");
+    await page.eval(
+      `[...document.querySelectorAll('#chg-primaryKey .choice')].find(c => c.textContent.includes('Id')).querySelector('input').click()`,
+    );
+    await pressButton(page, ".dock button", "Review the change");
+    await page.waitFor(isReviewed, 5000, "the plan");
+    const sql = await script(page);
+    assert.match(sql, /CREATE TABLE \[dbo\]\.\[Notes\]/);
+    assert.match(sql, /\[Id\] int IDENTITY\(1, 1\) NOT NULL/);
+    assert.match(sql, /PRIMARY KEY \(\[Id\]\)/);
+    await pressButton(page, ".dock .btn.primary", "Run");
+    await page.waitFor(`!!document.querySelector('.change-outcome')`, 5000, "the outcome");
+    assert.match(await page.text(".change-outcome"), /Committed/);
+    await page.waitFor(
+      `document.getElementById('tree').textContent.includes('Notes')`,
+      8000,
+      "Notes in the explorer",
+    );
+  });
+});
+
+describe("A read-only database", { skip }, () => {
+  let page;
+  eachFresh((started) => ({ page } = started));
+
+  it("shows the actions disabled, with the reason", async () => {
+    await page.rowKey("live-main", "Enter");
+    await page.rowKey("Scratch", "Enter", { exact: true });
+    await page.waitFor(
+      `document.getElementById('tree').textContent.includes('ImportBatch')`,
+      8000,
+      "ImportBatch",
+    );
+    await openRow(page, "ImportBatch");
+    await page.waitFor(`!!document.querySelector('.change-actions')`, 5000, "the structure buttons");
+    assert.ok(
+      await page.eval(`[...document.querySelectorAll('.change-actions .btn')].every(b => b.disabled)`),
+    );
+    assert.match(await page.text(".change-actions .field-hint"), /read-only in Troth/);
+  });
+});

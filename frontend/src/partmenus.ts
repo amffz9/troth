@@ -1,6 +1,7 @@
 // What can be done with the parts of a table: its columns, indexes, keys,
 // checks and triggers.
 import type { Menu } from "./menu";
+import { checkChangeItem, columnChangeItems, edgeChangeItem, indexChangeItem } from "./changemenu";
 import { copyItem, copyMenu } from "./menuitems";
 import { edgeItem } from "./objectmenu";
 import { openPalette } from "./palette";
@@ -54,6 +55,7 @@ export function columnMenu(view: ObjectView, column: Column): Menu {
         ...keys.map((edge) => joinItem(edge)),
       ),
     ],
+    columnChangeItems(view, column),
   ]);
 }
 
@@ -66,6 +68,7 @@ export function edgeMenu(view: ObjectView, edge: Edge, to: "from" | "to"): Menu 
   return partMenu(view, edge.name, [
     [{ ...edgeItem(view.profile, end, `Go to ${qualifiedName(end.schema, end.name)}`), keys: "Enter" }],
     [copyMenu(copyItem("Name", edge.name, { keys: "Ctrl+C" }), joinItem(edge))],
+    edgeChangeItem(view, edge, to),
   ]);
 }
 
@@ -79,6 +82,7 @@ export function indexMenu(view: ObjectView, index: Index): Menu {
         { ...textOf(index.filter), label: "Filter" },
       ),
     ],
+    indexChangeItem(view, index),
   ]);
 }
 
@@ -90,6 +94,7 @@ export const checkMenu = (view: ObjectView, check: Check): Menu =>
         label: "Expression",
       }),
     ],
+    checkChangeItem(view, check),
   ]);
 
 export const triggerMenu = (view: ObjectView, trigger: Trigger): Menu =>

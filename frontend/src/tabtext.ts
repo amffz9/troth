@@ -33,6 +33,7 @@ export function tabName(tab: Tab): string {
     case "certificate":
       return "Changed certificate";
     case "query":
+    case "change":
       return tab.title;
     case "connection":
       return tab.profile ? "Connection settings" : "New connection";
@@ -47,6 +48,7 @@ const tabIcons: Record<Exclude<Tab["kind"], "object">, IconName> = {
   certificate: "certificate",
   connection: "plug",
   query: "query",
+  change: "plus",
 };
 
 export const tabIcon = (tab: Tab): IconName =>

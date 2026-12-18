@@ -14,6 +14,7 @@ import { dbView, type ObjectTab, openObjectTab, viewOf } from "./store";
 import { joinNames, qualifiedName } from "./text";
 import type { DbObject, Edge, EdgeEnd } from "./types";
 import { endText } from "./edgetext";
+import { tableChangeMenu } from "./changemenu";
 
 const NOT_HELD = "Open it first: they are not read yet";
 
@@ -32,6 +33,7 @@ export function objectMenu(profileId: string, object: DbObject): Menu {
       opening(profileId, object),
       querying(profileId, object),
       key.class === "table" ? neighbours(profileId, tab) : [],
+      key.class === "table" ? [tableChangeMenu(profileId, object)] : [],
       [copying(object, tab)],
       [
         readAgain(profileId, object, tab),

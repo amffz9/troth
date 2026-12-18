@@ -136,7 +136,12 @@ func (s *Session) RunWith(ctx context.Context, sent m.QueryBatch, receive m.Quer
 	}
 	batch := withValues(sent)
 	counting := &counter{QueryReceiver: receive}
+	catching := false // in a CATCH block, which runs only after an error, and here an error ends the run
 	for _, statement := range sqltext.Statements(batch) {
+		if statement.First == "BEGIN" && statement.Has("CATCH") || catching {
+			catching = !(statement.First == "END" && statement.Has("CATCH"))
+			continue
+		}
 		problem, err := s.one(ctx, statement, batch[statement.Start:statement.End], counting)
 		if err != nil {
 			return err

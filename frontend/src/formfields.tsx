@@ -40,6 +40,8 @@ export function TextField(props: {
   numeric?: boolean;
   short?: boolean;
   maxLength?: number;
+  /** The id of a datalist whose entries are suggested; any other text can still be typed. */
+  list?: string;
 }) {
   const { id, refusal, hint } = props;
   const isRefused = refusal !== undefined;
@@ -48,7 +50,7 @@ export function TextField(props: {
       <label for={id}>{props.label}</label>
       <input
         id={id}
-        {...(props.isSecret ? ({ type: "password" } as const) : ({ type: "text" } as const))}
+        {...(props.isSecret ? ({ type: "password" } as const) : { type: "text" as const, list: props.list })}
         value={props.value}
         onInput={(event) => props.onInput?.(event.currentTarget.value)}
         onChange={(event) => props.onChange?.(event.currentTarget.value)}

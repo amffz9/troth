@@ -20,6 +20,8 @@
 //	edit_apply.go   sending it, and keeping it only if it changed one row
 //	export.go       a result as CSV, TSV, JSON or INSERT statements
 //	exportfile.go   writing that to the file the user chose
+//	plans.go        plans of structure changes: kept once, run once, and how they ended
+//	changeview.go   what the window sees of them, for the core and the demo
 //
 // Locks: Engine.mu guards every tab. It is never held while calling Host or a
 // session, so the host may hold its own lock when it calls the engine.

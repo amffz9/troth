@@ -141,6 +141,62 @@ tables and transactions. Catalog cleanup leaves query tabs alone. Open
 sessions can prevent a rename, drop or restore. Disconnect first if you need
 to release them immediately.
 
+## Assistants (MCP)
+
+An AI assistant can read the database structure Troth already holds, through
+the Model Context Protocol. It is off by default. When it is on, an assistant
+sees only the databases you approved one by one: their names, columns, keys,
+indexes, foreign keys, triggers and the definitions Troth holds, each with how
+fresh it is. It cannot run SQL, sees no rows, query texts, passwords, hosts,
+logins or file paths, and nothing it asks makes Troth connect or read. If it
+asks about an object whose detail Troth has not read, it is told to ask you to
+open it in Troth.
+
+The switch, the approvals and the open sessions (with each session's calls)
+belong to Troth's window; this version does not show them yet, so MCP stays
+off. They are kept in `mcp-permissions.json` in the settings folder. An
+approval holds for the database as Troth remembers it: if another database is
+accepted under the same name, it must be approved again. Turning MCP off ends
+every session.
+
+Point the assistant at `troth mcp` (add `--demo` to reach `troth --demo`). For
+example, in a client that reads an `mcpServers` file:
+
+```json
+{
+  "mcpServers": {
+    "troth": { "command": "C:\\path\\to\\troth.exe", "args": ["mcp"] }
+  }
+}
+```
+
+`troth mcp` opens no window and may start before Troth: until Troth runs, each
+tool call answers "Troth is not running." The tools are `list_databases`,
+`list_objects`, `describe_object`, `get_definition`, `search` and
+`find_relationships`; `internal/mcp` describes them and the protocol.
+
+## Changing structure
+
+A table's page and menu offer "Add column…", "Change…" and "Delete…" on a
+column, "Add index…", "Add foreign key…", "Add primary key…", delete on keys
+and indexes, "Rename…" and "Delete table…". A schema or database offers "New
+table…". Each is also in Ctrl+Shift+P.
+
+- **Review comes first.** The page shows the database and connection, the
+  warnings about data that could be lost, then the whole script. Nothing is
+  sent before Run. Every plan can be copied or opened in a query tab.
+- **Run** happens only on SQL Server, and only where changes are allowed. All
+  steps share one transaction with `XACT_ABORT ON`. The run is refused if the
+  table changed after the plan was made; plan again. A plan runs once.
+- **The outcome** is refused, rolled back, committed, partly committed, or
+  unknown when the connection was lost at the end. Unknown is never retried:
+  look at the table first. After a run the table and the names are read again.
+- **A reverse script** is offered only where nothing would be lost. It is not
+  an undo: it runs as a new change.
+- **Script only:** adding identity to a column, a default constraint whose name
+  Troth could not read, and for SQLite the changes that need the table rebuilt.
+  PostgreSQL, MySQL/MariaDB and SQLite plans are written but not run.
+
 ## When the window warns you
 
 What is in order has no word beside it. A word beside a name in the explorer is
@@ -326,8 +382,10 @@ powershell -File build/window-screenshot.ps1 -ProcessId <pid> -Out window.png
 | `internal/sqltext` | Reads T-SQL text, for that gate and for suggestions |
 | `internal/complete` | Suggestions while a query is written |
 | `internal/config` | Saved connections, what is remembered of databases, the texts of queries, and the log |
-| `internal/dialect/tsql` | Writes CREATE TABLE statements from the structure that was read |
+| `internal/dialect/tsql` | Writes CREATE TABLE statements from the structure that was read, and plans changes of structure |
+| `internal/change`, `internal/dialect/*` | What a change of structure is, its checks, and the plans each engine writes for it |
 | `internal/api` | What the core offers the window |
+| `internal/mcp` | `troth mcp` and the assistant link: approved databases' held structure, read only |
 | `internal/shell` | Connects the core to the window; serves the embedded files |
 | `internal/platform` | Credential store, private folders, single instance, shortcut key. All system-specific code. |
 | `internal/fakecore` | Made-up core for `--demo` and tests |

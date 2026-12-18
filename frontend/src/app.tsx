@@ -33,6 +33,7 @@ import { openMenuFor } from "./menu";
 import { Explorer } from "./tree";
 import { toggleExplorer } from "./windowactions";
 import { VerifyPage } from "./verify";
+import { ChangePage } from "./changepage";
 
 export function App() {
   const appState = useStore();
@@ -157,5 +158,7 @@ function PageOf(props: { tab: Tab }) {
       return <VerifyPage tab={tab} />;
     case "query":
       return <QueryPage tab={tab} />;
+    case "change":
+      return <ChangePage tab={tab} />;
   }
 }

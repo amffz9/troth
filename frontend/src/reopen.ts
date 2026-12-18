@@ -9,6 +9,7 @@ import { openObject } from "./objectActions";
 import { activate, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { choosePlace } from "./queryActions";
+import { reopenChange } from "./changeActions";
 import { forgetClosed } from "./savedQueries";
 import { conn, type QueryTab, state, type Tab } from "./store";
 import { openSettings } from "./windowactions";
@@ -31,6 +32,8 @@ function openAgain(tab: Tab, options: { keep: boolean; at?: number }) {
       return reviewCertificate(tab.profile); // nothing opens if it was settled meanwhile
     case "query":
       return reopenQuery(tab, options.at);
+    case "change":
+      return reopenChange(tab, options.at);
     case "connection":
       if (tab.profile) return editConnection(tab.profile);
       return openTab(tab, options.at); // what was typed into a new connection is in the tab alone

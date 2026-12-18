@@ -6,7 +6,8 @@ import { Note, Row, Rows, Section } from "./page";
 import { checkMenu, columnMenu, edgeMenu, indexMenu, triggerMenu } from "./partmenus";
 import { hhmm, joinNames, quoteName, vis } from "./text";
 import type { Column, Edge, Index, IndexPart, ObjectDetail, ObjectView } from "./types";
-import { Def, T } from "./ui";
+import { Btn, Def, T } from "./ui";
+import { noChange, tableChangeItems } from "./changemenu";
 
 export function Structure(props: { view: ObjectView }) {
   const { view } = props;
@@ -19,6 +20,7 @@ export function Structure(props: { view: ObjectView }) {
   const canBePointedTo = view.key.class === "table" || (view.referencedBy?.length ?? 0) > 0;
   return (
     <div class="page structure">
+      {view.key.class === "table" && <ChangeActions view={view} />}
       <NotShown lines={detail.notShown ?? []} />
       <Properties detail={detail} />
       <StandsFor detail={detail} />
@@ -30,6 +32,36 @@ export function Structure(props: { view: ObjectView }) {
       <Checks view={view} />
       <Triggers view={view} />
       <WhatItHasNot view={view} detail={detail} />
+    </div>
+  );
+}
+
+/** The changes a table can have, as buttons; the same as in its menu, and as disabled with the reason. */
+function ChangeActions(props: { view: ObjectView }) {
+  const { view } = props;
+  const { schema, name } = view.detail!.object;
+  const items = tableChangeItems(view.profile, { key: view.key, schema, name });
+  const off = noChange(view.profile, view.key.db);
+  return (
+    <div class="change-actions">
+      <div class="actions">
+        {items.map((item) => (
+          <Btn
+            key={item.label}
+            about={name}
+            disabled={!!item.off}
+            title={item.off}
+            onClick={() => item.run?.()}
+          >
+            {item.label}
+          </Btn>
+        ))}
+      </div>
+      {off && (
+        <p class="field-hint">
+          <T text={off} />
+        </p>
+      )}
     </div>
   );
 }

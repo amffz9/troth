@@ -9,6 +9,7 @@ import { toggle } from "./treeactions";
 import { type GroupRow, type Row, rowPlace } from "./treerows";
 import { qualifiedName } from "./text";
 import { trothMenu } from "./trothmenu";
+import { newTableItem } from "./changemenu";
 
 export function rowMenu(row: Row): Menu {
   switch (row.kind) {
@@ -38,6 +39,7 @@ function groupMenu(row: GroupRow): Menu {
     },
     groups: [
       [{ label: row.isOpen ? "Close" : "Open", keys: "Enter", run: () => toggle(row.node) }],
+      row.kind === "schema" ? [newTableItem(row.connection.profile.id, database.id, row.schema)] : [],
       [
         copyMenu(
           ...(row.kind === "schema" ? [copyItem("Name", title, { keys: "Ctrl+C" })] : []),

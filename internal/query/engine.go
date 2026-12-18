@@ -85,6 +85,7 @@ type Engine struct {
 	// asked once for each login to a connection, not once for each tab.
 	rights  map[rightsKey]*rightsChecked
 	allowed map[rightsKey]bool
+	plans   map[api.PlanID]*KeptPlan // changes of structure waiting to run (plans.go)
 }
 
 // tab is one query tab. At most one goroutine uses its session at a time; busy

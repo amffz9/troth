@@ -21,3 +21,21 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 **Login rights are asked once per database and connection, not once per tab.** The check of what a login may do in a read-only database, and the user's permission to run there with a login that can write, are now shared by all tabs of that database until the connection ends.
 
 **Kept as designed:** the rights check before the first run in a read-only database, the statement filter, transactions that wait for a commit, the confirmation before a read-only place allows changes, identity checks on every read, and the three certificate options.
+
+## Changes of structure
+
+**No proof of the lock by a competing change.** X4 asked that a run show its lock holds by having another session try a change and fail. The run takes the table with `TABLOCKX, HOLDLOCK` in its first step, inside the transaction, and checks the object's id, creation and modification stamps there; a second session adds nothing a user could act on and would itself need rights and a connection.
+
+**No separate approval ledger.** A plan is kept in memory only, at most 50, each for 30 minutes. It runs once: Run takes it out of the list first. It is tied to its database by the profile, the database id, the session and generation of the connection it was planned under, and the table's key and modification stamp, which are read again inside the transaction. Any difference refuses the run and offers planning again.
+
+**Only SQL Server plans run.** PostgreSQL, MySQL/MariaDB and SQLite plans are written and tested as text, and can be copied or opened in a query tab. Changes that need a table rebuilt (SQLite), adding identity to an existing column, and dropping a default constraint whose name was not read are scripts without Run on every engine.
+
+**A reverse script is not an undo.** It is offered only where the change loses nothing, is written as a new change, and runs like any other text.
+
+## MCP
+
+**Approval replaces the live stop.** v2.3 §10.5 turned MCP off across the tool whenever a live or unset database was open, and allowed only databases approved as dev. Environments are gone, so now: MCP is off by default; when on, an assistant sees only databases approved one by one, each approval a deliberate act in the window, held for the database as remembered then (another database accepted under the entry, or one Troth cannot confirm, gives nothing until approved again). A database's read-only setting does not matter, because nothing can be run or changed through MCP: the tools give held structure only, never rows or SQL, and never make Troth connect or read.
+
+**"Connected" means a session is open.** At least one `troth mcp` has completed the hello on the MCP link. The window lists sessions (client name and version from `initialize`, since when, calls, last tool) and can end one; an ended session does not reconnect until the assistant restarts it. Turning MCP off ends every session and refuses calls still being answered; the state says what stopped it. Calls are counted per session in memory only.
+
+**One transport with the editor link.** `troth mcp` reaches the program over the editor link's user-only pipe or socket, as a separate endpoint `<instance>-mcp`, so no platform code was added. The switch and approvals are in `mcp-permissions.json` beside `editor-grants.json`, not in `state.json`.

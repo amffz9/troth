@@ -3,7 +3,16 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launchBrowser, startDemo } from "./cdp.mjs";
-import { closePalette, command, expandBilling, footOf, isOpen, openRow, openSearch } from "./scene.mjs";
+import {
+  closePalette,
+  command,
+  expandBilling,
+  footOf,
+  isOpen,
+  openRow,
+  openSearch,
+  pressButton,
+} from "./scene.mjs";
 import { wireInto } from "./wire.mjs";
 
 const out = process.argv[2] || "screens";
@@ -46,6 +55,7 @@ async function objectScreens(shot) {
   await page.waitFor(`document.activeElement?.id === 'palette-input'`);
   await shot("07-actions");
   await closePalette(page);
+  await page.waitFor(`document.activeElement !== document.body`, 3000, "the focus back");
   await page.press("F10", ["Shift"]);
   await page.waitFor(`document.querySelector('.menu')`);
   await shot("08-menu");
@@ -116,6 +126,34 @@ async function explorerScreens(shot) {
   await shot("25-tabs-closed");
 }
 
+/** A change of structure: its form, its plan with warnings, and the outcome. */
+async function changeScreens(shot, column) {
+  await expandBilling(page);
+  await openRow(page, "Customers");
+  await page.waitFor(`!!document.querySelector('.change-actions')`, 5000, "the structure buttons");
+  await pressButton(page, ".change-actions .btn", "Add column…");
+  await page.waitFor(`!!document.getElementById('chg-name')`, 5000, "the form");
+  await page.eval(`document.getElementById('chg-name').focus()`);
+  await page.type("Email");
+  await page.eval(`document.getElementById('chg-type').focus()`);
+  await page.type("varchar(30)");
+  await pressButton(page, ".dock button", "Review the change");
+  await page.waitFor(`!!document.querySelector('.refusal')`, 5000, "a refusal");
+  await shot("26-change-form");
+  await page.eval(`(() => { const f = document.getElementById('chg-name'); f.focus(); f.select(); })()`);
+  await page.type(column);
+  await page.eval(`document.getElementById('chg-nullable').click()`);
+  await page.eval(`document.getElementById('chg-default').focus()`);
+  await page.type("'none'");
+  await pressButton(page, ".dock button", "Review the change");
+  await page.waitFor(`!!document.querySelector('.change-review')`, 5000, "the plan");
+  await shot("27-change-plan");
+  await pressButton(page, ".dock .btn.primary", "Run");
+  await page.waitFor(`!!document.querySelector('.change-outcome')`, 5000, "the outcome");
+  await shot("28-change-committed");
+  while (await page.eval(`!!document.querySelector('.tabs .tab')`)) await page.press("w", ["Ctrl"]);
+}
+
 try {
   for (const dark of [false, true]) {
     await page.theme(dark);
@@ -126,6 +164,7 @@ try {
       writeFileSync(join(out, `${name}-${dark ? "dark" : "light"}.png`), await page.screenshot());
     };
     await objectScreens(shot);
+    await changeScreens(shot, dark ? "Mobile" : "Phone"); // one demo for both: the first column stays
     await otherPages(shot);
     await explorerScreens(shot);
   }

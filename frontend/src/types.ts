@@ -563,3 +563,157 @@ export interface SavedQuery {
   text: string;
   closed: string | null;
 }
+
+// ---- changes of structure (internal/api/change.go, internal/change) --------------
+
+export type ChangeKind =
+  | "create-table"
+  | "rename-table"
+  | "drop-table"
+  | "add-column"
+  | "alter-column"
+  | "rename-column"
+  | "drop-column"
+  | "add-primary-key"
+  | "drop-primary-key"
+  | "add-unique"
+  | "drop-unique"
+  | "add-foreign-key"
+  | "drop-foreign-key"
+  | "add-check"
+  | "drop-check"
+  | "create-index"
+  | "drop-index";
+/** Whether Troth runs a change on an engine, writes a script only, or does not know how. */
+export type ChangeMark = "direct" | "script" | "unsupported";
+export interface ChangeIdentity {
+  seed: string;
+  increment: string;
+}
+export interface TableColumn {
+  name: string;
+  type: string;
+  nullable: boolean;
+  default: string;
+  identity?: ChangeIdentity;
+}
+export interface Change {
+  kind: ChangeKind;
+  table?: ObjectKey;
+  createTable?: {
+    schema: string;
+    name: string;
+    columns: TableColumn[];
+    primaryKey: string[] | null;
+    primaryKeyName: string;
+  };
+  renameTable?: { newName: string };
+  addColumn?: TableColumn;
+  alterColumn?: {
+    column: string;
+    type: string;
+    nullable: boolean;
+    default: string;
+    addIdentity?: ChangeIdentity;
+  };
+  renameColumn?: { column: string; newName: string };
+  dropColumn?: { name: string };
+  addKey?: { name: string; columns: string[] };
+  addForeignKey?: {
+    name: string;
+    columns: string[];
+    refSchema: string;
+    refTable: string;
+    refColumns: string[];
+    onDelete: string;
+    onUpdate: string;
+  };
+  addCheck?: { name: string; expression: string };
+  createIndex?: {
+    name: string;
+    columns: Array<{ name: string; descending: boolean }>;
+    unique: boolean;
+    include: string[] | null;
+    filter: string;
+  };
+  drop?: { name: string };
+}
+export interface ChangeSupport {
+  kind: ChangeKind;
+  title?: string;
+  mark: ChangeMark;
+  note?: string;
+}
+export interface ChangeFeatures {
+  schemas: boolean;
+  actions: string[] | null;
+  include: boolean;
+  filter: boolean;
+  descending: boolean;
+  identity: boolean;
+  maxName: number;
+  identityFor?: string;
+}
+export interface ChangeTable {
+  schema: string;
+  name: string;
+  columns: string[];
+  primary: string[];
+}
+export interface ChangeOptions {
+  engine: string;
+  engineName: string;
+  connection: string;
+  database: string;
+  refused?: string;
+  runs: boolean;
+  operations: ChangeSupport[] | null;
+  types: string[] | null;
+  features: ChangeFeatures;
+  defaultSchema: string;
+  schemas: string[];
+  tables: ChangeTable[];
+}
+export interface ChangeStep {
+  role: "begin" | "change" | "commit";
+  about: string;
+  sql: string;
+  inTransaction: boolean;
+}
+export interface ChangeProblem {
+  field?: string;
+  text: string;
+}
+export interface PlanView {
+  id?: string;
+  title: string;
+  connection: string;
+  server: string;
+  database: string;
+  engine: string;
+  mark: ChangeMark | "";
+  why?: string;
+  canRun: boolean;
+  noRun?: string;
+  warnings: string[];
+  steps: ChangeStep[];
+  script: string;
+  reverse?: string;
+  reverseNote?: string;
+  problems: ChangeProblem[];
+  readAt?: string;
+}
+export type OutcomeState = "refused" | "rolled-back" | "committed" | "partly-committed" | "unknown";
+export interface StepOutcome {
+  about: string;
+  state: "done" | "failed" | "rolled-back" | "not-run" | "unknown";
+  messages: string[];
+}
+export interface PlanOutcome {
+  state: OutcomeState;
+  summary: string;
+  replan: boolean;
+  steps: StepOutcome[];
+  database: string;
+  refreshed?: string;
+}

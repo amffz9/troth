@@ -7,6 +7,7 @@ import { copyItem, copyMenu, detailsItem, accessItem, noRead, noServer, queryIte
 import { loadNames } from "./nameActions";
 import { newQuery } from "./queryActions";
 import { bracketed } from "./sqlnames";
+import { newTableItem } from "./changemenu";
 import type { ConnectionView, DatabaseView } from "./types";
 
 export function databaseMenu(connection: ConnectionView, database: DatabaseView): Menu {
@@ -19,7 +20,7 @@ export function databaseMenu(connection: ConnectionView, database: DatabaseView)
         { label: "Open overview", keys: "Ctrl+Enter", run: () => openOverview(id, database.id) },
         ...reading(connection, database),
       ],
-      [queryItem("New query", database, () => newQuery(place))],
+      [queryItem("New query", database, () => newQuery(place)), newTableItem(id, database.id)],
       [accessItem(place)],
       [
         copyMenu(

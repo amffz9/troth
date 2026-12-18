@@ -1,0 +1,105 @@
+/* A change of structure (changepage.tsx), and its buttons on a table's page (structure.tsx). Its fields are in forms.css */
+
+.change-actions {
+  max-width: 920px;
+  margin-bottom: 24px;
+}
+.change-actions .field-hint {
+  margin-top: 4px;
+}
+
+.change-title {
+  font: var(--t-head);
+}
+.change-where {
+  margin: 4px 0 16px;
+  color: var(--muted);
+}
+.change-support {
+  margin-bottom: 16px;
+}
+.change-column + .change-column {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+.change-column .choice {
+  margin-top: 8px;
+}
+.change-column .actions,
+.change-form .group-body > .actions {
+  margin-top: 12px;
+}
+.change-choices {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.change-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+.change-problems {
+  max-width: 920px;
+  margin-bottom: 16px;
+}
+
+.change-review {
+  max-width: 1120px;
+}
+.change-review:focus-visible {
+  outline: none;
+}
+.change-review h3 {
+  margin: 16px 0 4px;
+  font: var(--t-head);
+}
+.change-warnings {
+  padding: 8px 16px;
+  background: var(--warn-field);
+}
+.change-warnings h3 {
+  margin-top: 0;
+}
+.change-warnings ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.change-warnings li + li {
+  margin-top: 4px;
+}
+.change-norun {
+  margin-top: 12px;
+  color: var(--muted);
+}
+.change-script {
+  padding: 8px 16px;
+  background: var(--nav);
+}
+.change-outcome {
+  margin-bottom: 12px;
+}
+.change-steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+.change-step-state {
+  color: var(--muted);
+  font: var(--t-small);
+  text-transform: uppercase;
+}
+.change-step-state.state-failed,
+.change-step-state.state-unknown {
+  color: var(--bad);
+}
+.change-reverse {
+  margin-top: 16px;
+}
+.change-reverse pre {
+  padding: 8px 16px;
+  background: var(--nav);
+}
+.change-reverse .actions {
+  margin-top: 8px;
+}
