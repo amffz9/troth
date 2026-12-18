@@ -1,0 +1,546 @@
+package link
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	"troth/internal/editor/lsp"
+	"troth/internal/platform"
+)
+
+// The proxy is `troth editor`: the editor starts it and speaks LSP over its
+// standard input and output; it relays to Troth over the link. While Troth is
+// not running it answers itself: initialize with document sync only and the
+// status "Troth is not running", every request with an empty answer. It keeps
+// trying to connect, quietly. When Troth comes, it hands over the editor's
+// initialize, its open documents, rule files and options, and registers
+// completion, hover and definition with the editor, so nothing needs to be
+// restarted. When Troth goes, pending requests get empty answers.
+//
+// The proxy holds open documents in memory to hand them over; it never writes
+// them anywhere.
+
+// ProxyConfig sets up a proxy.
+type ProxyConfig struct {
+	// Dial connects to Troth and completes the hello.
+	Dial func() (io.ReadWriteCloser, error)
+	// Retry is the pause between attempts while Troth is not running.
+	Retry   time.Duration
+	Version string
+}
+
+// Dialer connects to the link of the desktop program called name.
+func Dialer(name, dir, version string) func() (io.ReadWriteCloser, error) {
+	o := platform.DetectEditorOrigin()
+	origin := lsp.Origin{WSL: o.WSL, Distribution: o.Distribution}
+	return func() (io.ReadWriteCloser, error) {
+		conn, err := platform.DialEditor(name, dir)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := ClientHandshake(conn, origin, "troth-proxy "+version); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return conn, nil
+	}
+}
+
+// proxyPrefix marks the ids of the proxy's own requests.
+const proxyPrefix = "troth-proxy-"
+
+const replayTimeout = 5 * time.Second
+
+type inbound struct {
+	msg lsp.Message
+	raw []byte
+}
+
+// mailbox is an unbounded queue, so that a reader never blocks a writer on
+// the other side.
+type mailbox struct {
+	mu     sync.Mutex
+	items  []inbound
+	err    error
+	signal chan struct{}
+}
+
+func newMailbox() *mailbox { return &mailbox{signal: make(chan struct{}, 1)} }
+
+func (b *mailbox) put(in inbound, err error) {
+	b.mu.Lock()
+	if err != nil {
+		b.err = err
+	} else {
+		b.items = append(b.items, in)
+	}
+	b.mu.Unlock()
+	select {
+	case b.signal <- struct{}{}:
+	default:
+	}
+}
+
+func (b *mailbox) take() ([]inbound, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	items := b.items
+	b.items = nil
+	err := b.err
+	return items, err
+}
+
+func readInto(r io.Reader, box *mailbox) {
+	reader := lsp.NewReader(r)
+	for {
+		msg, raw, err := reader.Read()
+		if err != nil && raw == nil {
+			box.put(inbound{}, err)
+			return
+		}
+		if err == nil {
+			box.put(inbound{msg: msg, raw: raw}, nil)
+		}
+	}
+}
+
+type proxyDoc struct {
+	lang    string
+	version int
+	text    string
+}
+
+type proxy struct {
+	cfg    ProxyConfig
+	editor *lsp.Writer
+
+	conn    io.ReadWriteCloser // nil while not connected
+	server  *lsp.Writer
+	fromSrv *mailbox
+	pending map[string]string // editor request id -> method, sent to Troth
+	ownIDs  map[string]bool   // the proxy's requests not yet answered
+	nextID  int
+
+	initParams   json.RawMessage
+	initID       json.RawMessage // the editor's initialize, while Troth works on it
+	initDone     bool            // the editor got its initialize answer
+	initialized  bool            // the editor sent initialized
+	selfAnswered bool            // the proxy answered initialize itself
+	registered   bool
+	enc          lsp.Encoding
+	caps         lsp.ClientCapabilities
+	folders      []lsp.WorkspaceFolder
+	docs         map[string]*proxyDoc
+	rules        map[string]json.RawMessage // troth/rules params by root URI
+	options      json.RawMessage            // troth/configure params
+	shutdown     bool
+}
+
+// RunProxy relays between the editor and Troth until the editor exits or
+// closes its input. It returns the exit code LSP asks for: 0 after shutdown,
+// 1 otherwise.
+func RunProxy(ctx context.Context, in io.Reader, out io.Writer, cfg ProxyConfig) int {
+	if cfg.Retry <= 0 {
+		cfg.Retry = time.Second
+	}
+	p := &proxy{cfg: cfg, editor: lsp.NewWriter(out), pending: map[string]string{}, ownIDs: map[string]bool{},
+		enc: lsp.UTF16, docs: map[string]*proxyDoc{}, rules: map[string]json.RawMessage{}}
+	fromEditor := newMailbox()
+	go readInto(in, fromEditor)
+	defer p.disconnect()
+
+	retry := time.NewTimer(0)
+	defer retry.Stop()
+	for {
+		var srvSignal chan struct{}
+		if p.conn != nil {
+			srvSignal = p.fromSrv.signal
+		}
+		select {
+		case <-ctx.Done():
+			return 1
+		case <-fromEditor.signal:
+			items, err := fromEditor.take()
+			for _, item := range items {
+				if exit := p.fromEditor(item); exit {
+					if p.shutdown {
+						return 0
+					}
+					return 1
+				}
+			}
+			if err != nil {
+				return 1 // the editor closed its side
+			}
+		case <-srvSignal:
+			items, err := p.fromSrv.take()
+			for _, item := range items {
+				p.fromServer(item)
+			}
+			if err != nil {
+				p.lost()
+				retry.Reset(p.cfg.Retry)
+			}
+		case <-retry.C:
+			if p.conn == nil && !p.shutdown {
+				if !p.connect() {
+					retry.Reset(p.cfg.Retry)
+				}
+			}
+		}
+	}
+}
+
+func (p *proxy) ownID() (string, json.RawMessage) {
+	p.nextID++
+	id := fmt.Sprintf("%s%d", proxyPrefix, p.nextID)
+	raw, _ := json.Marshal(id)
+	return id, raw
+}
+
+func (p *proxy) toServer(raw []byte) {
+	if p.conn != nil {
+		if p.server.WriteRaw(raw) != nil {
+			p.lost()
+		}
+	}
+}
+
+// fromEditor handles one message from the editor and reports an exit.
+func (p *proxy) fromEditor(in inbound) bool {
+	msg := in.msg
+	if msg.IsResponse() {
+		id := lsp.IDString(msg.ID)
+		if p.ownIDs[id] {
+			delete(p.ownIDs, id)
+			return false
+		}
+		p.toServer(in.raw)
+		return false
+	}
+	switch msg.Method {
+	case "initialize":
+		var params lsp.InitializeParams
+		_ = json.Unmarshal(msg.Params, &params)
+		p.initParams, p.caps = msg.Params, params.Capabilities
+		p.enc = lsp.ChooseEncoding(params.Capabilities.General.PositionEncodings)
+		p.folders = params.WorkspaceFolders
+		if len(p.folders) == 0 && params.RootURI != nil && *params.RootURI != "" {
+			p.folders = []lsp.WorkspaceFolder{{URI: *params.RootURI}}
+		}
+		if p.conn != nil {
+			p.initID = msg.ID
+			p.pending[lsp.IDString(msg.ID)] = msg.Method
+			p.toServer(in.raw)
+			return false
+		}
+		p.answerInitialize(msg.ID)
+		return false
+	case "initialized":
+		p.initialized = true
+	case "exit":
+		p.toServer(in.raw)
+		return true
+	case "shutdown":
+		p.shutdown = true
+	case "textDocument/didOpen":
+		var params lsp.DidOpenParams
+		if json.Unmarshal(msg.Params, &params) == nil {
+			d := params.TextDocument
+			p.docs[d.URI] = &proxyDoc{lang: d.LanguageID, version: d.Version, text: d.Text}
+		}
+	case "textDocument/didChange":
+		var params lsp.DidChangeParams
+		if json.Unmarshal(msg.Params, &params) == nil {
+			if d := p.docs[params.TextDocument.URI]; d != nil {
+				for _, ch := range params.ContentChanges {
+					text, err := lsp.ApplyChange(d.text, ch, p.enc)
+					if err != nil {
+						delete(p.docs, params.TextDocument.URI)
+						break
+					}
+					d.text = text
+				}
+				d.version = params.TextDocument.Version
+			}
+		}
+	case "textDocument/didClose":
+		var params lsp.DidCloseParams
+		if json.Unmarshal(msg.Params, &params) == nil {
+			delete(p.docs, params.TextDocument.URI)
+		}
+	case "workspace/didChangeWorkspaceFolders":
+		var params lsp.DidChangeWorkspaceFoldersParams
+		if json.Unmarshal(msg.Params, &params) == nil {
+			p.changeFolders(params.Event)
+		}
+	case "troth/rules":
+		var params struct {
+			RootURI string `json:"rootUri"`
+		}
+		if json.Unmarshal(msg.Params, &params) == nil {
+			p.rules[params.RootURI] = msg.Params
+		}
+	case "troth/configure":
+		p.options = msg.Params
+	}
+	if p.conn != nil {
+		if msg.IsRequest() {
+			p.pending[lsp.IDString(msg.ID)] = msg.Method
+		}
+		p.toServer(in.raw)
+		return false
+	}
+	if msg.IsRequest() {
+		p.answerNotRunning(msg.ID, msg.Method, msg.Params)
+	}
+	return false
+}
+
+func (p *proxy) changeFolders(ev lsp.WorkspaceFoldersChangeEvent) {
+	kept := p.folders[:0]
+	for _, f := range p.folders {
+		removed := false
+		for _, r := range ev.Removed {
+			removed = removed || r.URI == f.URI
+		}
+		if !removed {
+			kept = append(kept, f)
+		}
+	}
+	p.folders = append(kept, ev.Added...)
+}
+
+func notRunning() lsp.LinkStatus {
+	return lsp.LinkStatus{State: "not-running", Message: "Troth is not running."}
+}
+
+// answerInitialize answers the editor's initialize while Troth is not
+// running: document sync only, so that the documents can be handed over
+// later, and the status.
+func (p *proxy) answerInitialize(id json.RawMessage) {
+	p.selfAnswered, p.initDone = true, true
+	_ = p.editor.Reply(id, lsp.InitializeResult{
+		Capabilities: lsp.ServerCapabilities{PositionEncoding: string(p.enc), TextDocumentSync: lsp.TextDocumentSyncOptions{OpenClose: true, Change: 2}},
+		ServerInfo:   lsp.ServerInfo{Name: "troth-proxy", Version: p.cfg.Version},
+		Troth:        notRunning(),
+	})
+}
+
+// answerNotRunning gives a request the answer it gets while Troth is away.
+func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.RawMessage) {
+	switch method {
+	case "initialize":
+		p.answerInitialize(id)
+	case "shutdown":
+		_ = p.editor.Reply(id, nil)
+	case "textDocument/completion":
+		_ = p.editor.Reply(id, lsp.CompletionList{Items: []lsp.CompletionItem{}})
+	case "completionItem/resolve":
+		_ = p.editor.Reply(id, params)
+	case "textDocument/hover", "textDocument/definition":
+		_ = p.editor.Reply(id, nil)
+	case "troth/status":
+		_ = p.editor.Reply(id, lsp.StatusResult{State: lsp.StateNotRunning, Reason: "Troth is not running.", Action: "start-troth"})
+	case "troth/configure":
+		_ = p.editor.Reply(id, map[string]any{})
+	default:
+		_ = p.editor.ReplyError(id, lsp.CodeNotRunning, "Troth is not running.")
+	}
+}
+
+// fromServer relays one message from Troth.
+func (p *proxy) fromServer(in inbound) {
+	msg := in.msg
+	if msg.IsResponse() {
+		id := lsp.IDString(msg.ID)
+		if p.ownIDs[id] {
+			delete(p.ownIDs, id)
+			return
+		}
+		method, ok := p.pending[id]
+		if !ok {
+			return // an answer to a request of an earlier connection
+		}
+		delete(p.pending, id)
+		if method == "initialize" {
+			var result struct {
+				Capabilities lsp.ServerCapabilities `json:"capabilities"`
+			}
+			if json.Unmarshal(msg.Result, &result) == nil && result.Capabilities.PositionEncoding != "" {
+				p.enc = lsp.Encoding(result.Capabilities.PositionEncoding)
+			}
+			p.initDone, p.initID = true, nil
+		}
+	}
+	_ = p.editor.WriteRaw(in.raw)
+}
+
+// lost ends the connection to Troth. Requests it had are answered as if Troth
+// were not running, and the editor is told.
+func (p *proxy) lost() {
+	if p.conn == nil {
+		return
+	}
+	p.disconnect()
+	for id, method := range p.pending {
+		p.answerNotRunning(json.RawMessage(id), method, nil)
+	}
+	p.pending = map[string]string{}
+	if p.initDone {
+		_ = p.editor.Notify("troth/statusChanged", map[string]string{"reason": "link", "state": "not-running"})
+	}
+}
+
+func (p *proxy) disconnect() {
+	if p.conn != nil {
+		p.conn.Close()
+		p.conn, p.server, p.fromSrv = nil, nil, nil
+	}
+}
+
+// connect tries once to reach Troth, and hands over the editor's state.
+func (p *proxy) connect() bool {
+	conn, err := p.cfg.Dial()
+	if err != nil {
+		return false
+	}
+	p.conn, p.server, p.fromSrv = conn, lsp.NewWriter(conn), newMailbox()
+	go readInto(conn, p.fromSrv)
+	if p.initParams == nil || !p.initDone {
+		return true // nothing to hand over yet
+	}
+	if err := p.replay(); err != nil {
+		p.disconnect()
+		return false
+	}
+	if p.selfAnswered && !p.registered {
+		p.register()
+	}
+	_ = p.editor.Notify("troth/statusChanged", map[string]string{"reason": "link", "state": "running"})
+	return true
+}
+
+// replay gives a new connection what the editor has said so far.
+func (p *proxy) replay() error {
+	params, err := replayParams(p.initParams, p.enc, p.folders)
+	if err != nil {
+		return err
+	}
+	id, rawID := p.ownID()
+	if err := p.server.Write(lsp.Message{ID: rawID, Method: "initialize", Params: params}); err != nil {
+		return err
+	}
+	result, err := p.await(id)
+	if err != nil {
+		return err
+	}
+	var answer struct {
+		Capabilities lsp.ServerCapabilities `json:"capabilities"`
+	}
+	if json.Unmarshal(result, &answer) != nil {
+		return fmt.Errorf("link: Troth's initialize answer could not be read")
+	}
+	if got := answer.Capabilities.PositionEncoding; got != "" && got != string(p.enc) {
+		return fmt.Errorf("link: Troth chose another position encoding")
+	}
+	if p.initialized {
+		_ = p.server.Notify("initialized", map[string]any{})
+	}
+	if p.options != nil {
+		_, rawID := p.ownID()
+		p.ownIDs[lsp.IDString(rawID)] = true
+		_ = p.server.Write(lsp.Message{ID: rawID, Method: "troth/configure", Params: p.options})
+	}
+	for _, params := range p.rules {
+		_ = p.server.Write(lsp.Message{Method: "troth/rules", Params: params})
+	}
+	for uri, d := range p.docs {
+		_ = p.server.Notify("textDocument/didOpen", lsp.DidOpenParams{TextDocument: lsp.TextDocumentItem{URI: uri, LanguageID: d.lang, Version: d.version, Text: d.text}})
+	}
+	return nil
+}
+
+// await reads Troth's messages until the answer to id arrives.
+func (p *proxy) await(id string) (json.RawMessage, error) {
+	deadline := time.After(replayTimeout)
+	want, _ := json.Marshal(id)
+	for {
+		items, err := p.fromSrv.take()
+		for _, item := range items {
+			if item.msg.IsResponse() && lsp.IDString(item.msg.ID) == string(want) {
+				if item.msg.Error != nil {
+					return nil, item.msg.Error
+				}
+				return item.msg.Result, nil
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case <-p.fromSrv.signal:
+		case <-deadline:
+			return nil, fmt.Errorf("link: Troth did not answer initialize")
+		}
+	}
+}
+
+// register adds the features the proxy's own initialize answer left out. An
+// editor that cannot register them later is asked to restart the server.
+func (p *proxy) register() {
+	tc := p.caps.TextDocument
+	if !tc.Completion.DynamicRegistration {
+		_ = p.editor.Notify("troth/statusChanged", map[string]string{"reason": "link", "state": "restart-needed",
+			"message": "Troth is running now. Restart the Troth language server to get suggestions."})
+		p.registered = true
+		return
+	}
+	regs := []lsp.Registration{{ID: "troth-completion", Method: "textDocument/completion",
+		RegisterOptions: map[string]any{"documentSelector": nil, "triggerCharacters": []string{"."}, "resolveProvider": true}}}
+	if tc.Hover.DynamicRegistration {
+		regs = append(regs, lsp.Registration{ID: "troth-hover", Method: "textDocument/hover", RegisterOptions: map[string]any{"documentSelector": nil}})
+	}
+	if tc.Definition.DynamicRegistration {
+		regs = append(regs, lsp.Registration{ID: "troth-definition", Method: "textDocument/definition", RegisterOptions: map[string]any{"documentSelector": nil}})
+	}
+	id, _ := p.ownID()
+	p.ownIDs[`"`+id+`"`] = true
+	_ = p.editor.Request(id, "client/registerCapability", lsp.RegistrationParams{Registrations: regs})
+	p.registered = true
+}
+
+// replayParams is the editor's initialize with the encoding already in use
+// and the folders open now.
+func replayParams(original json.RawMessage, enc lsp.Encoding, folders []lsp.WorkspaceFolder) (json.RawMessage, error) {
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal(original, &params); err != nil {
+		return nil, err
+	}
+	var caps map[string]json.RawMessage
+	if raw, ok := params["capabilities"]; ok {
+		_ = json.Unmarshal(raw, &caps)
+	}
+	if caps == nil {
+		caps = map[string]json.RawMessage{}
+	}
+	var general map[string]json.RawMessage
+	if raw, ok := caps["general"]; ok {
+		_ = json.Unmarshal(raw, &general)
+	}
+	if general == nil {
+		general = map[string]json.RawMessage{}
+	}
+	general["positionEncodings"], _ = json.Marshal([]string{string(enc)})
+	caps["general"], _ = json.Marshal(general)
+	params["capabilities"], _ = json.Marshal(caps)
+	if folders == nil {
+		folders = []lsp.WorkspaceFolder{}
+	}
+	params["workspaceFolders"], _ = json.Marshal(folders)
+	return json.Marshal(params)
+}

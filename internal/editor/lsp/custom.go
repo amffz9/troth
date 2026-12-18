@@ -1,0 +1,348 @@
+package lsp
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"troth/internal/api"
+	"troth/internal/complete"
+	"troth/internal/editor/phpsql"
+	m "troth/internal/model"
+	"troth/internal/sqltext"
+)
+
+// TargetView names a bound target for the editor's status bar.
+type TargetView struct {
+	Profile      m.ProfileID    `json:"profile"`
+	Database     m.DatabaseID   `json:"database"`
+	Connection   string         `json:"connection,omitempty"`
+	DatabaseName string         `json:"databaseName,omitempty"`
+	ReadOnly     bool           `json:"readOnly"`
+	Also         []m.DatabaseID `json:"also"`
+}
+
+// CatalogView says how current the names are.
+type CatalogView struct {
+	Freshness string   `json:"freshness"` // current | stale | partial | not-read
+	Notes     []string `json:"notes"`
+}
+
+// StatusResult is the answer to troth/status.
+type StatusResult struct {
+	State     State        `json:"state"`
+	Reason    string       `json:"reason"`
+	Action    string       `json:"action"` // what the editor should offer; see README
+	Root      string       `json:"root,omitempty"`
+	RootLabel string       `json:"rootLabel,omitempty"`
+	File      string       `json:"file,omitempty"`
+	Language  string       `json:"language,omitempty"` // sql | php
+	Target    *TargetView  `json:"target,omitempty"`
+	Catalog   *CatalogView `json:"catalog,omitempty"`
+	Request   string       `json:"request,omitempty"` // the pending request, in StatePending
+}
+
+var actions = map[State]string{
+	StateBound: "none", StateUnsupported: "none", StateUnmapped: "connect-workspace", StateNoRoot: "none",
+	StateUnbound: "bind-folder", StatePending: "wait", StateRulesUnknown: "send-rules", StateRulesInvalid: "fix-rules",
+	StateSuspended: "review-in-troth", StateUnboundAlias: "bind-alias-in-troth", StateNoTarget: "bind-folder",
+	StateUnavailable: "open-troth",
+}
+
+func (sess *session) statusOf(snap snapshot) (StatusResult, binding, api.EditorCatalogInfo) {
+	var res StatusResult
+	if snap.doc == nil {
+		res.State, res.Reason, res.Action = StateUnsupported, "Troth has not been sent this document.", "none"
+		return res, binding{}, api.EditorCatalogInfo{}
+	}
+	switch languageOf(snap.doc) {
+	case langSQL:
+		res.Language = "sql"
+	case langPHP:
+		res.Language = "php"
+	}
+	b := sess.bind(snap, snap.uri)
+	var info api.EditorCatalogInfo
+	var catalog complete.Catalog
+	if b.bound() {
+		catalog, info = sess.catalogFor(&b)
+	}
+	if res.Language == "" && b.bound() {
+		b.state, b.reason = StateUnsupported, "Troth reads SQL files and SQL in PHP strings only."
+	}
+	res.State, res.Reason, res.Action = b.state, b.reason, actions[b.state]
+	if b.root != nil {
+		res.Root, res.RootLabel, res.File = b.root.key, rootLabel(b.root.id), b.file
+		if b.state == StatePending {
+			res.Request = string(sess.srv.pendingFor(b.root.key))
+		}
+	}
+	if b.state == StateBound || b.state == StateUnavailable && !info.Missing && info.Connection != "" {
+		res.Target = &TargetView{Profile: b.target.Profile, Database: b.target.Database, Connection: info.Connection,
+			DatabaseName: info.DatabaseName, ReadOnly: info.ReadOnly, Also: b.target.Also}
+		if res.Target.Also == nil {
+			res.Target.Also = []m.DatabaseID{}
+		}
+	}
+	if b.state == StateBound {
+		res.Catalog = catalogView(catalog)
+	}
+	return res, b, info
+}
+
+func catalogView(catalog complete.Catalog) *CatalogView {
+	v := &CatalogView{Freshness: "current", Notes: []string{}}
+	for _, db := range catalog.Databases {
+		var fresh string
+		switch {
+		case db.Refused != "":
+			v.Notes = append(v.Notes, db.Name+": "+db.Refused)
+			continue
+		case db.Names == nil:
+			fresh = "not-read"
+			v.Notes = append(v.Notes, "The names in "+db.Name+" are not read yet.")
+		case db.Old != "":
+			fresh = "stale"
+			v.Notes = append(v.Notes, db.Old)
+		case db.OnlyVisible:
+			fresh = "partial"
+			v.Notes = append(v.Notes, "Only what the login can see of "+db.Name+".")
+		}
+		if db.Own && fresh != "" {
+			v.Freshness = fresh
+		} else if fresh != "" && v.Freshness == "current" {
+			v.Freshness = fresh
+		}
+	}
+	return v
+}
+
+func (sess *session) status(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
+	res, b, info := sess.statusOf(snap)
+	sess.beforeAnswer("troth/status")
+	if !sess.current(snap) || (b.bound() && !sess.stillTrue(b.target, info.Generations)) {
+		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the status was worked out; ask again"}
+	}
+	return res, nil
+}
+
+// CandidateView is one thing that matched the file, for troth/explainTarget.
+type CandidateView struct {
+	Source  string      `json:"source"`
+	Alias   string      `json:"alias,omitempty"`
+	Pattern string      `json:"pattern,omitempty"`
+	Line    int         `json:"line,omitempty"`
+	Won     bool        `json:"won"`
+	Reason  string      `json:"reason"`
+	Target  *TargetView `json:"target,omitempty"` // what the alias is bound to, if it is
+}
+
+// ExplainResult is the answer to troth/explainTarget.
+type ExplainResult struct {
+	StatusResult
+	Candidates []CandidateView `json:"candidates"`
+	Rules      *RulesView      `json:"rules,omitempty"`
+}
+
+type RulesView struct {
+	Fingerprint string   `json:"fingerprint"`
+	Reviewed    bool     `json:"reviewed"`
+	Missing     bool     `json:"missing"` // the folder has no rule file
+	Problem     string   `json:"problem,omitempty"`
+	Aliases     []string `json:"aliases"` // touched by a change not yet reviewed
+	Paths       []string `json:"paths"`
+}
+
+func (sess *session) explainTarget(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
+	res, b, _ := sess.statusOf(snap)
+	out := ExplainResult{StatusResult: res, Candidates: []CandidateView{}}
+	if b.rules != nil && b.grant != nil {
+		rv := &RulesView{Fingerprint: b.rules.print, Reviewed: b.rules.problem == "" && b.rules.print == b.grant.print,
+			Missing: b.rules.missing, Problem: b.rules.problem, Aliases: []string{}, Paths: []string{}}
+		sess.srv.mu.Lock()
+		if g := sess.srv.grants[b.grant.root]; g != nil && !rv.Reviewed {
+			if change := sess.srv.changeOfLocked(g); change != nil {
+				rv.Aliases, rv.Paths = change.Aliases, change.Paths
+			}
+		}
+		sess.srv.mu.Unlock()
+		out.Rules = rv
+	}
+	for _, c := range b.result.Candidates {
+		cv := CandidateView{Source: c.Source.String(), Alias: displayAlias(c.Alias), Pattern: c.Pattern, Line: c.Line, Won: c.Won, Reason: c.Reason}
+		if b.grant != nil {
+			t, ok := b.grant.aliases[c.Alias]
+			switch {
+			case c.Alias == defaultAlias:
+				t, ok = b.grant.target, true
+			case strings.HasPrefix(c.Alias, overrideAlias):
+				t, ok = b.grant.overrides[strings.TrimPrefix(c.Alias, overrideAlias)]
+			}
+			if ok {
+				_, info := sess.srv.cfg.Catalogs.EditorCatalog(t)
+				cv.Target = &TargetView{Profile: t.Profile, Database: t.Database, Connection: info.Connection,
+					DatabaseName: info.DatabaseName, ReadOnly: info.ReadOnly, Also: t.Also}
+			}
+		}
+		out.Candidates = append(out.Candidates, cv)
+	}
+	return out, nil
+}
+
+type bindingParams struct {
+	TextDocument *TextDocumentIdentifier `json:"textDocument,omitempty"`
+	RootURI      string                  `json:"rootUri,omitempty"`
+}
+
+type bindingResult struct {
+	State   State  `json:"state"`
+	Reason  string `json:"reason"`
+	Request string `json:"request,omitempty"`
+	Root    string `json:"root,omitempty"`
+}
+
+// requestBinding asks Troth to approve a folder. Only the user answers, in
+// Troth; this request never approves anything.
+func (sess *session) requestBinding(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
+	var p bindingParams
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the parameters could not be read"}
+	}
+	var r *root
+	switch {
+	case p.RootURI != "":
+		for _, candidate := range snap.roots {
+			if candidate.uri == p.RootURI {
+				r = candidate
+			}
+		}
+	case p.TextDocument != nil:
+		r = sess.bind(snap, p.TextDocument.URI).root
+	}
+	if r == nil {
+		return bindingResult{State: StateNoRoot, Reason: "Name one of the editor's workspace folders."}, nil
+	}
+	if r.problem != "" {
+		return bindingResult{State: StateUnmapped, Reason: r.problem}, nil
+	}
+	if sess.srv.grantFor(r.key) != nil {
+		return bindingResult{State: StateBound, Reason: "This folder is approved in Troth.", Root: r.key}, nil
+	}
+	id := sess.srv.ask(r.id, snap.client)
+	if id == "" {
+		return bindingResult{State: StateUnbound, Reason: "Troth could not take the request.", Root: r.key}, nil
+	}
+	return bindingResult{State: StatePending, Reason: "Approve this folder in Troth.", Request: string(id), Root: r.key}, nil
+}
+
+type previewParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Range        *Range                 `json:"range,omitempty"`
+	Position     *Position              `json:"position,omitempty"`
+	Show         bool                   `json:"show,omitempty"` // also show it in Troth's window
+}
+
+// PreviewResult is the statement that would be shown. Nothing is run: editors
+// cannot run statements in this version (design §10.2).
+type PreviewResult struct {
+	Text     string      `json:"text"`
+	URI      string      `json:"uri"`
+	Range    *Range      `json:"range,omitempty"` // where the text is, when it maps to one place
+	File     string      `json:"file,omitempty"`
+	Target   *TargetView `json:"target,omitempty"`
+	Rule     string      `json:"rule,omitempty"`
+	Complete bool        `json:"complete"`
+	Runnable bool        `json:"runnable"`
+	Reasons  []string    `json:"reasons"`
+	Shown    bool        `json:"shown"`
+}
+
+func (sess *session) previewStatement(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
+	var p previewParams
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the parameters could not be read"}
+	}
+	if snap.doc == nil {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "Troth has not been sent this document."}
+	}
+	status, b, info := sess.statusOf(snap)
+	if !b.bound() {
+		return nil, &ResponseError{Code: CodeRefused, Message: status.Reason}
+	}
+	res := PreviewResult{URI: snap.uri, File: b.file, Target: status.Target, Rule: b.reason, Reasons: []string{}}
+	text := snap.doc.text
+	var from, to int
+	switch {
+	case p.Range != nil:
+		from, to = Offset(text, p.Range.Start, snap.enc), Offset(text, p.Range.End, snap.enc)
+	case p.Position != nil:
+		from = Offset(text, *p.Position, snap.enc)
+		to = from
+	default:
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "Give a position or a selection."}
+	}
+	if to < from {
+		from, to = to, from
+	}
+	switch languageOf(snap.doc) {
+	case langSQL:
+		if from == to {
+			var ok bool
+			if from, to, ok = statementAt(text, from); !ok {
+				return nil, &ResponseError{Code: CodeRefused, Message: "Place the cursor inside one statement, or select the text to preview."}
+			}
+		}
+		res.Text, res.Complete = text[from:to], true
+		res.Range = &Range{Start: PositionAt(text, from, snap.enc), End: PositionAt(text, to, snap.enc)}
+	case langPHP:
+		frag, ok := phpsql.At(text, from)
+		if !ok {
+			return nil, &ResponseError{Code: CodeRefused, Message: "The cursor is not in a string."}
+		}
+		a, okA := frag.ToSQL(from)
+		z, okZ := frag.ToSQL(to)
+		if !okA || !okZ {
+			return nil, &ResponseError{Code: CodeRefused, Message: "The selection does not lie within one SQL text."}
+		}
+		if from == to {
+			a, z = 0, len(frag.SQL)
+		}
+		res.Text = frag.SQL[a:z]
+		res.Complete = frag.Complete && len(frag.Holes) == 0
+		if len(frag.Holes) > 0 {
+			res.Reasons = append(res.Reasons, "It has dynamic parts, shown as placeholders; their values are known only when the PHP runs.")
+		}
+		if !frag.Complete && len(frag.Holes) == 0 {
+			res.Reasons = append(res.Reasons, "Troth could not read the whole string with certainty.")
+		}
+	default:
+		return nil, &ResponseError{Code: CodeRefused, Message: "Troth reads SQL files and SQL in PHP strings only."}
+	}
+	res.Reasons = append(res.Reasons, "Editors cannot run statements in this version of Troth.")
+	sess.beforeAnswer("troth/previewStatement")
+	if !sess.current(snap) || !sess.stillTrue(b.target, info.Generations) {
+		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the preview was made; ask again"}
+	}
+	if p.Show {
+		res.Shown = sess.srv.open(api.EditorOpen{Kind: api.EditorOpenPreview, Root: b.root.key, Client: snap.client,
+			Profile: b.target.Profile, Database: b.target.Database,
+			Preview: &api.EditorPreview{Text: res.Text, File: b.file, Complete: res.Complete, Reasons: res.Reasons}})
+	}
+	return res, nil
+}
+
+// statementAt returns the one statement that holds offset. Between two
+// statements, or with none, there is no answer: Troth never expands to the
+// whole file.
+func statementAt(text string, offset int) (int, int, bool) {
+	var hit []sqltext.Statement
+	for _, s := range sqltext.Statements(text) {
+		if s.Start <= offset && offset <= s.End {
+			hit = append(hit, s)
+		}
+	}
+	if len(hit) != 1 {
+		return 0, 0, false
+	}
+	return hit[0].Start, hit[0].End, true
+}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -245,14 +246,23 @@ func TestD4ClosingDoesNotWaitForTheWindow(t *testing.T) {
 	dir := t.TempDir()
 	asked, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
-	instance, first, err := AcquireInstance(name, dir, func() { close(asked); <-release })
+	var once sync.Once
+	instance, first, err := AcquireInstance(name, dir, func() { once.Do(func() { close(asked) }); <-release })
 	if err != nil || !first {
 		t.Fatalf("first copy: first=%v err=%v", first, err)
 	}
-	if _, _, err := AcquireInstance(name, dir, nil); err != nil {
-		t.Fatal(err)
+	// On a busy machine the first copy can give up on a slow second one, so
+	// the second asks again, as a person would start the program again.
+	for waiting := true; waiting; {
+		if _, _, err := AcquireInstance(name, dir, nil); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-asked:
+			waiting = false
+		case <-time.After(2 * time.Second):
+		}
 	}
-	<-asked
 
 	// Act and expect: closing returns all the same.
 	closed := make(chan error, 1)

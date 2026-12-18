@@ -1,0 +1,402 @@
+package link
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"troth/internal/api"
+	"troth/internal/complete"
+	"troth/internal/editor/lsp"
+	m "troth/internal/model"
+)
+
+func TestHello(t *testing.T) {
+	a, b := net.Pipe()
+	done := make(chan ClientHello, 1)
+	go func() {
+		h, err := ServerHandshake(b, "troth test")
+		if err != nil {
+			t.Error(err)
+		}
+		done <- h
+	}()
+	origin := lsp.Origin{WSL: true, Distribution: "Ubuntu"}
+	answer, err := ClientHandshake(a, origin, "proxy")
+	if err != nil || answer.Version != 1 || answer.Server != "troth test" {
+		t.Fatalf("answer %+v %v", answer, err)
+	}
+	if h := <-done; h.Origin != origin || h.Client != "proxy" {
+		t.Fatalf("hello %+v", h)
+	}
+	a.Close()
+	b.Close()
+
+	for name, line := range map[string]string{
+		"newer only":  `{"troth":"editor-link","versions":[9],"capabilities":["lsp"]}`,
+		"no lsp":      `{"troth":"editor-link","versions":[1],"capabilities":["dap"]}`,
+		"not a hello": `Content-Length: 10`,
+	} {
+		a, b := net.Pipe()
+		go func() {
+			a.Write([]byte(line + "\n"))
+		}()
+		errc := make(chan error, 1)
+		go func() { _, err := ServerHandshake(b, "t"); errc <- err }()
+		reply, _ := readLine(a)
+		var sh ServerHello
+		if json.Unmarshal(reply, &sh) != nil || sh.Error == "" {
+			t.Errorf("%s: reply %s", name, reply)
+		}
+		if err := <-errc; err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		a.Close()
+		b.Close()
+	}
+
+	// A peer that says nothing is dropped.
+	a, b = net.Pipe()
+	defer a.Close()
+	start := time.Now()
+	if _, err := ServerHandshake(b, "t"); err == nil || time.Since(start) > helloTimeout+2*time.Second {
+		t.Fatalf("silent peer: %v after %v", err, time.Since(start))
+	}
+}
+
+// stubCatalogs gives Billing with dbo.Orders.
+type stubCatalogs struct{}
+
+func (stubCatalogs) Subscribe(func(api.Event)) func() { return func() {} }
+
+func (stubCatalogs) EditorCatalog(t api.EditorTarget) (complete.Catalog, api.EditorCatalogInfo) {
+	if t.Profile != "p1" || t.Database != "b1" {
+		return complete.Catalog{}, api.EditorCatalogInfo{Missing: true, Problem: "no such database"}
+	}
+	key := m.ObjectKey{Class: m.ClassTable, ID: "1"}
+	names := &m.NamesAndEdges{DefaultSchema: "dbo", Schemas: []m.Schema{{Name: "dbo"}},
+		Objects:  []m.Object{{Key: key, Schema: "dbo", Name: "Orders"}},
+		Outlines: map[m.ObjectKey]m.Outline{key: {Columns: []m.OutlineColumn{{Name: "Id", Type: "int"}, {Name: "PlacedAt", Type: "datetime2"}}}}}
+	return complete.Catalog{Databases: []complete.Database{{Name: "Billing", Own: true, Names: names}}},
+		api.EditorCatalogInfo{Connection: "dev", DatabaseName: "Billing", Generations: map[m.DatabaseID]api.EditorGeneration{"b1": {Names: 1}}}
+}
+
+// editor is the editor's end of the proxy's standard input and output.
+type editor struct {
+	t    *testing.T
+	w    *lsp.Writer
+	in   chan lsp.Message
+	next int
+	seen []lsp.Message // notifications and requests from the proxy
+	stop io.Closer
+}
+
+func startProxy(t *testing.T, cfg ProxyConfig) (*editor, chan int) {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	e := &editor{t: t, w: lsp.NewWriter(inW), in: make(chan lsp.Message, 100), stop: inW}
+	code := make(chan int, 1)
+	go func() {
+		code <- RunProxy(context.Background(), inR, outW, cfg)
+		outW.Close()
+	}()
+	go func() {
+		r := lsp.NewReader(outR)
+		for {
+			msg, _, err := r.Read()
+			if err != nil {
+				close(e.in)
+				return
+			}
+			e.in <- msg
+		}
+	}()
+	t.Cleanup(func() { inW.Close() })
+	return e, code
+}
+
+func (e *editor) send(method string, params any) json.RawMessage {
+	e.next++
+	raw, _ := json.Marshal(params)
+	id, _ := json.Marshal(e.next)
+	if err := e.w.Write(lsp.Message{ID: id, Method: method, Params: raw}); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+func (e *editor) notify(method string, params any) {
+	if err := e.w.Notify(method, params); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// next reads until want says yes, keeping everything else.
+func (e *editor) until(what string, want func(lsp.Message) bool) lsp.Message {
+	e.t.Helper()
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case msg, ok := <-e.in:
+			if !ok {
+				e.t.Fatalf("the proxy ended while waiting for %s", what)
+			}
+			if want(msg) {
+				return msg
+			}
+			e.seen = append(e.seen, msg)
+		case <-timeout:
+			e.t.Fatalf("no %s", what)
+		}
+	}
+}
+
+func (e *editor) call(method string, params any, out any) lsp.Message {
+	e.t.Helper()
+	id := e.send(method, params)
+	msg := e.until("answer to "+method, func(m lsp.Message) bool { return m.IsResponse() && lsp.IDString(m.ID) == lsp.IDString(id) })
+	if out != nil && msg.Error == nil {
+		if err := json.Unmarshal(msg.Result, out); err != nil {
+			e.t.Fatalf("%s: %v", method, err)
+		}
+	}
+	return msg
+}
+
+func (e *editor) complete(uri string, pos lsp.Position) []string {
+	e.t.Helper()
+	var list lsp.CompletionList
+	if msg := e.call("textDocument/completion", map[string]any{"textDocument": map[string]string{"uri": uri}, "position": pos}, &list); msg.Error != nil {
+		e.t.Fatalf("completion: %v", msg.Error)
+	}
+	var out []string
+	for _, it := range list.Items {
+		out = append(out, it.Label)
+	}
+	return out
+}
+
+func statusNote(state string) func(lsp.Message) bool {
+	return func(m lsp.Message) bool {
+		if m.Method != "troth/statusChanged" {
+			return false
+		}
+		var p map[string]string
+		_ = json.Unmarshal(m.Params, &p)
+		return p["state"] == state
+	}
+}
+
+// troth is a desktop program that can be started and stopped under a proxy.
+type troth struct {
+	t     *testing.T
+	srv   *lsp.Server
+	up    atomic.Bool
+	mu    sync.Mutex
+	conns []net.Conn
+}
+
+func newTroth(t *testing.T) *troth {
+	srv, err := lsp.NewServer(lsp.Config{Catalogs: stubCatalogs{}, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	return &troth{t: t, srv: srv}
+}
+
+func (tr *troth) dial() (io.ReadWriteCloser, error) {
+	if !tr.up.Load() {
+		return nil, errors.New("not running")
+	}
+	a, b := net.Pipe()
+	go HandleConn(b, tr.srv, "test")
+	if _, err := ClientHandshake(a, lsp.Origin{}, "proxy"); err != nil {
+		a.Close()
+		return nil, err
+	}
+	tr.mu.Lock()
+	tr.conns = append(tr.conns, a)
+	tr.mu.Unlock()
+	return a, nil
+}
+
+func (tr *troth) stop() {
+	tr.up.Store(false)
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for _, c := range tr.conns {
+		c.Close()
+	}
+	tr.conns = nil
+}
+
+const root = "file:///work/shop"
+
+func initParams(dynamic bool) map[string]any {
+	reg := map[string]bool{"dynamicRegistration": dynamic}
+	return map[string]any{"processId": nil, "rootUri": root, "clientInfo": map[string]string{"name": "Zed"},
+		"capabilities": map[string]any{"general": map[string]any{"positionEncodings": []string{"utf-8", "utf-16"}},
+			"textDocument": map[string]any{"completion": reg, "hover": reg, "definition": reg}}}
+}
+
+// The proxy starts before Troth: it answers itself, then hands the editor
+// over when Troth starts, without a restart; when Troth goes away, it answers
+// itself again.
+func TestProxyBeforeDesktop(t *testing.T) {
+	tr := newTroth(t)
+	e, code := startProxy(t, ProxyConfig{Dial: tr.dial, Retry: 20 * time.Millisecond, Version: "test"})
+
+	var init lsp.InitializeResult
+	e.call("initialize", initParams(true), &init)
+	if init.Troth.State != "not-running" || init.Troth.Message != "Troth is not running." || init.Capabilities.CompletionProvider != nil ||
+		init.Capabilities.PositionEncoding != "utf-8" {
+		t.Fatalf("own initialize: %+v", init)
+	}
+	e.notify("initialized", map[string]any{})
+	e.notify("troth/rules", map[string]any{"rootUri": root, "text": nil})
+	uri := root + "/q.sql"
+	text := "SELECT o. FROM dbo.Orders o"
+	e.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "languageId": "sql", "version": 1, "text": text}})
+	// Typing while Troth is away: incremental, in UTF-8 units.
+	e.notify("textDocument/didChange", map[string]any{"textDocument": map[string]any{"uri": uri, "version": 2},
+		"contentChanges": []map[string]any{{"range": lsp.Range{Start: lsp.Position{Line: 0, Character: 0}, End: lsp.Position{Line: 0, Character: 0}}, "text": "-- é\n"}}})
+	at := lsp.Position{Line: 1, Character: 9}
+	if got := e.complete(uri, at); len(got) != 0 {
+		t.Fatalf("names while Troth is away: %v", got)
+	}
+	var st lsp.StatusResult
+	e.call("troth/status", map[string]any{"textDocument": map[string]string{"uri": uri}}, &st)
+	if st.State != lsp.StateNotRunning {
+		t.Fatalf("status: %+v", st)
+	}
+	if msg := e.call("troth/objectText", map[string]string{"uri": "troth://object/p1/b1/dbo/Orders"}, nil); msg.Error == nil || msg.Error.Code != lsp.CodeNotRunning {
+		t.Fatalf("objectText while away: %+v", msg)
+	}
+
+	tr.up.Store(true)
+	reg := e.until("registration", func(m lsp.Message) bool { return m.Method == "client/registerCapability" })
+	var regs lsp.RegistrationParams
+	_ = json.Unmarshal(reg.Params, &regs)
+	if len(regs.Registrations) != 3 || regs.Registrations[0].Method != "textDocument/completion" {
+		t.Fatalf("registrations: %+v", regs)
+	}
+	_ = e.w.Reply(reg.ID, nil)
+	e.until("running", statusNote("running"))
+
+	var res struct {
+		Request string `json:"request"`
+	}
+	e.call("troth/requestBinding", map[string]any{"rootUri": root}, &res)
+	if res.Request == "" {
+		t.Fatal("no request")
+	}
+	if _, err := tr.srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}); err != nil {
+		t.Fatal(err)
+	}
+	// The document Troth got is the one the editor has now.
+	if got := e.complete(uri, at); !slices.Equal(got, []string{"Id", "PlacedAt"}) {
+		t.Fatalf("names after Troth started: %v", got)
+	}
+
+	tr.stop()
+	e.until("not-running", statusNote("not-running"))
+	if got := e.complete(uri, at); len(got) != 0 {
+		t.Fatalf("names after Troth stopped: %v", got)
+	}
+	tr.up.Store(true)
+	e.until("running again", statusNote("running"))
+	if got := e.complete(uri, at); !slices.Equal(got, []string{"Id", "PlacedAt"}) {
+		t.Fatalf("names after Troth came back: %v", got)
+	}
+
+	e.call("shutdown", nil, nil)
+	e.notify("exit", nil)
+	if c := <-code; c != 0 {
+		t.Fatalf("exit code %d", c)
+	}
+}
+
+// An editor that cannot register features later is told to restart.
+func TestProxyAsksForRestart(t *testing.T) {
+	tr := newTroth(t)
+	e, _ := startProxy(t, ProxyConfig{Dial: tr.dial, Retry: 20 * time.Millisecond})
+	e.call("initialize", initParams(false), nil)
+	e.notify("initialized", map[string]any{})
+	tr.up.Store(true)
+	e.until("restart-needed", statusNote("restart-needed"))
+	for _, m := range e.seen {
+		if m.Method == "client/registerCapability" {
+			t.Fatal("registered with an editor that cannot")
+		}
+	}
+}
+
+// The editor starting after Troth: everything is Troth's own answer.
+func TestProxyWithDesktopRunning(t *testing.T) {
+	tr := newTroth(t)
+	tr.up.Store(true)
+	e, code := startProxy(t, ProxyConfig{Dial: tr.dial, Retry: 20 * time.Millisecond})
+	time.Sleep(50 * time.Millisecond)
+	var init lsp.InitializeResult
+	e.call("initialize", initParams(true), &init)
+	if init.Troth.State != "running" || init.Capabilities.CompletionProvider == nil {
+		t.Fatalf("initialize: %+v", init)
+	}
+	e.stop.Close() // the editor goes without shutdown
+	if c := <-code; c != 1 {
+		t.Fatalf("exit code %d", c)
+	}
+}
+
+// Over the real pipe or socket: Listen, the proxy's Dialer, completion.
+func TestLinkOverPlatformPipe(t *testing.T) {
+	srv, err := lsp.NewServer(lsp.Config{Catalogs: stubCatalogs{}, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	name := fmt.Sprintf("troth-linktest-%d-%d", os.Getpid(), time.Now().UnixNano()%100000)
+	dir := t.TempDir()
+	l, err := Listen(name, dir, srv, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	e, _ := startProxy(t, ProxyConfig{Dial: Dialer(name, dir, "test"), Retry: 20 * time.Millisecond})
+	time.Sleep(100 * time.Millisecond)
+	var init lsp.InitializeResult
+	e.call("initialize", initParams(true), &init)
+	if init.Troth.State != "running" {
+		t.Fatalf("initialize over the pipe: %+v", init)
+	}
+	e.notify("initialized", map[string]any{})
+	e.notify("troth/rules", map[string]any{"rootUri": root, "text": nil})
+	var res struct {
+		Request string `json:"request"`
+	}
+	e.call("troth/requestBinding", map[string]any{"rootUri": root}, &res)
+	if res.Request == "" {
+		// The test process may run where /work/shop is not a valid root.
+		t.Skipf("no request for %s", root)
+	}
+	if _, err := srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}); err != nil {
+		t.Fatal(err)
+	}
+	uri := root + "/q.sql"
+	e.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "languageId": "sql", "version": 1, "text": "SELECT o. FROM dbo.Orders o"}})
+	if got := e.complete(uri, lsp.Position{Line: 0, Character: 9}); !strings.Contains(strings.Join(got, ","), "PlacedAt") {
+		t.Fatalf("over the pipe: %v", got)
+	}
+}

@@ -1,0 +1,274 @@
+package lsp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"troth/internal/api"
+	"troth/internal/complete"
+	"troth/internal/sqltext"
+)
+
+// maxEditedItems bounds the items of one PHP answer: each is checked by
+// applying it to a copy of the file and reading the string again.
+const maxEditedItems = 120
+
+// holeName is what phpsql puts where a dynamic name stands. It is never a
+// name to offer.
+const holeName = "__hole__"
+
+func emptyList(incomplete bool) CompletionList {
+	return CompletionList{IsIncomplete: incomplete, Items: []CompletionItem{}}
+}
+
+func (sess *session) completion(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
+	var p CompletionParams
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the completion parameters could not be read"}
+	}
+	if snap.doc == nil {
+		return emptyList(false), nil
+	}
+	b := sess.bind(snap, snap.uri)
+	if !b.bound() {
+		if b.state == StateUnbound && b.root != nil {
+			sess.srv.ask(b.root.id, snap.client)
+		}
+		return emptyList(false), nil
+	}
+	off := Offset(snap.doc.text, p.Position, snap.enc)
+	ex := extract(snap.doc, off, snap.builders)
+	if ex.conf == silent {
+		return emptyList(false), nil
+	}
+	catalog, info := sess.catalogFor(&b)
+	if !b.bound() {
+		return emptyList(false), nil
+	}
+	got := complete.At(api.CompletionWanted{Text: ex.sql, At: sqltext.UnitsAt(ex.sql, ex.at), FullNames: snap.opts.FullNames}, catalog)
+	list := sess.items(snap, ex, got, catalog, info)
+
+	sess.beforeAnswer("textDocument/completion")
+	if ctx.Err() != nil || !sess.current(snap) || !sess.stillTrue(b.target, info.Generations) {
+		// Something changed while this was worked out: never send names that
+		// may be stale. The editor asks again.
+		return emptyList(true), nil
+	}
+	return list, nil
+}
+
+// items turns suggestions into LSP items whose edits are checked.
+func (sess *session) items(snap snapshot, ex extraction, got api.Completion, catalog complete.Catalog, info api.EditorCatalogInfo) CompletionList {
+	list := emptyList(got.More > 0)
+	from, to := sqltext.ByteAt(ex.sql, got.From), sqltext.ByteAt(ex.sql, got.To)
+	if ex.frag != nil {
+		from, to = from-ex.prefix, to-ex.prefix
+		if from < 0 || to > len(ex.frag.SQL) || to < from {
+			return list // the place is in the text Troth added around a builder fragment
+		}
+	}
+	for _, item := range got.Items {
+		if !offerable(item, ex) {
+			continue
+		}
+		if ex.frag != nil && len(list.Items) >= maxEditedItems {
+			list.IsIncomplete = true
+			break
+		}
+		edit, ok := sess.editFor(snap, ex, from, to, item.Insert)
+		if !ok {
+			continue // the edit would not stay inside one string literal (X20)
+		}
+		list.Items = append(list.Items, sess.item(item, edit, len(list.Items), catalog, info, got.Notes))
+	}
+	return list
+}
+
+// offerable applies the table of design/editor-plugins.md: an unmarked
+// statement or a builder fragment gets names only, never keywords; where a
+// dynamic value may be a name, bare columns are withheld; a placeholder is
+// never offered.
+func offerable(item api.Suggestion, ex extraction) bool {
+	if strings.Contains(item.Label, holeName) || strings.Contains(item.Insert, holeName) {
+		return false
+	}
+	if ex.conf != marked && (item.Kind == api.SuggestKeyword || item.Kind == api.SuggestType) {
+		return false
+	}
+	if ex.dynamic && (item.Kind == api.SuggestColumn || item.Kind == api.SuggestColumns) && !afterQualifier(ex) {
+		return false
+	}
+	return true
+}
+
+// afterQualifier reports a cursor after "name." with a known name: such a
+// column belongs to that table, whatever else is dynamic.
+func afterQualifier(ex extraction) bool {
+	i := ex.at
+	for i > 0 && isWordByte(ex.sql[i-1]) {
+		i--
+	}
+	if i == 0 || ex.sql[i-1] != '.' {
+		return false
+	}
+	j := i - 1
+	k := j
+	for k > 0 && (isWordByte(ex.sql[k-1]) || ex.sql[k-1] == ']' || ex.sql[k-1] == '[') {
+		k--
+	}
+	return k < j && !strings.Contains(ex.sql[k:j], holeName)
+}
+
+func isWordByte(c byte) bool {
+	return c == '_' || c == '@' || c == '#' || c == '$' || (c >= '0' && c <= '9') || (c|0x20 >= 'a' && c|0x20 <= 'z') || c >= 0x80
+}
+
+// editFor makes the text edit of one item. In PHP it goes through
+// Fragment.Edit, which escapes the insertion for the literal's quoting form,
+// applies it to a copy and reads the string again; it is then checked once
+// more that the edit stays inside one literal.
+func (sess *session) editFor(snap snapshot, ex extraction, from, to int, insert string) (TextEdit, bool) {
+	text := snap.doc.text
+	if ex.frag == nil {
+		return TextEdit{Range: Range{Start: PositionAt(text, from, snap.enc), End: PositionAt(text, to, snap.enc)}, NewText: insert}, true
+	}
+	e, err := ex.frag.Edit(from, to, insert)
+	if err != nil {
+		return TextEdit{}, false
+	}
+	inside := false
+	for _, p := range ex.frag.Pieces {
+		inside = inside || (p.SrcFrom <= e.From && e.To <= p.SrcTo)
+	}
+	if !inside {
+		return TextEdit{}, false
+	}
+	return TextEdit{Range: Range{Start: PositionAt(text, e.From, snap.enc), End: PositionAt(text, e.To, snap.enc)}, NewText: e.Text}, true
+}
+
+var lspKinds = map[api.SuggestionKind]int{
+	api.SuggestColumn: kindField, api.SuggestColumns: kindSnippet, api.SuggestTable: kindClass, api.SuggestView: kindInterface,
+	api.SuggestSynonym: kindReference, api.SuggestFunction: kindFunction, api.SuggestProcedure: kindMethod,
+	api.SuggestWith: kindStruct, api.SuggestAlias: kindVariable, api.SuggestSchema: kindFolder, api.SuggestDatabase: kindModule,
+	api.SuggestJoin: kindSnippet, api.SuggestKeyword: kindKeyword, api.SuggestType: kindTypeParameter,
+}
+
+func (sess *session) item(s api.Suggestion, edit TextEdit, n int, catalog complete.Catalog, info api.EditorCatalogInfo, notes []string) CompletionItem {
+	origin := originOf(s, info.DatabaseName)
+	fresh := freshnessOf(origin, s.Kind, catalog)
+	detail := s.Type
+	if origin != "" {
+		detail = strings.TrimPrefix(detail+" · "+origin, " · ")
+	}
+	if fresh != "" && fresh != "current" {
+		detail += " · " + fresh
+	}
+	item := CompletionItem{
+		Label: s.Label, Kind: lspKinds[s.Kind], Detail: detail,
+		SortText: fmt.Sprintf("%04d", n), FilterText: s.Label, TextEdit: &edit,
+		Data: &ItemData{Origin: origin, Freshness: fresh, Type: s.Type, Facts: s.Facts, Notes: notes},
+	}
+	if s.Type != "" || origin != "" {
+		item.LabelDetails = &CompletionItemLabelDetails{Description: strings.TrimSpace(origin + " " + staleWord(fresh))}
+		if s.Type != "" {
+			item.LabelDetails.Detail = " " + s.Type
+		}
+	}
+	return item
+}
+
+func staleWord(fresh string) string {
+	if fresh == "" || fresh == "current" {
+		return ""
+	}
+	return "(" + fresh + ")"
+}
+
+// originOf names where a suggestion comes from in full, such as
+// Billing.dbo.Orders. complete leaves out the own database and may put an
+// alias first ("o, dbo.Orders").
+func originOf(s api.Suggestion, own string) string {
+	src := s.Source
+	switch s.Kind {
+	case api.SuggestTable, api.SuggestView, api.SuggestSynonym, api.SuggestFunction, api.SuggestProcedure:
+		if src == "" {
+			src = s.Label
+		}
+	case api.SuggestColumn, api.SuggestColumns:
+		if alias, rest, ok := strings.Cut(src, ", "); ok && !strings.Contains(alias, ".") {
+			src = rest
+		}
+	case api.SuggestAlias:
+	default:
+		return src
+	}
+	switch strings.Count(src, ".") {
+	case 1:
+		if own != "" {
+			return own + "." + src
+		}
+	}
+	return src
+}
+
+// freshnessOf says how current the names of the origin's database are:
+// current, stale, partial (the login may not see everything) or not-read.
+func freshnessOf(origin string, kind api.SuggestionKind, catalog complete.Catalog) string {
+	switch kind {
+	case api.SuggestKeyword, api.SuggestType:
+		return ""
+	}
+	var db *complete.Database
+	for i := range catalog.Databases {
+		d := &catalog.Databases[i]
+		if strings.HasPrefix(strings.ToLower(origin), strings.ToLower(d.Name)+".") {
+			db = d
+		}
+		if db == nil && d.Own {
+			db = d
+		}
+	}
+	switch {
+	case db == nil:
+		return ""
+	case db.Names == nil:
+		return "not-read"
+	case db.Old != "":
+		return "stale"
+	case db.OnlyVisible:
+		return "partial"
+	}
+	return "current"
+}
+
+// resolveItem adds the facts and the freshness to an item, from what the item
+// carries. Nothing is looked up again.
+func (sess *session) resolveItem(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
+	var item CompletionItem
+	if err := json.Unmarshal(params, &item); err != nil {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the item could not be read"}
+	}
+	if item.Data == nil {
+		return item, nil
+	}
+	var lines []string
+	if item.Data.Origin != "" {
+		lines = append(lines, "From "+item.Data.Origin+".")
+	}
+	lines = append(lines, item.Data.Facts...)
+	switch item.Data.Freshness {
+	case "stale":
+		lines = append(lines, "The names may have changed since Troth read them.")
+	case "partial":
+		lines = append(lines, "The login may not see everything, so more may exist.")
+	case "not-read":
+		lines = append(lines, "The names of this database are not read yet.")
+	}
+	lines = append(lines, item.Data.Notes...)
+	if len(lines) > 0 {
+		item.Documentation = &MarkupContent{Kind: "plaintext", Value: strings.Join(lines, "\n")}
+	}
+	return item, nil
+}

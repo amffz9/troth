@@ -1,0 +1,165 @@
+# Editor link: protocol notes
+
+For plugin authors. Troth gives editors names from the database a folder is
+bound to: completion, hover, go to definition, and a statement preview. It
+never runs anything for an editor and never sends anything to a database
+server because of an editor. Packages: `link` (pipe, hello, proxy), `lsp`
+(language server, grants). The design is `design/editor-plugins.md`.
+
+## Starting the proxy
+
+The editor starts `troth editor` (add `--demo` for `troth --demo`) and speaks
+LSP 3.17 over its standard input and output. The proxy writes nothing else to
+standard output. It opens no window and creates no files.
+
+Find the executable from, in order:
+
+1. a user-level editor setting (for example `troth.path`), never a workspace
+   or folder setting, and never a path found in the checkout;
+2. the default install locations: `%LOCALAPPDATA%\Programs\Troth\troth.exe`
+   and `%ProgramFiles%\Troth\troth.exe` on Windows,
+   `/Applications/Troth.app/Contents/MacOS/troth` on macOS, and `troth` on
+   the user's `PATH` on Linux.
+
+From WSL, start the Windows executable (`/mnt/c/.../troth.exe editor`) through
+interop, and add `WSL_DISTRO_NAME` to `WSLENV` (`WSLENV=WSL_DISTRO_NAME/u`) so
+the proxy learns the distribution. The proxy also reads it from its working
+folder (`\\wsl.localhost\<name>\...`). If the two disagree or neither is known,
+the editor gets no names for Linux paths (state `unmapped`).
+
+The proxy may start before Troth. Until Troth runs it answers `initialize`
+itself with document sync only and `troth.state = "not-running"`, answers
+completion with an empty list, hover and definition with `null`,
+`troth/status` with state `not-running`, and other `troth/` requests with
+error -32901. It tries to reach Troth every second, quietly. When Troth comes
+it hands over the editor's initialize, open documents, rule files and options,
+then registers completion, hover and definition with
+`client/registerCapability`. An editor without dynamic registration for
+completion gets `troth/statusChanged` with `state: "restart-needed"` instead
+and should offer to restart the language server. When Troth goes away the
+proxy answers what was pending as above and sends `state: "not-running"`.
+
+## The link and the hello
+
+The running program listens on a named pipe `\\.\pipe\troth-editor-<user SID>`
+(Windows) or a socket `troth-editor.sock` in the private config folder (macOS,
+Linux; folder mode 0700, socket 0600). Only the current user can open either;
+the proxy checks the pipe's owner and DACL, or the socket's owner, mode and
+peer uid, before it sends anything. There is no TCP.
+
+After connecting, each side sends one line of JSON ending in `\n`; LSP framing
+(`Content-Length`) follows.
+
+```json
+{"troth":"editor-link","versions":[1],"capabilities":["lsp"],"origin":{"wsl":true,"distribution":"Ubuntu"},"client":"troth-proxy 0.1.1"}
+{"troth":"editor-link","version":1,"capabilities":["lsp"],"server":"troth 0.1.1"}
+{"troth":"editor-link","error":"this Troth speaks link version 1; update the plugin or Troth"}
+```
+
+Troth picks the highest common version; an error answer closes the link. A
+peer that sends no hello within 3 seconds is dropped. Plugins talk to the
+proxy, not to the pipe.
+
+## LSP
+
+`initialize`: Troth answers with the first position encoding the client
+offers among `utf-8`, `utf-16`, `utf-32` (default `utf-16`); incremental sync;
+completion triggered by `.` (and space only if `spaceTrigger` is set) with
+`resolveProvider`; hover; definition; workspace folders. The result carries
+`"troth": {"state": "running" | "not-running", "message": "..."}`.
+
+`initializationOptions` (also `troth/configure`, a request; its answer is `{}`):
+
+```json
+{"builders":[{"method":"where","argument":0,"kind":"condition"}],"spaceTrigger":false,"fullNames":false}
+```
+
+`kind` is `table`, `columns`, `condition` or `raw`. No method is assumed to
+take SQL unless listed. `spaceTrigger` is read at initialize only.
+
+Languages: `sql` (and `tsql`, `mssql`, any `.sql` file) is SQL throughout;
+`php` (and `.php`, `.phtml`, `.inc`) gives names only inside SQL strings, as
+in the design's PHP table. Text is held in memory for the open document only,
+never logged, and dropped on `didClose` or disconnect.
+
+Every answer is checked before it is sent against the document version, the
+grant revision and the catalog generation of every database used. A late
+completion is an empty list with `isIncomplete: true`; a late `troth/status`
+is error -32801 (ask again).
+
+`completionItem`: `detail` is `type · origin · freshness`, for example
+`datetime2 · Billing.dbo.Orders`; freshness is omitted when current.
+`data.origin`, `data.freshness` (`current|stale|partial|not-read`),
+`data.type`. Edits in PHP strings are escaped for the string's form and
+withheld when they would change anything but the intended part of one
+literal.
+
+## `troth/` methods
+
+Server to client, notification:
+
+- `troth/statusChanged` `{"reason":"grants"|"catalog"|"rules"|"link", "state"?: "running"|"not-running"|"restart-needed", "message"?: "..."}`. Ask `troth/status` again.
+
+Client to server, notification:
+
+- `troth/rules` `{"rootUri":"file:///...","text":"<contents of .troth/scope.toml>"|null}`. Send for each workspace folder after `initialized` and whenever the saved file changes; `null` when there is none. No names are given for a folder until this arrives (state `rules-unknown`). At most 256 KiB.
+
+Client to server, requests (`textDocument` is `{"uri": "..."}`):
+
+- `troth/status` `{"textDocument"}` →
+  `{"state","reason","action","root","rootLabel","file","language","target":{"profile","database","connection","databaseName","readOnly","also":[]},"catalog":{"freshness","notes":[]},"request"}`.
+- `troth/explainTarget` `{"textDocument"}` → status fields plus
+  `"candidates":[{"source","alias","pattern","line","won","reason","target"}]`
+  and `"rules":{"fingerprint","reviewed","missing","problem","aliases":[],"paths":[]}`.
+- `troth/requestBinding` `{"rootUri"}` or `{"textDocument"}` →
+  `{"state","reason","request","root"}`. Creates a pending request that only
+  the user can answer, in Troth. One per folder; at most 16; each expires
+  after 15 minutes.
+- `troth/objectText` `{"uri":"troth://object/..."}` →
+  `{"uri","languageId":"plaintext","text"}`. Error -32902 if the object is not
+  in a database granted to one of this editor's folders.
+- `troth/openInTroth` `{"uri"}` or `{"textDocument","position"}` →
+  `{"delivered":bool}`. Asks Troth's window to show the object.
+- `troth/previewStatement` `{"textDocument","range"?|"position"?,"show"?:bool}` →
+  `{"text","uri","range","file","target","rule","complete","runnable":false,"reasons":[],"shown"}`.
+  The exact selection, or the one statement at the position; never the whole
+  file. Nothing is run.
+
+## `troth:` URIs
+
+Definition returns `troth://object/<profile>/<database>/<schema>/<name>`,
+each segment percent-encoded. Fetch its text with `troth/objectText` and show
+it read-only; do not try to open it as a file.
+
+## What the editor does per state
+
+| state | action | editor does |
+|---|---|---|
+| `bound` | `none` | nothing; show target and freshness |
+| `not-running` | `start-troth` | offer to start Troth |
+| `unsupported`, `no-root` | `none` | nothing |
+| `unmapped` | `connect-workspace` | explain: the path or WSL distribution is unknown |
+| `unbound`, `no-target` | `bind-folder` | offer `troth/requestBinding` |
+| `pending` | `wait` | say "approve this folder in Troth" |
+| `rules-unknown` | `send-rules` | send `troth/rules` |
+| `rules-invalid` | `fix-rules` | show `reason` at the rule file |
+| `suspended` | `review-in-troth` | say the rule file changed and must be reviewed in Troth |
+| `unbound-alias` | `bind-alias-in-troth` | say the rule's alias needs a target in Troth |
+| `unavailable` | `open-troth` | show `reason` (not connected, another database under the name) |
+
+## Experiment gates
+
+The gates are about real editors; Go tests cover the server side only.
+
+| Gate | Server-side evidence | Go tests |
+|---|---|---|
+| S1–S2 | initialize, didOpen/didChange (incremental), proxy hand-over | `lsp.TestSQLFileConversation`, `link.TestProxyBeforeDesktop`, `link.TestProxyAsksForRestart` |
+| S3–S6 | dot completion in SQL and all four PHP forms; silence on prose | `lsp.TestPHPFormsEscaping`, `lsp.TestPHPExtractionTable`, `lsp.TestRegressionTwoOrdersDemo` |
+| S7–S9 | escaped edits, filtering after typing, stale state, hover | `lsp.TestPHPFormsEscaping`, `lsp.TestCRLFAndEmojiOffsets`, `lsp.TestConcatenationBoundaries`, `lsp.TestHoverDefinitionAndObjectText`, `lsp.TestIdentityChangeClearsNames`. No diagnostics are produced. |
+| S10–S11 | WSL routing, two distributions apart | `lsp.TestWSLDistributionsKeptApart`, `lsp.TestPlaceOf`, `platform.TestWSLOrigin` |
+| S12 | none; VS Code runs are manual | — |
+| Real project | rule change, revoke, late answers, disconnect, recreation | `lsp.TestRuleFileChangeSuspends`, `lsp.TestRevokeWhileRequestPending`, `lsp.TestLateAnswerDroppedAfterChange`, `lsp.TestDisconnectDropsSession`, `core.TestEditorCatalog` |
+
+Link security: `platform.TestEditorPipeOnlyForUser`,
+`platform.TestEditorPipeForeignRefused` (Windows),
+`platform.TestEditorSocketOnlyForUser` (macOS, Linux).
