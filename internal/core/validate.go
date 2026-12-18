@@ -102,7 +102,9 @@ func checkObjects(listed []m.Object, schemaNames map[string]bool, ref m.Database
 			if object.Schema != "" {
 				return nil, invalidRead(statement, "database-level trigger %s names a schema, %s", object.Name, object.Schema)
 			}
-		} else if !schemaNames[object.Schema] {
+		} else if !schemaNames[object.Schema] && !(len(schemaNames) == 0 && object.Schema == "") {
+			// A read without any schema comes from an engine that has no such
+			// level; its objects then name none.
 			return nil, invalidRead(statement, "object %s.%s names a schema that is not in the list", object.Schema, object.Name)
 		}
 	}
