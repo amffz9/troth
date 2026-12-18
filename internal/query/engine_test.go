@@ -37,6 +37,11 @@ type world struct {
 	lastSession *madeup.Session
 	lostNotice  int
 	now         time.Time
+
+	// For results that come from a table (source_test.go): what is held of
+	// Sales, and how statements are answered.
+	names *m.NamesAndEdges
+	reply madeup.Answer
 }
 
 func newWorld(t *testing.T) *world {
@@ -78,7 +83,16 @@ func (w *world) OpenSession(ctx context.Context, target Target, options m.QueryO
 			}
 			return m.Stamp{Evidence: m.DatabaseEvidence{Name: name}, Principal: principal}, known
 		},
-		Reply: answer, May: w.may,
+		Reply: func(database string, statement sqltext.Statement, text string, receive m.QueryReceiver) *m.QueryMessage {
+			w.mu.Lock()
+			reply := w.reply
+			w.mu.Unlock()
+			if reply == nil {
+				reply = answer
+			}
+			return reply(database, statement, text, receive)
+		},
+		May: w.may,
 		Before: func(ctx context.Context, text string) error {
 			w.mu.Lock()
 			w.sent = append(w.sent, text)
@@ -128,6 +142,9 @@ func (w *world) Held(m.ProfileID) map[m.DatabaseID]Held {
 	for _, database := range w.databases {
 		held[database.ID] = Held{Names: &m.NamesAndEdges{DefaultSchema: "dbo", Schemas: []m.Schema{{Name: "dbo"}},
 			Objects: []m.Object{{Key: m.ObjectKey{DB: database.ID, Class: m.ClassTable, ID: "1"}, Schema: "dbo", Name: database.Name + "Table"}}}}
+		if w.names != nil && database.ID == "sales" {
+			held[database.ID] = Held{Names: w.names}
+		}
 	}
 	return held
 }

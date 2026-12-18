@@ -19,7 +19,7 @@ import (
 // nil. text is the statement as written.
 type Answer func(database string, statement sqltext.Statement, text string, receive m.QueryReceiver) *m.QueryMessage
 
-// Session implements model.QuerySession.
+// Session implements model.QuerySession and model.ParameterRunner.
 type Session struct {
 	// Stamp identifies a database by name; false means that there is none.
 	Stamp func(database string) (m.Stamp, bool)
@@ -34,8 +34,10 @@ type Session struct {
 	mu       sync.Mutex
 	database string
 	open     int // BEGIN TRANSACTION without an end
+	saved    int // open when SAVE TRANSACTION was last sent
 	closed   bool
 	done     chan struct{}
+	identity int // the last value given to an identity column
 }
 
 // Open begins a session in a database.
@@ -121,12 +123,21 @@ func (s *Session) Close() error {
 
 // Run answers statement by statement. Like SQL Server, it goes on after an
 // error only if the statement could be read at all; here it always stops.
+// Parameters are written into the text as literals, so that Reply sees the
+// values.
 func (s *Session) Run(ctx context.Context, batch string, receive m.QueryReceiver) error {
-	if err := s.send(ctx, batch); err != nil {
+	return s.RunWith(ctx, m.QueryBatch{Text: batch}, receive)
+}
+
+// RunWith is Run with parameters.
+func (s *Session) RunWith(ctx context.Context, sent m.QueryBatch, receive m.QueryReceiver) error {
+	if err := s.send(ctx, sent.Text); err != nil {
 		return err
 	}
+	batch := withValues(sent)
+	counting := &counter{QueryReceiver: receive}
 	for _, statement := range sqltext.Statements(batch) {
-		problem, err := s.one(ctx, statement, batch[statement.Start:statement.End], receive)
+		problem, err := s.one(ctx, statement, batch[statement.Start:statement.End], counting)
 		if err != nil {
 			return err
 		}
@@ -142,9 +153,14 @@ func (s *Session) Run(ctx context.Context, batch string, receive m.QueryReceiver
 	return nil
 }
 
-func (s *Session) one(ctx context.Context, statement sqltext.Statement, text string, receive m.QueryReceiver) (*m.QueryMessage, error) {
+func (s *Session) one(ctx context.Context, statement sqltext.Statement, text string, receive *counter) (*m.QueryMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if isCount(statement) {
+		receive.tell(s.identity)
+		return nil, nil
+	}
+	receive.last = 0
 	switch statement.First {
 	case "USE":
 		name := statement.Tokens[len(statement.Tokens)-1].Name
@@ -158,7 +174,15 @@ func (s *Session) one(ctx context.Context, statement sqltext.Statement, text str
 			s.open++
 		}
 	case "END", "PRINT":
-	case "COMMIT", "ROLLBACK":
+	case "SAVE":
+		s.saved = s.open
+	case "ROLLBACK", "COMMIT":
+		if statement.First == "ROLLBACK" && len(statement.Tokens) > 2 && statement.Tokens[2].IsName() {
+			if s.saved == 0 || s.saved > s.open {
+				return &m.QueryMessage{Number: 3931, Text: "Cannot roll back " + statement.Tokens[2].Name + ". No transaction or savepoint of that name was found."}, nil
+			}
+			return nil, nil // back to the savepoint: the transaction stays open
+		}
 		if s.open == 0 {
 			return &m.QueryMessage{Number: 3902, Text: "The " + statement.First + " TRANSACTION request has no corresponding BEGIN TRANSACTION."}, nil
 		}
@@ -169,10 +193,17 @@ func (s *Session) one(ctx context.Context, statement sqltext.Statement, text str
 	case "WAITFOR":
 		return nil, s.wait(ctx, statement)
 	default:
+		if statement.First == "INSERT" {
+			s.identity = max(s.identity, firstIdentity) + 1
+		}
 		return s.Reply(s.database, statement, text, receive), nil
 	}
 	return nil, nil
 }
+
+// firstIdentity is below the first value that a made-up INSERT gets for an
+// identity column.
+const firstIdentity = 5000
 
 // wait does WAITFOR DELAY 'hh:mm:ss'. The caller holds s.mu, which is let go
 // while waiting.

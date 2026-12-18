@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	mssqldrv "github.com/microsoft/go-mssqldb"
+
 	"troth/internal/model"
 )
 
@@ -119,4 +121,44 @@ func anyText(value any) string {
 		return v.Format("2006-01-02 15:04:05.9999999")
 	}
 	return fmt.Sprint(value)
+}
+
+// driverArguments turns a batch's parameters into the driver's own, which it
+// sends through sp_executesql. Each kind has the type that its value needs:
+// ASCII text goes as varchar, so that it meets a varchar column without a
+// conversion; any other text as nvarchar. The driver writes a varchar as the
+// string's bytes, so only ASCII is sure to arrive as it was.
+func driverArguments(parameters []model.QueryParameter) ([]any, error) {
+	args := make([]any, 0, len(parameters))
+	for _, parameter := range parameters {
+		value, err := driverValue(parameter)
+		if err != nil {
+			return nil, &model.Error{Kind: model.ErrOther, Message: fmt.Sprintf("the value of @%s cannot be sent: %v", parameter.Name, err)}
+		}
+		args = append(args, sql.Named(parameter.Name, value))
+	}
+	return args, nil
+}
+
+func driverValue(parameter model.QueryParameter) (any, error) {
+	switch parameter.Kind {
+	case model.ParamNull:
+		return nil, nil
+	case model.ParamInteger:
+		return strconv.ParseInt(parameter.Text, 10, 64)
+	case model.ParamFloat:
+		return strconv.ParseFloat(parameter.Text, 64)
+	case model.ParamText:
+		if len(parameter.Text) > longestInline {
+			return mssqldrv.VarCharMax(parameter.Text), nil
+		}
+		return mssqldrv.VarChar(parameter.Text), nil
+	case model.ParamBytes:
+		return hex.DecodeString(parameter.Text)
+	case model.ParamDecimal, model.ParamNText:
+		// The driver has no exact decimal, so a number with a fraction goes as
+		// its text, which the server converts where it meets a column.
+		return parameter.Text, nil
+	}
+	return nil, fmt.Errorf("unknown kind %d", parameter.Kind)
 }

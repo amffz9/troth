@@ -231,7 +231,7 @@ describe("Changes", { skip }, () => {
   it("are kept only once somebody commits them", async () => {
     await newQuery(page);
     await openTransaction();
-    assert.match(await page.text(".query-transaction"), /7 rows changed/);
+    assert.match(await page.text(".query-transaction"), /1 row changed/); // by its key
     assert.ok(await page.eval(`document.getElementById('query-mode').disabled`));
     await pressButton(page, "#query-commit");
     await page.waitFor(`!document.querySelector('.query-transaction')`);

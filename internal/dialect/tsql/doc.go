@@ -12,5 +12,7 @@
 //   - It decides nothing about whether the content may be shown; the core does.
 //
 // Reading order: quote.go, then table.go (the statement, columns and checks),
-// indexes.go and foreignkeys.go.
+// indexes.go and foreignkeys.go. literal.go writes values that a query
+// returned back as literals, for queries and INSERT statements that Troth
+// writes.
 package tsql

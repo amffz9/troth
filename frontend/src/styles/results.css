@@ -182,3 +182,61 @@
   color: inherit;
   font-weight: 600;
 }
+
+/* A value being written, in the place of the value. */
+.result-grid td:has(> .cell-field) {
+  padding: 0;
+}
+.cell-field {
+  width: 100%;
+  height: 100%;
+  padding: 0 4px;
+  border: none;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  font: var(--t-code);
+}
+
+.result-source {
+  color: var(--muted);
+}
+
+/* The statements that changed a row, as they were sent. */
+.run-code {
+  margin: 2px 0 0;
+  padding: 4px 8px;
+  background: var(--hair);
+  font: var(--t-code);
+  white-space: pre-wrap;
+}
+
+/* A new row, or the table of INSERT statements: below the rows, not over them. */
+.result-form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 40vh;
+  padding: 8px 12px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  background: var(--nav);
+}
+.result-form label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.result-form-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 6px 16px;
+}
+.result-form-fields label {
+  flex-direction: column;
+  align-items: stretch;
+}
+.result-form input[type="text"] {
+  font: var(--t-code);
+}

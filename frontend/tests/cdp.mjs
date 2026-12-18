@@ -227,6 +227,8 @@ export async function launchBrowser({ width = 1440, height = 900 } = {}) {
         " ": [32, "Space", " "],
         Backspace: [8, "Backspace", ""],
         F1: [112, "F1", ""],
+        F2: [113, "F2", ""],
+        Delete: [46, "Delete", ""],
         F5: [116, "F5", ""],
         F6: [117, "F6", ""],
         F10: [121, "F10", ""],

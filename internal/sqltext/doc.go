@@ -14,5 +14,6 @@
 //	statements.go  batches (separated by GO) and statements
 //	blocks.go      query blocks, their sources, aliases and select lists
 //	gate.go        what may be sent where
+//	placeholders.go  values given apart from the text: @name, :name and ?
 //	positions.go   places in a text, as the program and the window count them
 package sqltext

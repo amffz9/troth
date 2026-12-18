@@ -44,6 +44,8 @@ type Bridge struct {
 	listened       time.Time // when the last one ended
 	closeConfirmed bool
 	closeNow       func() // nil without a desktop window
+
+	saveDialog saveDialog // nil without a desktop window (savedialog.go)
 }
 
 // NewBridge subscribes to the core's events.
@@ -142,6 +144,26 @@ type (
 	endTransactionArgs struct {
 		Query  api.QueryID `json:"query"`
 		Commit *bool       `json:"commit"`
+	}
+	queryParametersArgs struct {
+		Query api.QueryID     `json:"query"`
+		Input *api.QueryInput `json:"input"`
+	}
+	rowActionsArgs struct {
+		Query api.QueryID   `json:"query"`
+		Row   api.RowWanted `json:"row"`
+	}
+	followKeyArgs struct {
+		Query  api.QueryID      `json:"query"`
+		Wanted api.FollowWanted `json:"wanted"`
+	}
+	editRowArgs struct {
+		Query api.QueryID  `json:"query"`
+		Edit  *api.RowEdit `json:"edit"`
+	}
+	exportArgs struct {
+		Query  api.QueryID      `json:"query"`
+		Wanted api.ExportWanted `json:"wanted"`
 	}
 )
 
@@ -278,6 +300,33 @@ var methods = map[string]method{
 	}),
 	"completeQuery": takes(func(ctx context.Context, b *Bridge, args completeQueryArgs) (any, error) {
 		return b.core.CompleteQuery(ctx, args.Query, args.Wanted)
+	}),
+	"queryParameters": takes(func(ctx context.Context, b *Bridge, args queryParametersArgs) (any, error) {
+		if args.Input == nil {
+			return nil, errors.New("missing query text")
+		}
+		return b.core.QueryParameters(ctx, args.Query, *args.Input)
+	}),
+	"rowActions": takes(func(ctx context.Context, b *Bridge, args rowActionsArgs) (any, error) {
+		return b.core.RowActions(ctx, args.Query, args.Row)
+	}),
+	"followKey": takes(func(ctx context.Context, b *Bridge, args followKeyArgs) (any, error) {
+		return b.core.FollowKey(ctx, args.Query, args.Wanted)
+	}),
+	"editRow": takes(func(ctx context.Context, b *Bridge, args editRowArgs) (any, error) {
+		if args.Edit == nil {
+			return nil, errors.New("missing change")
+		}
+		return b.core.EditRow(ctx, args.Query, *args.Edit)
+	}),
+	"exportResult": takes(func(ctx context.Context, b *Bridge, args exportArgs) (any, error) {
+		return b.core.ExportResult(ctx, args.Query, args.Wanted)
+	}),
+	"resultText": takes(func(ctx context.Context, b *Bridge, args exportArgs) (any, error) {
+		return b.core.ResultText(ctx, args.Query, args.Wanted)
+	}),
+	"chooseExportFile": takes(func(ctx context.Context, b *Bridge, args chooseExportFileArgs) (any, error) {
+		return b.chooseExportFile(ctx, args)
 	}),
 
 	"closeWindow": takes(func(_ context.Context, b *Bridge, _ noArgs) (any, error) {

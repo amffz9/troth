@@ -31,9 +31,15 @@ func (r *run) view() *api.QueryRun {
 	view := &api.QueryRun{Number: r.number, State: r.state, Waiting: r.waiting, Stopping: r.stopping, Began: r.began, Ended: r.ended,
 		Limit: r.limit, Results: []api.QueryResult{}, Messages: append([]api.RunMessage{}, r.messages...)}
 	for _, held := range r.results {
-		view.Results = append(view.Results, api.QueryResult{Columns: held.columns, Rows: len(held.rows), More: held.more,
-			Database: held.database, MayBeElsewhere: held.mayBeElsewhere})
+		shown := api.QueryResult{Columns: held.columns, Rows: len(held.rows), More: held.more,
+			Database: held.database, MayBeElsewhere: held.mayBeElsewhere, NoSource: held.noSource, Changes: held.changes}
+		if held.origin != nil {
+			source := held.origin.view
+			shown.Source = &source
+		}
+		view.Results = append(view.Results, shown)
 	}
+	view.Editing = r.editing
 	return view
 }
 

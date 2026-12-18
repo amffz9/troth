@@ -4,6 +4,8 @@ import { copyItem } from "./menuitems";
 import { placeName } from "./places";
 import { say } from "./messages";
 import { cannotMove, chooseOtherPlace, endTransaction, runQuery, stopQuery } from "./queryActions";
+import { rowItems } from "./resultactions";
+import { exportItems } from "./resultexport";
 import { allRows, fullLength, rowAt } from "./resultrows";
 import { setSetting } from "./settings";
 import { findInEditor, selectAllText, selectionOf, textOf } from "./sqleditor";
@@ -66,8 +68,17 @@ export function queryMenu(tab: QueryTab): Menu {
         { label: "Find in this text…", keys: "Ctrl+F", run: findInEditor },
       ],
       [moveItem(tab), fullNamesItem()],
+      ...shownResultGroups(tab),
     ],
   };
+}
+
+/** What can be done with the result in sight, so that the list of actions offers it too. */
+function shownResultGroups(tab: QueryTab): MenuItem[][] {
+  const run = tab.held?.run;
+  const { shown } = tab;
+  if (!run || shown === "messages" || !run.results?.[shown]) return [];
+  return resultMenu(tab, run, shown).groups;
 }
 
 export const moveItem = (tab: QueryTab): MenuItem => ({
@@ -115,6 +126,8 @@ export function resultMenu(tab: QueryTab, run: QueryRun, index: number): Menu {
           run: () => void copyAll(tab, run, index),
         },
       ],
+      ...rowItems(tab, run, index),
+      exportItems(tab, run, index),
     ],
   };
 }

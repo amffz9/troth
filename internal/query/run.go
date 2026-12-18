@@ -31,8 +31,9 @@ type run struct {
 	limit    int
 	results  []*result
 	messages []api.RunMessage
-	failed   bool // the server reported an error
-	held     int  // bytes of values that are kept
+	failed   bool   // the server reported an error
+	held     int    // bytes of values that are kept
+	editing  string // what change of a row is under way (edit.go)
 
 	// Whether COMMIT, ROLLBACK and a CATCH stand in what was sent since the
 	// server was last asked about the transaction.
@@ -85,6 +86,10 @@ func (e *Engine) RunQuery(ctx context.Context, id api.QueryID, input api.QueryIn
 	if len(sqltext.Statements(chosen.text)) == 0 {
 		return tab.view(e, target), errors.New("there is nothing to run")
 	}
+	sent, parameters := withValues(chosen.text, input.Values)
+	if parameters.Missing != "" {
+		return tab.view(e, target), errors.New(strings.TrimSuffix(parameters.Missing, "."))
+	}
 	limit := input.Limit
 	if limit <= 0 {
 		limit = DefaultLimit
@@ -95,7 +100,7 @@ func (e *Engine) RunQuery(ctx context.Context, id api.QueryID, input api.QueryIn
 	tab.run, tab.busy, tab.cancel = started, running, cancel
 	e.work.Go(func() {
 		defer cancel()
-		state := e.execute(runCtx, tab, started, chosen)
+		state := e.execute(runCtx, tab, started, chosen, sent)
 		e.finish(tab, started, state)
 	})
 	return tab.view(e, target), nil
@@ -119,7 +124,7 @@ func (e *Engine) StopQuery(ctx context.Context, id api.QueryID) (api.QueryView, 
 		return api.QueryView{}, err
 	}
 	defer e.mu.Unlock()
-	if (tab.busy == running || tab.busy == endingTransaction) && tab.cancel != nil {
+	if (tab.busy == running || tab.busy == endingTransaction || tab.busy == editing) && tab.cancel != nil {
 		if tab.busy == running {
 			tab.run.stopping = true
 		}
@@ -173,8 +178,9 @@ func (r *run) outdate() {
 }
 
 // execute checks the text once more and sends it, batch by batch. It stops at
-// the first batch with an error.
-func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenText) api.RunState {
+// the first batch with an error. sent is the chosen text as it is sent, with
+// the values of its placeholders.
+func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenText, sent valued) api.RunState {
 	target, err := e.host.Target(tab.profile, tab.database)
 	if err != nil {
 		e.sayError(on, wordsOf(err))
@@ -182,7 +188,7 @@ func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenTe
 	}
 	// The settings may have changed since the window last looked, so this is
 	// decided now, right before anything is sent.
-	if e.refused(tab, on, target, chosen) {
+	if e.refused(tab, on, target, chosen, sent) {
 		return api.RunFailed
 	}
 	e.waitFor(tab, on, "Opening a session in %s", target.Ref.Name)
@@ -201,18 +207,22 @@ func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenTe
 	}
 
 	e.waitFor(tab, on, "Waiting for %s to finish the statement", target.Connection)
-	batches := sqltext.Batches(chosen.text)
+	batches, sentBatches := sqltext.Batches(chosen.text), sqltext.Batches(sent.text)
 	database := target.Ref.Name
 	var last *sqltext.Batch // the one sent before
 	for i, batch := range batches {
+		sentBatch := sentBatches[i]
+		if len(sent.batches[i]) > 0 {
+			e.tellOfParameters(on, sentBatch)
+		}
 		for range batch.Times {
 			if last != nil {
 				if err = e.askBetween(ctx, tab, on, session, *last); err != nil {
 					break
 				}
 			}
-			last = &batch
-			receiver := &receiver{engine: e, tab: tab, run: on, batch: batch, chosen: chosen, database: database}
+			last = &sentBatch
+			receiver := &receiver{engine: e, tab: tab, run: on, batch: batch, sent: sentBatch, parameters: sent.batches[i], chosen: chosen, database: database, target: target}
 			err = e.send(ctx, session, receiver)
 			database = receiver.database
 			if err != nil || e.hasFailed(on) {
@@ -244,7 +254,7 @@ func (e *Engine) hasFailed(on *run) bool {
 
 // refused adds what stops the text to the run, and reports whether anything
 // does.
-func (e *Engine) refused(tab *tab, on *run, target Target, chosen chosenText) bool {
+func (e *Engine) refused(tab *tab, on *run, target Target, chosen chosenText, sent valued) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if right := e.right(target); !right.Allow {
@@ -252,12 +262,27 @@ func (e *Engine) refused(tab *tab, on *run, target Target, chosen chosenText) bo
 		on.add(api.RunMessage{Text: right.Reason, Error: true, Refused: true})
 		return true
 	}
-	findings := refusals(target, tab.mode, chosen.text)
+	findings := refusals(target, tab.mode, sent.text)
 	for _, finding := range findings {
 		on.failed = true
-		on.add(chosen.locate(api.RunMessage{Text: finding.Message, Error: true, Refused: true}, finding.Start, finding.End))
+		start, end := sent.original(finding.Start), sent.original(finding.End)
+		on.add(chosen.locate(api.RunMessage{Text: finding.Message, Error: true, Refused: true}, start, end))
 	}
 	return len(findings) > 0
+}
+
+// tellOfParameters says what changes when a batch is sent with parameters:
+// the server runs it through sp_executesql, as a batch of its own inside the
+// session's.
+func (e *Engine) tellOfParameters(on *run, batch sqltext.Batch) {
+	for _, statement := range batch.Statements {
+		setting := statement.First == "SET" && len(statement.Tokens) > 1 && statement.Tokens[1].Kind != sqltext.Variable
+		temporary := statement.First == "CREATE" && slices.ContainsFunc(statement.Tokens, func(token sqltext.Token) bool { return strings.HasPrefix(token.Name, "#") })
+		if statement.First == "USE" || setting || temporary || beginsTransaction(statement) || endsTransaction(statement) {
+			e.say(on, "This batch is sent with parameters, so the server runs it through sp_executesql. A USE, a SET or a temporary table in it lasts only until the batch ends, and a transaction that it begins or ends makes the server report error 266.")
+			return
+		}
+	}
 }
 
 // errEnoughRows is why a batch is cancelled when nothing of it is needed any
@@ -272,15 +297,31 @@ func (e *Engine) send(ctx context.Context, session *openSession, receiver *recei
 	e.noteStatements(receiver)
 	batchCtx, stopBatch := context.WithCancelCause(ctx)
 	defer stopBatch(nil)
-	if e.canBeCutShort(receiver.tab, session, receiver.batch) {
+	if e.canBeCutShort(receiver.tab, session, receiver.sent) {
 		receiver.enough = func() { stopBatch(errEnoughRows) }
 	}
-	err := session.Run(batchCtx, receiver.batch.Text, receiver)
+	err := session.runBatch(batchCtx, m.QueryBatch{Text: receiver.sent.Text, Parameters: receiver.parameters}, receiver)
 	receiver.end()
 	if context.Cause(batchCtx) == errEnoughRows && !isLost(err) {
 		return nil
 	}
 	return err
+}
+
+// errNoParameters is why a batch with parameters is not sent on a session
+// that cannot send them.
+var errNoParameters = errors.New("this connection cannot send parameters yet, so the batch was not sent")
+
+// runBatch sends a batch, with its parameters if it has any.
+func (s *openSession) runBatch(ctx context.Context, batch m.QueryBatch, receive m.QueryReceiver) error {
+	if len(batch.Parameters) == 0 {
+		return s.Run(ctx, batch.Text, receive)
+	}
+	runner, ok := s.QuerySession.(m.ParameterRunner)
+	if !ok {
+		return errNoParameters
+	}
+	return runner.RunWith(ctx, batch, receive)
 }
 
 // noteStatements remembers what a batch is about to do to the transaction.

@@ -388,10 +388,13 @@ export interface QueryRun {
   limit: number;
   results: QueryResult[] | null;
   messages: RunMessage[] | null;
+  /** What change of a row is under way after the run; the tab is busy meanwhile. */
+  editing: string;
 }
 export interface QueryColumn {
   name: string;
   type: string;
+  numeric: boolean;
 }
 export interface QueryResult {
   columns: QueryColumn[] | null;
@@ -401,10 +404,34 @@ export interface QueryResult {
   more: boolean;
   database: string;
   mayBeElsewhere: boolean;
+  /** The one table whose rows these are, when that is proven; noSource says why not. */
+  source: ResultSource | null;
+  noSource: string;
+  /** Counts changes of held rows: fetched rows are old once it differs. */
+  changes: number;
+}
+export interface ResultSource {
+  database: string;
+  databaseName: string;
+  object: { key: ObjectKey; schema: string; name: string };
+  /** The table's column for each column of the result, or "". */
+  columns: string[] | null;
+  key: { name: string; primary: boolean; columns: number[] | null } | null;
+  links: ResultLink[] | null;
+  /** Why rows of this result cannot be changed here, or "". */
+  fixed: string;
+}
+export interface ResultLink {
+  name: string;
+  label: string;
+  out: boolean;
+  off: string;
 }
 export interface RunMessage {
   text: string;
   error: boolean;
+  /** The text is SQL, as it was sent. */
+  code: boolean;
   refused: boolean;
   outdated: boolean;
   /** In the text that was run; 0 if unknown. */
@@ -423,6 +450,66 @@ export interface CutValue {
   row: number;
   column: number;
   length: number;
+}
+
+/** The placeholders of a text, with what is wrong with the values given. */
+export interface ParameterView {
+  parameters: Parameter[] | null;
+  /** Why the text cannot run with these values, or "". */
+  missing: string;
+}
+export interface Parameter {
+  /** As written: @Id, :id; ?1 for the first ?. */
+  name: string;
+  problem: string;
+  given: boolean;
+}
+export interface RowWanted {
+  run: number;
+  result: number;
+  row: number;
+}
+/** What can be done with one row; a non-empty text says why not. */
+export interface RowActions {
+  links: { link: number; label: string; off: string }[] | null;
+  change: string;
+  delete: string;
+  add: string;
+  cells: string[] | null;
+  new: NewColumn[] | null;
+}
+export interface NewColumn {
+  column: number;
+  name: string;
+  type: string;
+  nullable: boolean;
+  default: boolean;
+}
+export interface FollowedKey {
+  profile: string;
+  database: string;
+  title: string;
+  text: string;
+}
+export type RowEditKind = "update" | "delete" | "insert";
+export interface CellValue {
+  column: number;
+  text: string;
+  null: boolean;
+}
+export type ExportFormat = "csv" | "tsv" | "json" | "sql";
+export interface Exported {
+  path: string;
+  rows: number;
+  text: string;
+  note: string;
+  exists: boolean;
+}
+export interface ExportChoice {
+  path: string;
+  replace: boolean;
+  cancelled: boolean;
+  noDialog: boolean;
 }
 
 export interface Completion {

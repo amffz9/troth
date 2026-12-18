@@ -7,6 +7,7 @@ import { noRead } from "./menuitems";
 import { activate, keepTab, openTab } from "./opentabs";
 import { openPalette } from "./palette";
 import { placeName } from "./places";
+import { focusMissingParameter, parameterValues } from "./queryparams";
 import { ask } from "./questions";
 import { focusEditor, newEditorState, selectionOf, textOf } from "./sqleditor";
 import { selectStatement, tableName } from "./sqlnames";
@@ -143,7 +144,11 @@ async function askForQuery(tab: QueryTab): Promise<string | undefined> {
 }
 
 /** Calls a method for a query. What goes wrong is said. Returns whether it worked. */
-async function tell(tab: QueryTab, method: string, args: Record<string, unknown> = {}): Promise<boolean> {
+export async function tell(
+  tab: QueryTab,
+  method: string,
+  args: Record<string, unknown> = {},
+): Promise<boolean> {
   const query = await knownToProgram(tab);
   if (query === undefined) return false;
   const reply = await invoke<QueryView>(method, { query, ...args });
@@ -172,7 +177,10 @@ async function run(tab: QueryTab, ran: NonNullable<QueryTab["ran"]>, limit = 0) 
   tab.shown = 0;
   tab.cell = { row: 0, column: 0 };
   changed();
-  if (!(await tell(tab, "runQuery", { input: { ...ran, limit } }))) tab.ran = before;
+  const values = parameterValues(tab);
+  if (await tell(tab, "runQuery", { input: { ...ran, limit, values } })) return;
+  tab.ran = before;
+  focusMissingParameter(tab);
 }
 
 const MORE_ROWS = 5;

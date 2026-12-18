@@ -27,11 +27,17 @@ export const EDITOR_ID = "sql-editor";
 const FOUR_SPACES = "    ";
 
 let mounted: { tab: QueryTab; view: EditorView } | undefined;
-let textChanged: (tab: QueryTab) => void = () => {};
+const textListeners: Array<(tab: QueryTab) => void> = [];
+const selectionListeners: Array<(tab: QueryTab) => void> = [];
 
-/** Sets what happens when somebody has written in a query. */
+/** Adds what happens when somebody has written in a query. */
 export function onTextChange(listener: (tab: QueryTab) => void) {
-  textChanged = listener;
+  textListeners.push(listener);
+}
+
+/** Adds what happens when the selection of a query changes, also by writing. */
+export function onSelectionChange(listener: (tab: QueryTab) => void) {
+  selectionListeners.push(listener);
 }
 
 const viewOfTab = (tab: QueryTab) => (mounted?.tab === tab ? mounted.view : undefined);
@@ -100,7 +106,8 @@ function followUpdate(update: ViewUpdate) {
   if (!tab) return;
   const hadSelection = !update.startState.selection.main.empty;
   tab.editor = update.state;
-  if (update.docChanged) textChanged(tab);
+  if (update.docChanged) for (const listener of textListeners) listener(tab);
+  if (update.docChanged || update.selectionSet) for (const listener of selectionListeners) listener(tab);
   // Run says whether it runs all or only what is selected, and the panel at the
   // right is about the place of the cursor.
   const hasSelection = !update.state.selection.main.empty;

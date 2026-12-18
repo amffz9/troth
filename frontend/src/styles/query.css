@@ -9,9 +9,46 @@
   flex-direction: column;
   height: 100%;
 }
-.sql-editor {
+.query-top {
+  display: flex;
   flex: none;
   min-height: 0;
+}
+.sql-editor {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The values of the placeholders, beside the text. */
+.query-parameters {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  width: 15rem;
+  padding: 8px 12px;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: var(--nav);
+}
+.query-parameters h3 {
+  margin: 0;
+  font-size: inherit;
+}
+.query-parameters p {
+  margin: 0;
+}
+.query-parameters label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.query-parameters input {
+  font-family: var(--mono);
+}
+.query-parameters .has-problem input {
+  border-color: var(--bad);
 }
 .query-split {
   flex: none;

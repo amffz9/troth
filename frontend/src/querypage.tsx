@@ -9,6 +9,7 @@ import { chooseOtherPlace, endTransaction, knownToProgram, runQuery } from "./qu
 import { QueryBar } from "./querybar";
 import { queryMenu } from "./querymenu";
 import { QueryOutput } from "./queryoutput";
+import { followParameters, QueryParameters } from "./queryparams";
 import { EDITOR_ID, labelEditor, markErrors, mountEditor, textOf } from "./sqleditor";
 import { changed, dbView, type QueryTab, tabPlace } from "./store";
 import { vis } from "./text";
@@ -23,7 +24,10 @@ const shortcuts: Record<string, (tab: QueryTab) => void> = {
 
 export function QueryPage(props: { tab: QueryTab }) {
   const { tab } = props;
-  useEffect(() => void knownToProgram(tab), [tab]);
+  useEffect(() => {
+    void knownToProgram(tab);
+    followParameters(tab, 0);
+  }, [tab]);
   return (
     <div
       class="query-page"
@@ -38,7 +42,10 @@ export function QueryPage(props: { tab: QueryTab }) {
     >
       <OutdatedBand view={tab.id} />
       {tab.error !== undefined && <NotKnown tab={tab} />}
-      <SqlEditor key={tab.id} tab={tab} />
+      <div class="query-top" style={{ height: `${tab.split}%` }}>
+        <SqlEditor key={tab.id} tab={tab} />
+        <QueryParameters tab={tab} />
+      </div>
       <Split tab={tab} />
       <QueryBar tab={tab} />
       <QueryOutput tab={tab} />
@@ -80,7 +87,6 @@ function SqlEditor(props: { tab: QueryTab }) {
       ref={host}
       class="sql-editor"
       data-field
-      style={{ height: `${tab.split}%` }}
       onContextMenu={(event) => openMenuFor(event, queryMenu(tab))}
     />
   );

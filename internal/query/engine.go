@@ -112,6 +112,7 @@ const (
 	checkingRights
 	running
 	endingTransaction
+	editing // a row of a result (edit.go)
 )
 
 // openSession is a login, with the target as it was when last checked and the
@@ -141,6 +142,7 @@ var (
 	errBusy       = errors.New("a statement is running; stop it first")
 	errEnding     = errors.New("the transaction is being ended")
 	errOpenChange = errors.New("commit or roll back the open transaction first")
+	errEditing    = errors.New("a row is being changed; wait until that is done")
 )
 
 // Close ends every session and waits for the work on them.
@@ -302,6 +304,8 @@ func (t *tab) mustBeFree() error {
 		return errBusy
 	case endingTransaction:
 		return errEnding
+	case editing:
+		return errEditing
 	}
 	return nil
 }

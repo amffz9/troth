@@ -1,5 +1,7 @@
 // What the demo's server answers to a statement: invented rows that fit the
-// types of the columns. Nothing is ever stored, so a change shows no effect.
+// types of the columns. A WHERE that names a row by its key finds that one
+// row, and an UPDATE of one row is remembered (changes.go); nothing else is
+// stored, so other changes show no effect.
 
 package fakecore
 
@@ -20,22 +22,88 @@ const (
 	rowsFiltered = 7 // with a WHERE
 )
 
-func reply(catalog complete.Catalog, statement sqltext.Statement, receive m.QueryReceiver) *m.QueryMessage {
+func reply(catalog complete.Catalog, statement sqltext.Statement, receive m.QueryReceiver, changes *sessionChanges) *m.QueryMessage {
 	out := complete.OutputOf(statement, catalog)
 	if out.Unknown != "" {
 		return &m.QueryMessage{Number: 208, Text: fmt.Sprintf("Invalid object name '%s'.", out.Unknown)}
 	}
+	found := lookUp(catalog, statement, changes)
 	switch {
 	case statement.First == "PRINT":
 		receive.Message(m.QueryMessage{Text: wordsOf(statement)})
 	case statement.First == "INSERT":
 		receive.Affected(1)
 	case statement.Has("UPDATE", "DELETE", "MERGE"):
-		receive.Affected(rowsFiltered)
+		if !found.byKey {
+			receive.Affected(rowsFiltered)
+			break
+		}
+		if set, ok := pairs(clause(statement, "SET", "WHERE", "FROM", "OUTPUT"), isComma); ok && statement.First == "UPDATE" {
+			if row, ok := rowKey(found.table, found.primary, found.where); ok {
+				changes.set(row, set)
+			}
+		}
+		receive.Affected(1)
 	case len(out.Columns) > 0:
-		sendRows(out, statement, receive)
+		sendRows(out, statement, receive, found)
 	}
 	return nil
+}
+
+// lookup is what a statement says about the rows of its table.
+type lookup struct {
+	table   string   // Database.schema.name, for remembered changes
+	primary []string // the columns of its primary key
+	where   map[string]m.QueryValue
+	byKey   bool // the WHERE names one row by a key
+	changes *sessionChanges
+}
+
+func lookUp(catalog complete.Catalog, statement sqltext.Statement, changes *sessionChanges) lookup {
+	found := lookup{changes: changes}
+	reading := sqltext.Read(statement)
+	if len(reading.Blocks) != 1 || len(reading.Blocks[0].Sources) != 1 {
+		return found
+	}
+	parts := reading.Blocks[0].Sources[0].Parts
+	var database *complete.Database
+	for i := range catalog.Databases {
+		named := len(parts) == 3 && strings.EqualFold(catalog.Databases[i].Name, parts[0])
+		if named || (len(parts) < 3 && catalog.Databases[i].Own) {
+			database = &catalog.Databases[i]
+		}
+	}
+	if database == nil || database.Names == nil {
+		return found
+	}
+	schema := "dbo"
+	if len(parts) > 1 && parts[len(parts)-2] != "" {
+		schema = parts[len(parts)-2]
+	}
+	var keys [][]string
+	for _, object := range database.Names.Objects {
+		if strings.EqualFold(object.Schema, schema) && strings.EqualFold(object.Name, parts[len(parts)-1]) {
+			found.table = database.Name + "." + object.Schema + "." + object.Name
+			for _, key := range database.Names.Outlines[object.Key].Keys {
+				if key.Primary {
+					found.primary = key.Columns
+				}
+				if key.Primary || key.Unique {
+					keys = append(keys, key.Columns)
+				}
+			}
+		}
+	}
+	found.where, _ = pairs(clause(statement, "WHERE", "ORDER", "GROUP", "OPTION"), isAnd)
+	for _, key := range keys {
+		covered := true
+		for _, column := range key {
+			_, named := found.where[strings.ToLower(column)]
+			covered = covered && named
+		}
+		found.byKey = found.byKey || covered
+	}
+	return found
 }
 
 // wordsOf is the text that PRINT is given.
@@ -47,7 +115,7 @@ func wordsOf(statement sqltext.Statement) string {
 	return text.String()
 }
 
-func sendRows(out complete.Output, statement sqltext.Statement, receive m.QueryReceiver) {
+func sendRows(out complete.Output, statement sqltext.Statement, receive m.QueryReceiver, found lookup) {
 	columns := make([]m.QueryColumn, len(out.Columns))
 	constants := constantsOf(statement)
 	for i, column := range out.Columns {
@@ -58,9 +126,17 @@ func sendRows(out complete.Output, statement sqltext.Statement, receive m.QueryR
 				columns[i].Type = "varchar(50)"
 			}
 		}
+		kind, _, _ := strings.Cut(columns[i].Type, "(")
+		switch kind {
+		case "tinyint", "smallint", "int", "bigint", "decimal", "numeric", "money", "smallmoney", "float", "real":
+			columns[i].Numeric = true
+		}
 	}
 	receive.Columns(columns)
 	count := countOf(statement)
+	if found.byKey {
+		count = 1
+	}
 	for row := range count {
 		values := make([]m.QueryValue, len(columns))
 		for i, column := range out.Columns {
@@ -75,6 +151,7 @@ func sendRows(out complete.Output, statement sqltext.Statement, receive m.QueryR
 				values[i] = invent(column, row)
 			}
 		}
+		found.fit(out, values)
 		if !receive.Row(values) {
 			return
 		}
@@ -165,4 +242,27 @@ func invent(column complete.OutputColumn, row int) m.QueryValue {
 		return textPtr(strings.Repeat(words[chance%len(words)]+" and "+words[row%len(words)]+". ", 1+chance%400))
 	}
 	return textPtr(words[chance%len(words)] + " " + strconv.Itoa(row+1))
+}
+
+// fit gives a row the values that the WHERE asks for, and those that were
+// changed in it.
+func (found lookup) fit(out complete.Output, values []m.QueryValue) {
+	byName := map[string]m.QueryValue{}
+	for i, column := range out.Columns {
+		name := strings.ToLower(column.Name)
+		if value, ok := found.where[name]; ok {
+			values[i] = value
+		}
+		byName[name] = values[i]
+	}
+	row, ok := rowKey(found.table, found.primary, byName)
+	if !ok || found.changes == nil {
+		return
+	}
+	changed := found.changes.valuesOf(row)
+	for i, column := range out.Columns {
+		if value, ok := changed[strings.ToLower(column.Name)]; ok {
+			values[i] = value
+		}
+	}
 }

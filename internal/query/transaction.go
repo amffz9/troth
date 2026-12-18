@@ -50,7 +50,7 @@ func (e *Engine) SetTransactionMode(ctx context.Context, id api.QueryID, mode ap
 // one and none is open. Where only reading is allowed, nothing is sent that
 // could need it.
 func (e *Engine) beginIfWanted(ctx context.Context, session *openSession, receiver *receiver) error {
-	tab, batch := receiver.tab, receiver.batch
+	tab, batch := receiver.tab, receiver.sent
 	e.mu.Lock()
 	mode, open := tab.mode, tab.transaction != nil
 	e.mu.Unlock()

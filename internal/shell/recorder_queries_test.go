@@ -71,3 +71,27 @@ func (r *recorder) SavedQueries(context.Context) (m.SavedQueries, error) {
 func (r *recorder) SaveQueries(_ context.Context, saved m.SavedQueries) error {
 	return r.note("SaveQueries", saved.Off, saved.Queries[0].Text)
 }
+
+func (r *recorder) QueryParameters(_ context.Context, id api.QueryID, input api.QueryInput) (api.ParameterView, error) {
+	return api.ParameterView{Missing: "QueryParameters"}, r.note("QueryParameters", id, input.Text, input.From, input.To, len(input.Values))
+}
+
+func (r *recorder) RowActions(_ context.Context, id api.QueryID, row api.RowWanted) (api.RowActions, error) {
+	return api.RowActions{Change: "RowActions"}, r.note("RowActions", id, row.Run, row.Result, row.Row)
+}
+
+func (r *recorder) FollowKey(_ context.Context, id api.QueryID, wanted api.FollowWanted) (api.FollowedKey, error) {
+	return api.FollowedKey{Title: "FollowKey"}, r.note("FollowKey", id, wanted.Run, wanted.Result, wanted.Row, wanted.Link)
+}
+
+func (r *recorder) EditRow(_ context.Context, id api.QueryID, edit api.RowEdit) (api.QueryView, error) {
+	return tabNamed("EditRow"), r.note("EditRow", id, edit.Run, edit.Result, edit.Row, edit.Kind, edit.Values)
+}
+
+func (r *recorder) ExportResult(_ context.Context, id api.QueryID, wanted api.ExportWanted) (api.Exported, error) {
+	return api.Exported{Note: "ExportResult"}, r.note("ExportResult", id, wanted.Run, wanted.Result, wanted.Format, wanted.Path, wanted.Replace, wanted.BOM, wanted.Table)
+}
+
+func (r *recorder) ResultText(_ context.Context, id api.QueryID, wanted api.ExportWanted) (api.Exported, error) {
+	return api.Exported{Note: "ResultText"}, r.note("ResultText", id, wanted.Run, wanted.Result, wanted.Format)
+}

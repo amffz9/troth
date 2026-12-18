@@ -25,20 +25,32 @@ type result struct {
 	more           bool
 	database       string
 	mayBeElsewhere bool
+	origin         *origin // nil when the rows are not proven to be a table's
+	noSource       string  // why not
+	changes        int     // of held rows, since the run
 }
 
 // receiver takes in the answer to one batch.
 type receiver struct {
-	engine   *Engine
-	tab      *tab
-	run      *run
-	batch    sqltext.Batch
-	chosen   chosenText
-	database string // where the session is
-	enough   func() // ends the batch early; nil when the rest of it matters
+	engine *Engine
+	tab    *tab
+	run    *run
+	batch  sqltext.Batch // as the user wrote it, for places in the text
+	// sent is the batch as it is sent, with @ names for :id and ?, and
+	// parameters are its values.
+	sent       sqltext.Batch
+	parameters []m.QueryParameter
+	chosen     chosenText
+	database   string // where the session is
+	enough     func() // ends the batch early; nil when the rest of it matters
+	target     Target
 
 	current *result // the result whose rows arrive
 	told    time.Time
+	// For tracing results to their tables (source.go).
+	results   int // given by the batch so far
+	errorSeen bool
+	held      map[m.DatabaseID]Held
 }
 
 var _ m.QueryReceiver = (*receiver)(nil)
@@ -55,15 +67,16 @@ func (r *receiver) tell() {
 
 func (r *receiver) Columns(columns []m.QueryColumn) {
 	r.end()
+	traced, why := r.trace(columns)
 	r.engine.mu.Lock()
 	if len(r.run.results) == maxResults {
 		r.run.add(api.RunMessage{Text: "There were more results. Only the first 200 are kept."})
 	}
 	hidden := false
-	for _, statement := range r.batch.Statements {
+	for _, statement := range r.sent.Statements {
 		hidden = hidden || statement.RunsHiddenCode()
 	}
-	r.current = &result{columns: columns, database: r.database, mayBeElsewhere: hidden}
+	r.current = &result{columns: columns, database: r.database, mayBeElsewhere: hidden, origin: traced, noSource: why}
 	if len(r.run.results) < maxResults {
 		r.run.results = append(r.run.results, r.current)
 	} else {
@@ -71,6 +84,24 @@ func (r *receiver) Columns(columns []m.QueryColumn) {
 	}
 	r.engine.mu.Unlock()
 	r.tell()
+}
+
+// trace finds the table that a result shows the rows of. The caller does not
+// hold e.mu.
+func (r *receiver) trace(columns []m.QueryColumn) (*origin, string) {
+	index := r.results
+	r.results++
+	if r.errorSeen {
+		return nil, "An error came before this result, so Troth cannot tell which statement gave it."
+	}
+	statement, why := statementOf(r.sent, index)
+	if why != "" {
+		return nil, why
+	}
+	if r.held == nil {
+		r.held = r.engine.host.Held(r.target.Ref.Profile)
+	}
+	return sourceOf(statement, columns, where{target: r.target, held: r.held, database: r.database})
 }
 
 func (r *receiver) Row(values []m.QueryValue) (more bool) {
@@ -137,7 +168,7 @@ func (r *receiver) Affected(rows int64) {
 	r.engine.mu.Lock()
 	defer r.engine.mu.Unlock()
 	text := counted(int(rows), "row affected", "rows affected")
-	if r.tab.transaction != nil && r.batch.MayChange() {
+	if r.tab.transaction != nil && r.sent.MayChange() {
 		r.tab.transaction.rows += rows
 		text += ", not kept before you commit"
 	}
@@ -152,6 +183,7 @@ func (r *receiver) Database(name string) {
 
 func (r *receiver) Message(message m.QueryMessage) {
 	r.end()
+	r.errorSeen = r.errorSeen || message.Error
 	said := api.RunMessage{Text: message.Text, Error: message.Error}
 	if message.Procedure != "" {
 		said.Text += " (in " + message.Procedure + ")"

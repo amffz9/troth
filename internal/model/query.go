@@ -45,6 +45,43 @@ type QuerySession interface {
 	Close() error
 }
 
+// ParameterRunner is a query session that can send a batch with parameters.
+// Only such a session takes placeholders' values and changes of rows.
+type ParameterRunner interface {
+	// RunWith is Run for a batch with parameters, which are sent as the
+	// driver's own, never written into the text.
+	RunWith(ctx context.Context, batch QueryBatch, receive QueryReceiver) error
+}
+
+// QueryBatch is one batch of SQL with the values of its parameters.
+type QueryBatch struct {
+	Text       string
+	Parameters []QueryParameter
+}
+
+// QueryParameter is one value for a batch. Name is without its sign: Id for
+// @Id in the text.
+type QueryParameter struct {
+	Name string
+	Kind ParameterKind
+	// Text is the value: digits for a number, the characters for text, hex
+	// digits without 0x for bytes, nothing for NULL.
+	Text string
+}
+
+// ParameterKind says how a value is sent, and so what type the server sees.
+type ParameterKind int
+
+const (
+	ParamNull    ParameterKind = iota + 1
+	ParamInteger               // a whole number that fits in 64 bits: bigint
+	ParamDecimal               // a number with a fraction, kept exactly: sent as text, which the server converts
+	ParamFloat                 // with an exponent: float
+	ParamText                  // ASCII characters only, which every code page holds: varchar
+	ParamNText                 // any characters: nvarchar
+	ParamBytes                 // varbinary
+)
+
 // QueryPlace is the state of a query session.
 type QueryPlace struct {
 	Stamp Stamp

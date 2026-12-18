@@ -76,6 +76,7 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 	})
 	returnToOwnPage(win, pages)
 	askBeforeClosing(win, bridge)
+	offerSaveDialog(app, win, bridge)
 	window := &Window{app: app, win: win}
 	if options.Activation != nil {
 		// Before this event Wails cannot show or focus the window.

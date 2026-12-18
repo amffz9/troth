@@ -1,11 +1,23 @@
 // One result as a table. Only the rows in sight are drawn. One value is always
 // marked; the arrow keys move the mark, and the foot shows that value in full.
 // No value, an empty text and the word NULL are three different things and look
-// like it.
+// like it. Enter or F2 opens the marked value for writing, when its row can be
+// changed (resultactions.ts).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { openMenuFor } from "./menu";
+import { nameOfKey } from "./keys";
+import { openMenuFor, runShortcut } from "./menu";
 import { nextLimit, runForMoreRows } from "./queryActions";
 import { copyCell, resultMenu } from "./querymenu";
+import {
+  actionsFor,
+  type Editing,
+  editingIn,
+  finishEditing,
+  NO_ROW,
+  startEditing,
+  stopEditing,
+} from "./resultactions";
+import { ResultForms } from "./resultform";
 import { fullLength, rowAt, rowsError } from "./resultrows";
 import { changed, type QueryTab } from "./store";
 import { vis } from "./text";
@@ -49,6 +61,15 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
   const last = Math.min(result.rows, Math.ceil((top + height) / ROW_HEIGHT) + OVERSCAN);
   const rows = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
   const widths = useWidths(tab, run, index, columns);
+  const editing = editingIn(tab);
+  const isEditing = (row: number, column: number) =>
+    editing?.run === run.number &&
+    editing.result === index &&
+    editing.row === row &&
+    editing.column === column;
+  // Asked for now, so that the menu knows what can be done when it opens.
+  actionsFor(tab, run, index, NO_ROW);
+  if (cell.row < result.rows) actionsFor(tab, run, index, cell.row);
 
   const mark = (row: number, column: number) => {
     tab.cell = {
@@ -77,9 +98,11 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
       Home: () => mark(isFar ? 0 : row, 0),
       End: () => mark(isFar ? result.rows - 1 : row, columns.length - 1),
     };
+    const keys = nameOfKey(event);
     if (isFar && event.key.toLowerCase() === "c") copyCell(tab, run, index);
     else if (event.key in steps && !event.altKey) steps[event.key]();
-    else return;
+    else if (keys === "Enter" || keys === "F2") startEditing(tab);
+    else if (!runShortcut(resultMenu(tab, run, index), keys, ["Delete"])) return;
     event.preventDefault();
   };
 
@@ -138,8 +161,15 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
                         id={isMarked ? "marked-cell" : undefined}
                         class={(isNumeric(column.type) ? "right" : "") + (isMarked ? " marked" : "")}
                         onPointerDown={() => mark(row, i)}
+                        onDblClick={() => startEditing(tab)}
                       >
-                        {values ? <Value value={values[i]} /> : ""}
+                        {isEditing(row, i) ? (
+                          <CellField tab={tab} editing={editing!} name={column.name || NO_NAME} />
+                        ) : values ? (
+                          <Value value={values[i]} />
+                        ) : (
+                          ""
+                        )}
                       </td>
                     );
                   })}
@@ -156,8 +186,39 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
           <T text={error} />
         </p>
       )}
+      <ResultForms tab={tab} run={run} index={index} />
       <Foot tab={tab} run={run} index={index} />
     </>
+  );
+}
+
+/** The marked value, being written. Enter sends it, Escape leaves it as it was. */
+function CellField(props: { tab: QueryTab; editing: Editing; name: string }) {
+  const { tab, editing } = props;
+  const field = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
+  return (
+    <input
+      ref={field}
+      id="cell-field"
+      class="cell-field"
+      type="text"
+      spellcheck={false}
+      autocomplete="off"
+      aria-label={vis(`New value of ${props.name}`)}
+      value={editing.text}
+      onInput={(event) => (editing.text = event.currentTarget.value)}
+      onKeyDown={(event) => {
+        event.stopPropagation(); // the arrows move in the text, not between values
+        if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) finishEditing(tab);
+        else if (event.key === "Escape") stopEditing(tab);
+        else return;
+        event.preventDefault();
+      }}
+    />
   );
 }
 
@@ -209,9 +270,16 @@ function Foot(props: { tab: QueryTab; run: QueryRun; index: number }) {
   const result = run.results![index];
   const about = aboutMarked(tab, run, index);
   const hasMore = result.more && run.state !== "running";
-  if (!hasMore && !about) return null;
+  const { source } = result;
+  if (!hasMore && !about && !source) return null;
   return (
     <div class="result-foot">
+      {source && (
+        <span class="result-source">
+          Rows of <T text={`${source.object.schema}.${source.object.name}`} cls="id" />.{" "}
+          {source.fixed && <T text={source.fixed} cls="quiet" />}
+        </span>
+      )}
       {hasMore && (
         <>
           <span>

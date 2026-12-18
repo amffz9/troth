@@ -363,3 +363,40 @@ func TestQueryRights(t *testing.T) {
 		}
 	})
 }
+
+// runWith runs a batch with parameters.
+func runWith(t *testing.T, session model.QuerySession, batch string, parameters ...model.QueryParameter) []string {
+	t.Helper()
+	heard := &answer{}
+	runner, ok := session.(model.ParameterRunner)
+	if !ok {
+		t.Fatal("the session cannot send parameters")
+	}
+	if err := runner.RunWith(withTimeout(t, time.Minute), model.QueryBatch{Text: batch, Parameters: parameters}, heard); err != nil {
+		t.Fatalf("%s: %v", batch, err)
+	}
+	return heard.all()
+}
+
+// Parameters arrive as values of their own kind, never as part of the text,
+// and the server's line numbers still fit the batch.
+func TestQueryParameters(t *testing.T) {
+	forVersions(t, func(t *testing.T, container *testkit.Container) {
+		name := databaseWith(t, container, "CREATE TABLE dbo.T (Code varchar(10) PRIMARY KEY, Note nvarchar(20));", "INSERT dbo.T VALUES ('a''b', N'Öl');")
+		session := openQuery(t, container, name)
+		wantLines(t, runWith(t, session, "SELECT @i AS i, @d AS d, @f AS f, @t AS t, @n AS n, @b AS b, @z AS z, SQL_VARIANT_PROPERTY(@t, 'BaseType') AS kind;",
+			model.QueryParameter{Name: "i", Kind: model.ParamInteger, Text: "-42"},
+			model.QueryParameter{Name: "d", Kind: model.ParamDecimal, Text: "12345678901234567890.123456789"},
+			model.QueryParameter{Name: "f", Kind: model.ParamFloat, Text: "2.5e3"},
+			model.QueryParameter{Name: "t", Kind: model.ParamText, Text: "it's; DROP TABLE dbo.T --"},
+			model.QueryParameter{Name: "n", Kind: model.ParamNText, Text: "Öl 😀"},
+			model.QueryParameter{Name: "b", Kind: model.ParamBytes, Text: "0A0B"},
+			model.QueryParameter{Name: "z", Kind: model.ParamNull}),
+			"columns i bigint, d nvarchar(30), f float, t varchar(25), n nvarchar(5), b varbinary(2), z nvarchar(1), kind sql_variant",
+			"row <-42> <12345678901234567890.123456789> <2500> <it's; DROP TABLE dbo.T --> <Öl 😀> <0x0A0B> NULL <varchar>")
+		wantLines(t, runWith(t, session, "SELECT Note FROM dbo.T WHERE Code = @code;\nSELECT 1 / 0 AS x;",
+			model.QueryParameter{Name: "code", Kind: model.ParamText, Text: "a'b"}),
+			"columns Note nvarchar(20)", "row <Öl>", "columns x int", "error 8134 line 2 ")
+		wantLines(t, runBatch(t, session, "SELECT COUNT(*) AS n FROM dbo.T;"), "columns n int", "row <1>")
+	})
+}

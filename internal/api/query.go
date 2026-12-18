@@ -39,6 +39,27 @@ type Queries interface {
 	DismissNotice(ctx context.Context, query QueryID) (QueryView, error)
 	// CompleteQuery answers at once, from what is held.
 	CompleteQuery(ctx context.Context, query QueryID, wanted CompletionWanted) (Completion, error)
+
+	// QueryParameters says which placeholders the text that would run holds,
+	// and whether the values given would do. It answers at once.
+	QueryParameters(ctx context.Context, query QueryID, input QueryInput) (ParameterView, error)
+	// RowActions says what can be done with one held row of a result: which
+	// keys can be followed from it, and whether it can be changed. It answers
+	// at once, from what is held.
+	RowActions(ctx context.Context, query QueryID, row RowWanted) (RowActions, error)
+	// FollowKey writes the query that shows the rows a key leads to from one
+	// row. The window opens it in a new tab of that database and runs it.
+	FollowKey(ctx context.Context, query QueryID, wanted FollowWanted) (FollowedKey, error)
+	// EditRow changes, deletes or adds one row of the table that a result
+	// comes from, on the tab's own session and under its transaction mode. It
+	// returns at once; the result keeps its rows, and the run's messages say
+	// what became of the change.
+	EditRow(ctx context.Context, query QueryID, edit RowEdit) (QueryView, error)
+	// ExportResult writes the held rows of a result to a file that the user
+	// chose. It replaces a file only when asked to.
+	ExportResult(ctx context.Context, query QueryID, wanted ExportWanted) (Exported, error)
+	// ResultText writes the held rows of a result as text, for the clipboard.
+	ResultText(ctx context.Context, query QueryID, wanted ExportWanted) (Exported, error)
 }
 
 type QueryID string
@@ -107,6 +128,27 @@ type QueryInput struct {
 	To   int    `json:"to"`
 	// Limit is how many rows of each result to keep; 0 takes the default.
 	Limit int `json:"limit"`
+	// Values are for the placeholders of the text, by their names as
+	// ParameterView gives them, each written as an SQL literal: 42, 'text',
+	// N'text', NULL, 0x0A. They are kept only in memory.
+	Values map[string]string `json:"values,omitempty"`
+}
+
+// ParameterView lists the placeholders of a text, each once, in the order in
+// which they first appear.
+type ParameterView struct {
+	Parameters []Parameter `json:"parameters"`
+	// Missing says why the text cannot run with the values given, or is empty.
+	Missing string `json:"missing"`
+}
+
+type Parameter struct {
+	// Name is as written, @Id or :id; a ? is named by its place: ?1, ?2.
+	Name string `json:"name"`
+	// Problem says why the value given cannot be used, or is empty.
+	Problem string `json:"problem"`
+	// Given is set when a value was given, a usable one or not.
+	Given bool `json:"given"`
 }
 
 type RunState string
@@ -131,6 +173,9 @@ type QueryRun struct {
 	Limit    int           `json:"limit"`
 	Results  []QueryResult `json:"results"`
 	Messages []RunMessage  `json:"messages"`
+	// Editing says what change of a row is under way after the run, or is
+	// empty. The tab is busy meanwhile, and its results stay.
+	Editing string `json:"editing"`
 }
 
 type QueryResult struct {
@@ -142,11 +187,54 @@ type QueryResult struct {
 	// MayBeElsewhere is set when the batch ran code that the text does not
 	// show, which can have read from another database.
 	MayBeElsewhere bool `json:"mayBeElsewhere"`
+	// Source is the one table whose rows these are, when that is proven.
+	// NoSource says why it is not, or is empty when nothing was asked.
+	Source   *ResultSource `json:"source"`
+	NoSource string        `json:"noSource"`
+	// Changes counts the changes of held rows since the run, so the window
+	// knows when rows that it has fetched are no longer what is held.
+	Changes int `json:"changes"`
+}
+
+// ResultSource is the table that a result is proven to show the rows of: a
+// SELECT of one table, without joins, grouping or expressions, whose columns
+// are the table's columns as the names that were read describe them.
+type ResultSource struct {
+	Database     m.DatabaseID `json:"database"`
+	DatabaseName string       `json:"databaseName"`
+	Object       m.Object     `json:"object"`
+	// Columns names the table's column for each column of the result, or is
+	// empty where a column is something else, such as one given another name.
+	Columns []string `json:"columns"`
+	// Key is the primary key, or else a unique one, when all its columns are
+	// in the result; nil otherwise.
+	Key *ResultKey `json:"key"`
+	// Links are the foreign keys that can be followed from a row.
+	Links []ResultLink `json:"links"`
+	// Fixed says why rows of this result cannot be changed here, or is empty.
+	Fixed string `json:"fixed"`
+}
+
+type ResultKey struct {
+	Name    string `json:"name"`
+	Primary bool   `json:"primary"`
+	Columns []int  `json:"columns"` // of the result
+}
+
+// ResultLink is a foreign key that can be followed from a row: to the row it
+// names (out), or to the rows that name this one.
+type ResultLink struct {
+	Name  string `json:"name"`
+	Label string `json:"label"` // what the window offers, as a sentence
+	Out   bool   `json:"out"`
+	// Off says why it cannot be followed from any row, or is empty.
+	Off string `json:"off"`
 }
 
 type RunMessage struct {
 	Text    string `json:"text"`
 	Error   bool   `json:"error"`
+	Code    bool   `json:"code"`    // the text is SQL, as it was sent
 	Refused bool   `json:"refused"` // not sent to the server
 	// Outdated is set when what it says about the transaction is no longer so.
 	Outdated bool `json:"outdated"`
@@ -173,6 +261,118 @@ type CutValue struct {
 	Row    int `json:"row"` // within the result
 	Column int `json:"column"`
 	Length int `json:"length"` // of the whole value, in characters
+}
+
+// RowWanted names one held row of a result of the tab's last run.
+type RowWanted struct {
+	Run    int `json:"run"`
+	Result int `json:"result"`
+	Row    int `json:"row"` // -1 for none: RowActions then says only what the result allows, such as Add
+}
+
+// RowActions is what can be done with one row. An Off text says why
+// something cannot be done; empty means it can.
+type RowActions struct {
+	Links []RowLink `json:"links"`
+	// Change, Delete and Add are about changing the row's table.
+	Change string `json:"change"`
+	Delete string `json:"delete"`
+	Add    string `json:"add"`
+	// Cells says for each column why its value cannot be changed, or is empty.
+	Cells []string `json:"cells"`
+	// New lists the columns that a new row can be given, for Add.
+	New []NewColumn `json:"new"`
+}
+
+type RowLink struct {
+	Link  int    `json:"link"` // in ResultSource.Links
+	Label string `json:"label"`
+	Off   string `json:"off"`
+}
+
+type NewColumn struct {
+	Column   int    `json:"column"` // of the result
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Nullable bool   `json:"nullable"`
+	// Default is set when the server fills it in if it is left out.
+	Default bool `json:"default"`
+}
+
+type FollowWanted struct {
+	RowWanted
+	Link int `json:"link"` // in ResultSource.Links
+}
+
+// FollowedKey is a query to open in a new tab of a database, and run.
+type FollowedKey struct {
+	Profile  m.ProfileID  `json:"profile"`
+	Database m.DatabaseID `json:"database"`
+	Title    string       `json:"title"`
+	Text     string       `json:"text"`
+}
+
+type RowEditKind string
+
+const (
+	EditUpdate RowEditKind = "update"
+	EditDelete RowEditKind = "delete"
+	EditInsert RowEditKind = "insert"
+)
+
+// RowEdit is one change of a row. For an update, Row is the row and Values
+// the columns that change; for a delete, Row alone; for an insert, Values are
+// the columns of the new row, and Row is ignored.
+type RowEdit struct {
+	RowWanted
+	Kind   RowEditKind `json:"kind"`
+	Values []CellValue `json:"values"`
+}
+
+// CellValue is a new value as text, the way the result shows values; the
+// server converts it to the column's type. Null sets NULL.
+type CellValue struct {
+	Column int    `json:"column"` // of the result
+	Text   string `json:"text"`
+	Null   bool   `json:"null"`
+}
+
+type ExportFormat string
+
+const (
+	ExportCSV  ExportFormat = "csv"
+	ExportTSV  ExportFormat = "tsv"
+	ExportJSON ExportFormat = "json"
+	ExportSQL  ExportFormat = "sql" // INSERT statements
+)
+
+type ExportWanted struct {
+	Run    int          `json:"run"`
+	Result int          `json:"result"`
+	Format ExportFormat `json:"format"`
+	// Path is where the file goes, as the user chose it; not for ResultText.
+	Path string `json:"path"`
+	// Replace lets an existing file be replaced.
+	Replace bool `json:"replace"`
+	// BOM begins a CSV or TSV file with the mark that tells some programs it
+	// is UTF-8.
+	BOM bool `json:"bom"`
+	// Table is the table that INSERT statements name when the result has no
+	// proven source, as the user typed it.
+	Table string `json:"table"`
+}
+
+type Exported struct {
+	Path string `json:"path"`
+	Rows int    `json:"rows"`
+	// Text is the result written out, for ResultText only.
+	Text string `json:"text"`
+	// Note says what is not in it, such as rows that were not held, or is
+	// empty.
+	Note string `json:"note"`
+	// Exists is set when nothing was written because a file is there already
+	// and Replace was not set. Note then says so.
+	Exists bool `json:"exists"`
 }
 
 // CompletionWanted asks what can stand at a place of a text. At is in UTF-16

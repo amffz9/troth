@@ -19,7 +19,10 @@ import (
 // its database and its settings, open transactions and make temporary tables,
 // and none of that may reach a read.
 
-var _ model.QuerySession = (*querySession)(nil)
+var (
+	_ model.QuerySession    = (*querySession)(nil)
+	_ model.ParameterRunner = (*querySession)(nil)
+)
 
 type querySession struct {
 	conn    *conn
@@ -222,9 +225,19 @@ func (q *querySession) Rights(ctx context.Context) ([]string, error) {
 // Run reads a batch in the driver's message mode, like readAll (batch.go), and
 // hands over everything as it arrives.
 func (q *querySession) Run(ctx context.Context, batch string, receive model.QueryReceiver) error {
+	return q.RunWith(ctx, model.QueryBatch{Text: batch}, receive)
+}
+
+// RunWith is Run with parameters. A batch with parameters goes through
+// sp_executesql, which the driver does by itself (driverArguments).
+func (q *querySession) RunWith(ctx context.Context, batch model.QueryBatch, receive model.QueryReceiver) error {
+	args, err := driverArguments(batch.Parameters)
+	if err != nil {
+		return err
+	}
 	return q.bounded(ctx, func(ctx context.Context) error {
 		messages := &sqlexp.ReturnMessage{}
-		rows, err := q.session.QueryContext(ctx, batch, messages)
+		rows, err := q.session.QueryContext(ctx, batch.Text, append([]any{messages}, args...)...)
 		if err != nil {
 			return err
 		}

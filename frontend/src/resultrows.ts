@@ -1,5 +1,7 @@
 // The rows of a result. The program holds them; the window fetches a page of
-// them when one comes into sight, and keeps it until the query runs again.
+// them when one comes into sight, and keeps it until the query runs again. A
+// changed row (resultactions.ts) makes the pages old: they stay in sight until
+// they have been fetched anew.
 import { invokeHeld } from "./bridge";
 import { changed, isOpen, type QueryTab } from "./store";
 import type { QueryRows, QueryRun, QueryValue } from "./types";
@@ -11,11 +13,15 @@ interface Page {
   /** Lengths of the values that were cut, by "row column" within the result. */
   cut: Map<string, number>;
   isComing: boolean;
+  /** Fetched before a row of the result changed. */
+  isOld?: boolean;
   error?: string;
 }
 
 interface HeldRows {
   run: number;
+  /** How often rows of each result have changed, as the program counts it. */
+  changes: string;
   pages: Map<string, Page>;
 }
 
@@ -28,7 +34,8 @@ export function rowAt(tab: QueryTab, run: QueryRun, result: number, row: number)
   const page = held.pages.get(`${result} ${number}`);
   const value = page?.rows[row - number * PAGE];
   // While the query runs a page can grow, so it is fetched again when a row is missing.
-  if (!value && !page?.isComing && page?.error === undefined) void fetchPage(tab, held, result, number);
+  const isWanted = !value || page?.isOld;
+  if (isWanted && !page?.isComing && page?.error === undefined) void fetchPage(tab, held, result, number);
   return value;
 }
 
@@ -61,9 +68,13 @@ export async function allRows(tab: QueryTab, run: QueryRun, result: number) {
 
 function heldRows(tab: QueryTab, run: QueryRun): HeldRows {
   let held = heldOf.get(tab);
+  const changes = (run.results ?? []).map((result) => result.changes).join(" ");
   if (held?.run !== run.number) {
-    held = { run: run.number, pages: new Map() };
+    held = { run: run.number, changes, pages: new Map() };
     heldOf.set(tab, held);
+  } else if (held.changes !== changes) {
+    held.changes = changes;
+    for (const page of held.pages.values()) page.isOld = true;
   }
   return held;
 }

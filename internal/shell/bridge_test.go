@@ -92,7 +92,14 @@ var dispatchCases = map[string]dispatchCase{
 	"savedQueries":        {args: `null`, call: "SavedQueries()", reply: `"title":"SavedQueries"`, fails: true},
 	"saveQueries":         {args: `{"saved":{"off":true,"queries":[{"title":"Q","text":"SELECT 1"}]}}`, call: "SaveQueries(true, SELECT 1)", fails: true},
 	"completeQuery":       {args: `{"query":"q","wanted":{"text":"SEL","at":3,"fullNames":true}}`, call: "CompleteQuery(q, SEL, 3, true)", reply: `"expected":"CompleteQuery"`, fails: true},
-	"closeWindow":         {args: `null`}, // for the window itself: closing_test.go
+	"queryParameters":     {args: `{"query":"q","input":{"text":"SELECT :a","from":1,"to":2,"values":{":a":"1"}}}`, call: "QueryParameters(q, SELECT :a, 1, 2, 1)", reply: `"missing":"QueryParameters"`, fails: true},
+	"rowActions":          {args: `{"query":"q","row":{"run":1,"result":2,"row":3}}`, call: "RowActions(q, 1, 2, 3)", reply: `"change":"RowActions"`, fails: true},
+	"followKey":           {args: `{"query":"q","wanted":{"run":1,"result":2,"row":3,"link":4}}`, call: "FollowKey(q, 1, 2, 3, 4)", reply: `"title":"FollowKey"`, fails: true},
+	"editRow":             {args: `{"query":"q","edit":{"run":1,"result":2,"row":3,"kind":"update","values":[{"column":4,"text":"x","null":false}]}}`, call: "EditRow(q, 1, 2, 3, update, [{4 x false}])", reply: `"databaseName":"EditRow"`, fails: true},
+	"exportResult":        {args: `{"query":"q","wanted":{"run":1,"result":2,"format":"csv","path":"/x.csv","replace":true,"bom":true,"table":"t"}}`, call: "ExportResult(q, 1, 2, csv, /x.csv, true, true, t)", reply: `"note":"ExportResult"`, fails: true},
+	"resultText":          {args: `{"query":"q","wanted":{"run":1,"result":2,"format":"json"}}`, call: "ResultText(q, 1, 2, json)", reply: `"note":"ResultText"`, fails: true},
+	"chooseExportFile":    {args: `{"format":"csv","name":"Orders"}`, reply: `"noDialog":true`}, // no dialog without a desktop window
+	"closeWindow":         {args: `null`},                                                       // for the window itself: closing_test.go
 	"warnings":            {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
 }
 
@@ -152,6 +159,9 @@ func TestRefusesUnknownMethodsFieldsAndTrailingContent(t *testing.T) {
 		{"trailing text", "disconnect", `{"profile":"p"}]`, "Malformed"},
 		{"no object key", "openObject", `{"profile":"p"}`, "missing object key"},
 		{"no text", "runQuery", `{"query":"q"}`, "missing query text"},
+		{"no text for parameters", "queryParameters", `{"query":"q"}`, "missing query text"},
+		{"no change", "editRow", `{"query":"q"}`, "missing change"},
+		{"a field of the path", "resultText", `{"query":"q","wanted":{"run":1},"path":"/x"}`, "Malformed"},
 		{"neither commit nor rollback", "endTransaction", `{"query":"q"}`, "missing whether to commit"},
 	}
 	for _, c := range refused {

@@ -1,6 +1,7 @@
 package endtoend
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -253,5 +254,106 @@ func TestQueryOnLive(t *testing.T) {
 	}
 	if view := troth.runText(tab.ID, "SELECT COUNT(*) FROM dbo.Orders"); troth.result(view, 0) != "2" {
 		t.Errorf("rows are missing afterwards: %s", troth.result(view, 0))
+	}
+}
+
+// editRow starts a change of a row and waits until it is done.
+func (troth *tool) editRow(id api.QueryID, edit api.RowEdit) api.QueryView {
+	troth.t.Helper()
+	if _, err := troth.core.EditRow(testContext(troth.t), id, edit); err != nil {
+		troth.t.Fatal(err)
+	}
+	return troth.waitQuery(id, func(view api.QueryView) bool { return view.Run.Editing == "" })
+}
+
+// Placeholders get their values as parameters, and a row of a result is
+// changed, read back, kept or undone on the server itself. A trigger that
+// writes elsewhere does not make one row look like two, and a key that is no
+// longer unique is found out before anything is kept.
+func TestQueryParametersAndRowEdits(t *testing.T) {
+	server := shared(t)
+	makeDatabase(t, server, "E2E_Edits",
+		"CREATE TABLE dbo.Customers (Id int IDENTITY PRIMARY KEY, Name nvarchar(50) NOT NULL, Code varchar(10) NULL, Born datetime NULL, Photo varbinary(10) NULL, Stamp rowversion)",
+		"CREATE TABLE dbo.Audit (Id int IDENTITY, What nvarchar(50))",
+		"CREATE TRIGGER dbo.Customers_Audit ON dbo.Customers AFTER INSERT, UPDATE AS INSERT dbo.Audit (What) SELECT N'changed' FROM inserted UNION ALL SELECT N'twice' FROM inserted",
+		"INSERT dbo.Customers (Name, Code) VALUES (N'Ann', 'A1'), (N'Bob', 'B2')",
+		"CREATE TABLE dbo.Pairs (K int NOT NULL CONSTRAINT PK_Pairs PRIMARY KEY, V int)",
+		"INSERT dbo.Pairs VALUES (1, 10), (2, 20)")
+	troth := startTool(t)
+	profile := troth.addConnection("Edits", server.Port, "sa", server.Password)
+	troth.connect(profile)
+	troth.setAccess(profile, "E2E_Edits", model.AccessWritable)
+	tab := troth.openQuery(profile, troth.readNames(profile, "E2E_Edits"))
+
+	// Values for :code and ?, typed as SQL literals.
+	text := "SELECT Name FROM dbo.Customers WHERE Code = :code OR Name = ?"
+	if _, err := troth.core.RunQuery(testContext(t), tab.ID, api.QueryInput{Text: text}); err == nil {
+		t.Error("it ran without values")
+	}
+	if _, err := troth.core.RunQuery(testContext(t), tab.ID, api.QueryInput{Text: text, Values: map[string]string{":code": "'A1'", "?1": "N'Bob'"}}); err != nil {
+		t.Fatal(err)
+	}
+	view := troth.waitQuery(tab.ID, func(view api.QueryView) bool { return view.Run.State != api.RunRunning })
+	if got := troth.result(view, 0); got != "Ann;Bob" {
+		t.Errorf("with parameters: %q, %s", got, messages(view))
+	}
+
+	// A session whose language reads dates another way changes a datetime as
+	// it was meant.
+	troth.runText(tab.ID, "SET LANGUAGE German")
+	view = troth.runText(tab.ID, "SELECT * FROM dbo.Customers ORDER BY Id")
+	if source := view.Run.Results[0].Source; source == nil || source.Key == nil || source.Fixed != "" {
+		t.Fatalf("no source: %s", view.Run.Results[0].NoSource)
+	}
+	number := view.Run.Number
+	view = troth.editRow(tab.ID, api.RowEdit{RowWanted: api.RowWanted{Run: number, Row: 1}, Kind: api.EditUpdate, Values: []api.CellValue{
+		{Column: 1, Text: "Bob's"}, {Column: 3, Text: "2026-01-31 08:00:00.000"}, {Column: 4, Text: "0x0A0B"}}})
+	if !view.Transaction.Open || view.Transaction.Rows != 1 || !strings.Contains(messages(view), "1 row of dbo.Customers changed") {
+		t.Fatalf("after the change: %+v, %s", view.Transaction, messages(view))
+	}
+	if got := troth.result(view, 0); !strings.HasPrefix(got, "1,Ann,A1,NULL,NULL,0x") || !strings.Contains(got, ";2,Bob's,B2,2026-01-31 08:00:00.000,0x0A0B,0x") {
+		t.Errorf("the row was not read back: %s", got)
+	}
+	if _, err := troth.core.EndTransaction(testContext(t), tab.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	troth.waitQuery(tab.ID, func(view api.QueryView) bool { return !view.Transaction.Open })
+
+	// Added and deleted at once.
+	if _, err := troth.core.SetTransactionMode(testContext(t), tab.ID, api.KeepAtOnce); err != nil {
+		t.Fatal(err)
+	}
+	view = troth.editRow(tab.ID, api.RowEdit{RowWanted: api.RowWanted{Run: number}, Kind: api.EditInsert, Values: []api.CellValue{{Column: 1, Text: "Cy"}, {Column: 2, Null: true}}})
+	if view.Transaction.Open || view.Run.Results[0].Rows != 3 || !strings.Contains(troth.result(view, 0), ";3,Cy,NULL,") {
+		t.Errorf("after the insert: %s; %s", troth.result(view, 0), messages(view))
+	}
+	view = troth.editRow(tab.ID, api.RowEdit{RowWanted: api.RowWanted{Run: number, Row: 0}, Kind: api.EditDelete})
+	if view.Run.Results[0].Rows != 2 || !strings.Contains(messages(view), "deleted and kept") {
+		t.Errorf("after the delete: %s", messages(view))
+	}
+	if got := troth.result(troth.runText(tab.ID, "SELECT Name FROM dbo.Customers ORDER BY Id"), 0); got != "Bob's;Cy" {
+		t.Errorf("on the server: %s", got)
+	}
+
+	// The names that were read say that K is a key; it is not any more.
+	run(t, server, "E2E_Edits", "ALTER TABLE dbo.Pairs DROP CONSTRAINT PK_Pairs", "INSERT dbo.Pairs VALUES (1, 11)")
+	view = troth.runText(tab.ID, "SELECT K, V FROM dbo.Pairs ORDER BY K, V")
+	view = troth.editRow(tab.ID, api.RowEdit{RowWanted: api.RowWanted{Run: view.Run.Number, Row: 0}, Kind: api.EditUpdate, Values: []api.CellValue{{Column: 1, Text: "99"}}})
+	if !strings.Contains(messages(view), "2 rows of dbo.Pairs have this key, not one, so Troth undid the change.") || view.Transaction.Open {
+		t.Errorf("two rows: %s", messages(view))
+	}
+	if got := troth.result(troth.runText(tab.ID, "SELECT V FROM dbo.Pairs ORDER BY K, V"), 0); got != "10;11;20" {
+		t.Errorf("the change of two rows was kept: %s", got)
+	}
+
+	// A result goes to a file as CSV.
+	view = troth.runText(tab.ID, "SELECT Id, Name FROM dbo.Customers ORDER BY Id")
+	path := t.TempDir() + "/customers.csv"
+	done, err := troth.core.ExportResult(testContext(t), tab.ID, api.ExportWanted{Run: view.Run.Number, Format: api.ExportCSV, Path: path})
+	if err != nil || done.Rows != 2 {
+		t.Fatalf("%+v, %v", done, err)
+	}
+	if written, _ := os.ReadFile(path); string(written) != "Id,Name\r\n2,Bob's\r\n3,Cy\r\n" {
+		t.Errorf("the file holds %q", written)
 	}
 }

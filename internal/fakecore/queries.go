@@ -132,13 +132,15 @@ func (h queryHost) OpenSession(ctx context.Context, target query.Target, _ m.Que
 	if uint64(conn.session) != target.Session {
 		return nil, m.QueryPlace{}, errors.New("the connection has changed")
 	}
+	changes := newSessionChanges(conn)
 	session := &madeup.Session{
 		Stamp: func(name string) (m.Stamp, bool) { return h.stamp(conn, name) },
 		Reply: func(database string, statement sqltext.Statement, text string, receive m.QueryReceiver) *m.QueryMessage {
-			return reply(h.catalog(conn, database), statement, receive)
+			return reply(h.catalog(conn, database), statement, receive, changes)
 		},
 		Before: func(ctx context.Context, text string) error {
 			h.fake.sleep(ctx, 1)
+			changes.heard(text)
 			return nil
 		},
 	}

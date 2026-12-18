@@ -67,6 +67,7 @@ function Run(props: { tab: QueryTab; run: QueryRun }) {
       <div class="result-tabs">
         <ResultTabs tab={tab} run={run} shown={shown} />
         <span class="grow" />
+        {run.editing && <Editing words={run.editing} />}
         {isRunning ? <Waiting run={run} /> : <HowItEnded run={run} />}
       </div>
       {shown === "messages" ? (
@@ -175,6 +176,16 @@ function Elsewhere(props: { tab: QueryTab; database: string; isUnsure: boolean }
   );
 }
 
+/** A change of a row is under way; the query waits for it. */
+function Editing(props: { words: string }) {
+  return (
+    <span class="wait" role="status">
+      <Icon name="waiting" cls="turning" />
+      <T text={props.words} />
+    </span>
+  );
+}
+
 /** How a run ended. A cancel has three ends, and "not known" is never rounded to one of the others. */
 function HowItEnded(props: { run: QueryRun }) {
   const { number, state, began, ended, results } = props.run;
@@ -213,7 +224,11 @@ function Messages(props: { tab: QueryTab; messages: RunMessage[] }) {
         <li key={i} class={message.error ? "is-error" : ""}>
           {message.error && <Icon name="warn" />}
           <Line tab={tab} message={message} />
-          {message.outdated ? (
+          {message.code ? (
+            <pre class="run-code">
+              <T text={message.text} ml />
+            </pre>
+          ) : message.outdated ? (
             <s>
               <T text={message.text} ml />
             </s>
