@@ -381,6 +381,26 @@ func TestSessionFollowsTheEnvironment(t *testing.T) {
 	}
 }
 
+func TestRepeatedReadsReuseLoginAndRights(t *testing.T) {
+	w := newWorld(t)
+	id := w.open("prod")
+	w.until(id, "rights checked", func(view api.QueryView) bool { return view.Right.Allow })
+	for range 5 {
+		wantState(t, w.run(id, "SELECT 1"), api.RunDone)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	checks := 0
+	for _, call := range w.sent {
+		if call == "rights" {
+			checks++
+		}
+	}
+	if w.opened != 1 || checks != 1 {
+		t.Fatalf("five reads used %d sessions and %d permission checks", w.opened, checks)
+	}
+}
+
 func TestLoginThatCanWriteOnLive(t *testing.T) {
 	w := newWorld(t)
 	w.may = []string{"on the database: UPDATE"}

@@ -40,11 +40,10 @@ func (c *conn) OpenQuery(ctx context.Context, db model.DatabaseRef, options mode
 	pool.SetMaxOpenConns(1)
 	ctx, cancel := c.withDefaultDeadline(ctx)
 	defer cancel()
-	slot := &attemptSlot{}
-	session, err := pool.Conn(context.WithValue(ctx, attemptSlotKey{}, slot))
+	session, _, err := c.checkout(ctx, pool)
 	if err != nil {
 		pool.Close()
-		return nil, classify(ctx, err, phaseConnect, slot.get(), c.password)
+		return nil, err
 	}
 	query := &querySession{conn: c, pool: pool, session: session, socket: c.socketOf(session)}
 	if !c.addQuery(query) {

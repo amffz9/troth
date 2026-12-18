@@ -16,7 +16,7 @@ import (
 )
 
 // Sessions (§8): one per database, logged in to that database directly, never
-// switched with USE, and kept open until the connection is closed. Calls for the
+// switched with USE, and reused until idle. Calls for the
 // same database take turns on it. Its options are set again before every use
 // (statements.go sessionSettingsSQL), so nothing a read relies on is carried
 // over from the last use.
@@ -35,10 +35,25 @@ func (c *conn) poolFor(database string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	pool.SetMaxOpenConns(c.opts.PoolSize)
-	pool.SetMaxIdleConns(c.opts.PoolSize) // and no age limit: a session is kept
+	c.opts.configureCatalogPool(pool)
 	c.pools[database] = pool
 	return pool, nil
+}
+
+func (o Options) configureCatalogPool(pool *sql.DB) {
+	pool.SetMaxOpenConns(o.PoolSize)
+	pool.SetMaxIdleConns(o.PoolSize)
+	pool.SetConnMaxIdleTime(o.CatalogIdleTimeout)
+}
+
+// checkout reports reuse so only an idle session needs the shorter deadline.
+func (c *conn) checkout(ctx context.Context, pool *sql.DB) (*sql.Conn, bool, error) {
+	slot := &attemptSlot{}
+	session, err := pool.Conn(context.WithValue(ctx, attemptSlotKey{}, slot))
+	if err != nil {
+		return nil, false, classify(ctx, err, phaseConnect, slot.get(), c.password)
+	}
+	return session, slot.get() == nil, nil
 }
 
 // newPool prepares logins to database over the connection's transport. It does
@@ -128,12 +143,10 @@ func (c *conn) preparedSession(ctx context.Context, pool *sql.DB) (*sql.Conn, er
 		return err
 	}
 	for firstTry := true; ; firstTry = false {
-		slot := &attemptSlot{}
-		session, err := pool.Conn(context.WithValue(ctx, attemptSlotKey{}, slot))
+		session, wasKept, err := c.checkout(ctx, pool)
 		if err != nil {
-			return nil, classify(ctx, err, phaseConnect, slot.get(), c.password)
+			return nil, err
 		}
-		wasKept := slot.get() == nil // no login was needed
 		limit, cancel := ctx, context.CancelFunc(func() {})
 		if wasKept {
 			limit, cancel = context.WithTimeout(ctx, idleSessionAnswersWithin)

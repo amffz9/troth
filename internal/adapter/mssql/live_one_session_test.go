@@ -54,6 +54,30 @@ func TestOneSessionPerDatabase(t *testing.T) {
 	}
 }
 
+func TestCatalogExpiryLeavesQueryTransactionAlone(t *testing.T) {
+	container := sharedServer(t, "2022")
+	name := newDB(t, container, "")
+	connection := openAs(t, container, "sa", container.Password, Options{CatalogIdleTimeout: 100 * time.Millisecond})
+	query := openQueryOn(t, connection, name)
+	runBatch(t, query, "BEGIN TRAN; CREATE TABLE #kept (a int); INSERT #kept VALUES (1);")
+	if _, err := connection.Probe(withTimeout(t, 30*time.Second), dbRef(name)); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := connection.(*conn).poolFor(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForIdleCleanup(t, pool)
+	if _, err := connection.Probe(withTimeout(t, 30*time.Second), dbRef(name)); err != nil {
+		t.Fatal(err)
+	}
+	if placeOf(t, query).Transactions != 1 {
+		t.Fatal("catalog expiry ended a query transaction")
+	}
+	wantLines(t, runBatch(t, query, "SELECT a FROM #kept;"), "columns a int", "row <1>")
+	runBatch(t, query, "ROLLBACK;")
+}
+
 // A kept session can die unnoticed. The next call finds out before it reads
 // anything, logs in again and succeeds.
 func TestDeadSessionIsReplaced(t *testing.T) {

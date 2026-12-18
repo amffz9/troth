@@ -28,6 +28,9 @@ type Options struct {
 	// PoolSize is how many sessions are kept per database. Default 1; tests use
 	// more to have two reads at once.
 	PoolSize int
+	// CatalogIdleTimeout releases unused catalog connections. Default 10m.
+	// Query tabs own separate sessions and never use this timeout.
+	CatalogIdleTimeout time.Duration
 	// RootCAs replaces the system roots for the verify policy. Nil uses the
 	// system pool.
 	RootCAs *x509.CertPool
@@ -48,6 +51,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.PoolSize <= 0 {
 		o.PoolSize = 1
+	}
+	if o.CatalogIdleTimeout <= 0 {
+		o.CatalogIdleTimeout = 10 * time.Minute
 	}
 	return o
 }
@@ -84,12 +90,27 @@ func (a *Adapter) Open(ctx context.Context, profile model.Profile, password stri
 		transport: newTransport(profile.Host, profile.Port, tlsName, policy, a.opts.RootCAs, a.opts.DialTimeout, a.hooks),
 		pools:     map[string]*sql.DB{},
 	}
-	loginOnly := func(context.Context, *sql.Conn) error { return nil }
-	if err := c.withSession(ctx, "master", loginOnly); err != nil {
+	// The login already proves connectivity. Leave SET statements for the
+	// first real catalog read, which prepares the pooled session itself.
+	if err := c.login(ctx); err != nil {
 		c.Close()
 		return nil, err
 	}
 	return c, nil
+}
+
+func (c *conn) login(ctx context.Context) error {
+	pool, err := c.poolFor("master")
+	if err != nil {
+		return err
+	}
+	ctx, cancel := c.withDefaultDeadline(ctx)
+	defer cancel()
+	session, _, err := c.checkout(ctx, pool)
+	if err != nil {
+		return err
+	}
+	return session.Close() // return the logged-in connection to the pool
 }
 
 // checkProfile refuses a profile the adapter cannot connect to exactly as
