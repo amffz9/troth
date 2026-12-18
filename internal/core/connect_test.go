@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -485,5 +486,32 @@ func TestNamedDatabasesAreKeptAsTyped(t *testing.T) {
 
 	if want := []string{"Sales,Archive", " Two words "}; err != nil || !slices.Equal(view.Profile.NamedDatabases, want) {
 		t.Errorf("want %q, got %q (%v)", want, view.Profile.NamedDatabases, err)
+	}
+}
+
+// A connection to a file has no address, login or certificate, and its path
+// must not depend on the folder the program was started in.
+func TestFileConnectionsNeedOnlyAWholePath(t *testing.T) {
+	e := newHarness(t)
+	file := filepath.Join(t.TempDir(), "shop.db")
+	input := m.Profile{Label: "shop", Colour: "c", Glyph: "g", Engine: m.EngineSQLite, File: file,
+		Host: "left over", Port: 1433, User: "sa", TLSPolicy: m.TLSVerify, PinnedCert: "00"}
+	view, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := view.Profile
+	if saved.File != file || saved.Host != "" || saved.Port != 0 || saved.User != "" || saved.TLSPolicy != "" || saved.PinnedCert != "" {
+		t.Fatalf("what belongs to a server was kept: %+v", saved)
+	}
+	for _, bad := range []string{"", "shop.db", "./shop.db"} {
+		input.File = bad
+		if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: input}); err == nil {
+			t.Errorf("the path %q was accepted", bad)
+		}
+	}
+	input.Engine = "oracle"
+	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: input}); err == nil {
+		t.Error("an engine nobody knows was accepted")
 	}
 }

@@ -25,7 +25,8 @@ func (c *Core) Connect(ctx context.Context, profileID m.ProfileID, password stri
 		c.mu.Unlock()
 		return api.ConnectionView{}, err
 	}
-	if _, err := validateHost(profile.settings.Host); err != nil {
+	engine, _ := m.EngineOf(profile.settings.Engine)
+	if _, err := validateHost(profile.settings.Host); err != nil && !engine.FileBased {
 		profile.message = err.Error()
 		view := c.connectionViewLocked(profile)
 		c.mu.Unlock()
@@ -37,9 +38,14 @@ func (c *Core) Connect(ctx context.Context, profileID m.ProfileID, password stri
 	profile.operationMu.Lock()
 	defer profile.operationMu.Unlock()
 
-	sessionPassword, askView, err := c.passwordFor(profile, account, password)
-	if err != nil || sessionPassword == "" {
-		return askView, err
+	// A file has no login, so nothing is asked for and nothing is stored.
+	sessionPassword := ""
+	if !engine.FileBased {
+		var askView api.ConnectionView
+		sessionPassword, askView, err = c.passwordFor(profile, account, password)
+		if err != nil || sessionPassword == "" {
+			return askView, err
+		}
 	}
 
 	conn, opened, err := c.openSession(ctx, profile, account, sessionPassword)

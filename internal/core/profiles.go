@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -112,33 +113,23 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 
 // normaliseProfile checks a profile as typed and fills in its defaults.
 func normaliseProfile(settings m.Profile) (m.Profile, error) {
-	host, err := validateHost(settings.Host)
-	if err != nil {
-		return settings, err
-	}
-	settings.Host = host
 	settings.Label = strings.TrimSpace(settings.Label)
 	if settings.Label == "" || settings.Colour == "" || settings.Glyph == "" {
 		return settings, errors.New("a label, a colour and a glyph are required")
 	}
-	if settings.Engine == "" {
-		settings.Engine = "sqlserver"
+	engine, known := m.EngineOf(settings.Engine)
+	if !known {
+		return settings, fmt.Errorf("the engine %q is not known to this version", settings.Engine)
 	}
-	if settings.Engine != "sqlserver" {
-		return settings, fmt.Errorf("engine %q is not supported in this version", settings.Engine)
+	settings.Engine = engine.ID
+	var err error
+	if engine.FileBased {
+		settings, err = normaliseFile(settings)
+	} else {
+		settings, err = normaliseRoute(settings)
 	}
-	if settings.Port < 1 || settings.Port > 65535 {
-		return settings, errors.New("the port must be between 1 and 65535")
-	}
-	if settings.User == "" {
-		return settings, errors.New("a login is required")
-	}
-	settings.TLSPolicy, err = tlsPolicyFor(settings.TLSPolicy)
 	if err != nil {
 		return settings, err
-	}
-	if settings.TLSName == "" && net.ParseIP(host) == nil {
-		settings.TLSName = host
 	}
 	settings.Tag = strings.TrimSpace(settings.Tag)
 	if err := config.ValidTag(settings.Tag); err != nil {
@@ -153,6 +144,47 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 	}
 	settings.Principal = "" // version 0.1 stored it
 	settings.NamedDatabases = namedDatabases(settings.NamedDatabases)
+	return settings, nil
+}
+
+// normaliseRoute checks the address, the login and the certificate policy of a
+// connection to a server.
+func normaliseRoute(settings m.Profile) (m.Profile, error) {
+	host, err := validateHost(settings.Host)
+	if err != nil {
+		return settings, err
+	}
+	settings.Host, settings.File = host, ""
+	if settings.Port < 1 || settings.Port > 65535 {
+		return settings, errors.New("the port must be between 1 and 65535")
+	}
+	if settings.User == "" {
+		return settings, errors.New("a login is required")
+	}
+	settings.TLSPolicy, err = tlsPolicyFor(settings.TLSPolicy)
+	if err != nil {
+		return settings, err
+	}
+	if settings.TLSName == "" && net.ParseIP(host) == nil {
+		settings.TLSName = host
+	}
+	return settings, nil
+}
+
+// normaliseFile checks a connection that is a file. It has no address, login
+// or certificate. The path must be whole, so that it does not depend on the
+// folder the program was started in.
+func normaliseFile(settings m.Profile) (m.Profile, error) {
+	file := strings.TrimSpace(settings.File)
+	if file == "" {
+		return settings, errors.New("a file is required")
+	}
+	if !filepath.IsAbs(file) {
+		return settings, errors.New("give the whole path of the file, from the drive or the root folder")
+	}
+	settings.File = filepath.Clean(file)
+	settings.Host, settings.Port, settings.User = "", 0, ""
+	settings.TLSName, settings.TLSPolicy, settings.PinnedCert = "", "", ""
 	return settings, nil
 }
 
@@ -206,7 +238,8 @@ func tlsPolicyFor(policy m.TLSPolicy) (m.TLSPolicy, error) {
 // sameRoute reports whether two versions of a profile reach the same server
 // as the same login.
 func sameRoute(a, b m.Profile) bool {
-	return a.Host == b.Host && a.Port == b.Port && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
+	return a.Engine == b.Engine && a.File == b.File &&
+		a.Host == b.Host && a.Port == b.Port && a.User == b.User && a.TLSName == b.TLSName && a.TLSPolicy == b.TLSPolicy
 }
 
 // dropStructureLocked forgets what was read at the address or with the login a

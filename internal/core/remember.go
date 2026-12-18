@@ -71,14 +71,11 @@ func isRenamed(known, observed m.DatabaseEvidence) bool {
 	return sameGUID && known.Name != observed.Name
 }
 
-// leftOutSystemDatabase reports one of SQL Server's own databases. They are
+// leftOutSystemDatabase reports one of the engine's own databases. They are
 // used only if the user named them in the connection's settings.
 func leftOutSystemDatabase(profile *profileState, name string) bool {
-	switch name {
-	case "master", "model", "msdb", "tempdb":
-		return !profile.names(name)
-	}
-	return false
+	engine, _ := m.EngineOf(profile.settings.Engine)
+	return engine.IsSystemDatabase(name) && !profile.names(name)
 }
 
 // nextKnown is the next revision of what is remembered of a database, from the

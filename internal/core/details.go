@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 
 	"troth/internal/api"
@@ -59,7 +61,26 @@ func addField(view *api.DetailsView, label, value string) {
 // addConnectionFields describes the route, the server and how it is trusted.
 func addConnectionFields(view *api.DetailsView, profile *profileState) {
 	settings := profile.settings
-	addField(view, "Address", fmt.Sprintf("%s:%d", settings.Host, settings.Port))
+	engine, _ := m.EngineOf(settings.Engine)
+	addField(view, "Engine", engine.Name)
+	if engine.FileBased {
+		addField(view, "File", settings.File)
+		if server := profile.server; server != nil {
+			addField(view, "Version", strings.TrimSpace(server.Version+" "+server.Edition))
+		}
+	} else {
+		addRouteFields(view, profile)
+	}
+	if profile.listProblem != "" {
+		addField(view, "Server list", profile.listProblem)
+	}
+	addField(view, "Transport", string(profile.transport)+" since "+profile.since.Format("2006-01-02 15:04:05"))
+}
+
+// addRouteFields describes the way to a server and how it is trusted.
+func addRouteFields(view *api.DetailsView, profile *profileState) {
+	settings := profile.settings
+	addField(view, "Address", net.JoinHostPort(settings.Host, strconv.Itoa(settings.Port)))
 	if server := profile.server; server != nil {
 		addField(view, "Peer", orNone(server.PeerAddress))
 		addField(view, "Server name", server.ServerName)
@@ -78,10 +99,6 @@ func addConnectionFields(view *api.DetailsView, profile *profileState) {
 	if settings.PinnedCert != "" {
 		addField(view, "Certificate remembered", settings.PinnedCert)
 	}
-	if profile.listProblem != "" {
-		addField(view, "Server list", profile.listProblem)
-	}
-	addField(view, "Transport", string(profile.transport)+" since "+profile.since.Format("2006-01-02 15:04:05"))
 }
 
 // addDatabaseFields describes identity, availability and coverage.
