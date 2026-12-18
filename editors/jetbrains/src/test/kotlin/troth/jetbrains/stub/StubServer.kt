@@ -1,0 +1,191 @@
+package troth.jetbrains.stub
+
+import java.io.File
+import java.io.PrintStream
+import java.util.concurrent.CountDownLatch
+import kotlin.system.exitProcess
+import troth.jetbrains.protocol.JsonRpc
+import troth.jetbrains.protocol.Position
+import troth.jetbrains.protocol.Positions
+import troth.jetbrains.protocol.Range
+import troth.jetbrains.protocol.ResponseError
+import troth.jetbrains.protocol.child
+import troth.jetbrains.protocol.int
+import troth.jetbrains.protocol.list
+import troth.jetbrains.protocol.obj
+import troth.jetbrains.protocol.str
+
+/**
+ * The experiment stub of design/editor-plugins.md: a language server that
+ * returns a distinctive column and records request types and positions
+ * without any source text. Run as its own process:
+ *
+ *     java -cp <classes> troth.jetbrains.stub.StubServerKt <log file>
+ *
+ * The log has one line per message: the method, then the position or the
+ * lengths involved. Text is held in memory only, to find the word before the
+ * cursor, as Troth does.
+ */
+private val docs = HashMap<String, String>()
+private lateinit var log: PrintStream
+private var completionDelay = 0L
+
+const val STUB_COLUMN = "TrothStubColumn"
+const val STUB_DOLLAR = "Total\$"
+const val STUB_OBJECT = "troth://object/p1/d1/dbo/Orders"
+
+fun main(args: Array<String>) {
+    log = PrintStream(File(args.getOrElse(0) { "stub.log" }).outputStream(), true, "UTF-8")
+    // "delay=<ms>": answer completion late, to show that late answers are dropped.
+    args.drop(1).firstOrNull { it.startsWith("delay=") }?.let { completionDelay = it.removePrefix("delay=").toLong() }
+    val done = CountDownLatch(1)
+    val out = System.out
+    System.setOut(System.err) // nothing but LSP on standard output
+    lateinit var rpc: JsonRpc
+    rpc = JsonRpc(System.`in`, out, onNotification = { m, p -> notification(m, p, done) }, onRequest = { m, p -> request(m, p) }, onClose = { done.countDown() }, name = "stub")
+    rpc.start()
+    done.await()
+    rpc.close()
+    rpc.awaitWritten()
+    exitProcess(0)
+}
+
+private fun record(line: String) = synchronized(log) { log.println(line) }
+
+private fun posOf(params: Any?): Pair<String, Position>? {
+    val p = params.obj() ?: return null
+    val uri = p.child("textDocument").str("uri") ?: return null
+    val pos = Position.fromJson(p["position"]) ?: return null
+    return uri to pos
+}
+
+private fun notification(method: String, params: Any?, done: CountDownLatch) {
+    val p = params.obj()
+    when (method) {
+        "textDocument/didOpen" -> {
+            val d = p.child("textDocument")
+            val text = d.str("text") ?: ""
+            docs[d.str("uri") ?: ""] = text
+            record("$method lang=${d.str("languageId")} version=${d.int("version")} length=${text.length} crs=${text.count { it == '\r' }}")
+        }
+        "textDocument/didChange" -> {
+            val d = p.child("textDocument")
+            val uri = d.str("uri") ?: ""
+            var text = docs[uri] ?: ""
+            for (c in p?.get("contentChanges").list()) {
+                val ch = c.obj() ?: continue
+                val r = Range.fromJson(ch["range"])
+                val t = ch.str("text") ?: ""
+                text = if (r == null) t else text.substring(0, Positions.offsetOf(text, r.start)) + t + text.substring(Positions.offsetOf(text, r.end))
+                record("$method version=${d.int("version")} range=${r?.let { "${it.start.line}:${it.start.character}-${it.end.line}:${it.end.character}" }} inserted=${t.length}")
+            }
+            docs[uri] = text
+        }
+        "textDocument/didClose" -> {
+            docs.remove(p.child("textDocument").str("uri"))
+            record(method)
+        }
+        "troth/rules" -> record("$method text=${p.str("text")?.length ?: "null"}")
+        "exit" -> {
+            record(method)
+            done.countDown()
+        }
+        else -> record(method)
+    }
+}
+
+private fun request(method: String, params: Any?): Any? {
+    val at = posOf(params)
+    if (method == "initialize") {
+        // The client's capabilities that Troth's proxy reads; never any text.
+        val caps = params.obj().child("capabilities")
+        val td = caps.child("textDocument")
+        record("initialize encodings=${caps.child("general")?.get("positionEncodings")} dynamicCompletion=${td.child("completion")?.get("dynamicRegistration")} dynamicHover=${td.child("hover")?.get("dynamicRegistration")} dynamicDefinition=${td.child("definition")?.get("dynamicRegistration")}")
+        return request0(method, params, at)
+    }
+    record(if (at != null) "$method ${at.second.line}:${at.second.character}" else method)
+    return request0(method, params, at)
+}
+
+private fun request0(method: String, params: Any?, at: Pair<String, Position>?): Any? {
+    return when (method) {
+        "initialize" -> mapOf(
+            "capabilities" to mapOf(
+                "positionEncoding" to "utf-16",
+                "textDocumentSync" to mapOf("openClose" to true, "change" to 2),
+                "completionProvider" to mapOf("triggerCharacters" to listOf("."), "resolveProvider" to true),
+                "hoverProvider" to true,
+                "definitionProvider" to true,
+            ),
+            "serverInfo" to mapOf("name" to "troth-stub"),
+            "troth" to mapOf("state" to "running", "message" to "stub"),
+        )
+        "shutdown" -> null
+        "textDocument/completion" -> completion(at)
+        "completionItem/resolve" -> params
+        "textDocument/hover" -> if (wordAt(at) == STUB_COLUMN) {
+            mapOf("contents" to mapOf("kind" to "markdown", "value" to "**$STUB_COLUMN** `int` · column of Stub.dbo.Orders"))
+        } else null
+        "textDocument/definition" -> if (wordAt(at) in setOf(STUB_COLUMN, "Orders")) listOf(mapOf("uri" to STUB_OBJECT, "range" to Range(Position(0, 0), Position(0, 0)).toJson())) else null
+        "troth/objectText" -> mapOf("uri" to params.obj().str("uri"), "languageId" to "plaintext", "text" to "Stub.dbo.Orders (table)\n  $STUB_COLUMN  int\n  PlacedAt  datetime2\n")
+        "troth/status" -> status()
+        "troth/explainTarget" -> status() + mapOf("candidates" to listOf(mapOf("source" to "folder", "won" to true, "reason" to "the folder default")), "rules" to null)
+        "troth/requestBinding" -> mapOf("state" to "pending", "reason" to "Approve this folder in Troth.", "request" to "r1", "root" to "f:/stub")
+        "troth/openInTroth" -> mapOf("delivered" to true)
+        "troth/previewStatement" -> mapOf("text" to "SELECT 1", "uri" to "", "complete" to true, "runnable" to false, "reasons" to listOf("Editors cannot run statements in this version of Troth."), "shown" to true)
+        "troth/configure" -> emptyMap<String, Any?>()
+        else -> throw ResponseError(ResponseError.METHOD_NOT_FOUND, "stub does not offer $method")
+    }
+}
+
+private fun status() = mapOf(
+    "state" to "bound", "reason" to "stub", "action" to "none", "root" to "f:/stub", "rootLabel" to "F:\\stub", "language" to "php",
+    "target" to mapOf("profile" to "p1", "database" to "d1", "connection" to "Local SQL", "databaseName" to "Billing", "readOnly" to true, "also" to emptyList<String>()),
+    "catalog" to mapOf("freshness" to "current", "notes" to emptyList<String>()),
+)
+
+private fun isWord(c: Char) = c == '_' || c.isLetterOrDigit()
+
+private fun wordAt(at: Pair<String, Position>?): String? {
+    val text = docs[at?.first ?: return null] ?: return null
+    val off = Positions.offsetOf(text, at.second)
+    var a = off
+    var z = off
+    while (a > 0 && isWord(text[a - 1])) a--
+    while (z < text.length && isWord(text[z])) z++
+    return if (a < z) text.substring(a, z) else null
+}
+
+/** The column items, replacing the word before the cursor. */
+private fun completion(at: Pair<String, Position>?): Any {
+    if (completionDelay > 0) Thread.sleep(completionDelay)
+    val text = docs[at?.first] ?: return mapOf("isIncomplete" to false, "items" to emptyList<Any>())
+    val off = Positions.offsetOf(text, at!!.second)
+    var start = off
+    while (start > 0 && isWord(text[start - 1])) start--
+    val range = Range(Positions.positionAt(text, start), at.second).toJson()
+    fun item(label: String, newText: String, type: String) = mapOf(
+        "label" to label, "kind" to 5, "detail" to "$type · Stub.dbo.Orders", "filterText" to label,
+        "labelDetails" to mapOf("detail" to " $type", "description" to "Stub.dbo.Orders"),
+        "textEdit" to mapOf("range" to range, "newText" to newText),
+        "data" to mapOf("origin" to "Stub.dbo.Orders", "freshness" to "current", "type" to type),
+    )
+    // Like Troth, escape for the string's form: a $ needs a backslash where PHP interpolates.
+    val dollar = if (interpolates(text, start)) "Total\\\$" else STUB_DOLLAR
+    return mapOf("isIncomplete" to false, "items" to listOf(item(STUB_COLUMN, STUB_COLUMN, "int"), item(STUB_DOLLAR, dollar, "money")))
+}
+
+/** A crude reading of the PHP string the offset is in: double quotes or heredoc interpolate. */
+private fun interpolates(text: String, offset: Int): Boolean {
+    var i = offset - 1
+    while (i >= 0) {
+        when {
+            text.startsWith("<<<'", i) -> return false
+            text.startsWith("<<<", i) -> return true
+            text[i] == '\'' -> return false
+            text[i] == '"' -> return true
+        }
+        i--
+    }
+    return false
+}

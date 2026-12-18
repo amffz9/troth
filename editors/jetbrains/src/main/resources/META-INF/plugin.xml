@@ -1,0 +1,63 @@
+<idea-plugin>
+  <id>troth.editor</id>
+  <name>Troth</name>
+  <vendor>Troth</vendor>
+  <description><![CDATA[
+    <p>Names from the database a folder is bound to in Troth, the desktop database tool:
+    completion, hover and go to definition in SQL files and in ordinary PHP strings.</p>
+    <p>The plugin starts <code>troth editor</code> and speaks LSP to it. Troth never runs anything
+    for the editor and never sends anything to a database server because of it. No credentials,
+    no network, nothing written into the project.</p>
+    <p>Needs no Database Tools and works beside them: choose in Settings | Tools | Troth who supplies
+    automatic SQL suggestions, and use <b>Troth: Complete Here</b> to ask Troth only.</p>
+  ]]></description>
+
+  <depends>com.intellij.modules.platform</depends>
+  <!-- PHP support is optional: the base plugin loads in IDEs without PHP. -->
+  <depends optional="true" config-file="troth-php.xml">com.jetbrains.php</depends>
+
+  <extensionPoints>
+    <extensionPoint qualifiedName="troth.editor.stringLocator" interface="troth.jetbrains.TrothStringLocator" dynamic="true"/>
+  </extensionPoints>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationService serviceImplementation="troth.jetbrains.TrothSettings"/>
+    <applicationConfigurable parentId="tools" id="troth.settings" displayName="Troth" instance="troth.jetbrains.TrothConfigurable"/>
+    <postStartupActivity implementation="troth.jetbrains.TrothStartup"/>
+    <notificationGroup id="Troth" displayType="BALLOON"/>
+
+    <completion.contributor language="any" order="first" implementationClass="troth.jetbrains.completion.TrothCompletionContributor"/>
+    <typedHandler implementation="troth.jetbrains.completion.TrothTypedHandler"/>
+    <gotoDeclarationHandler implementation="troth.jetbrains.navigation.TrothGotoDeclarationHandler"/>
+    <platform.backend.documentation.targetProvider implementation="troth.jetbrains.navigation.TrothDocumentationTargetProvider"/>
+    <editorNotificationProvider implementation="troth.jetbrains.navigation.TrothObjectNotificationProvider"/>
+    <statusBarWidgetFactory id="troth.status" implementation="troth.jetbrains.status.TrothStatusWidgetFactory" order="first"/>
+  </extensions>
+
+  <actions>
+    <group id="Troth.Group" text="Troth" popup="true" description="Troth: names from the bound database">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="Troth.ExplainTarget" class="troth.jetbrains.actions.ExplainTargetAction" text="Explain Target"
+              description="Show which database this file is bound to, and why"/>
+      <action id="Troth.BindFolder" class="troth.jetbrains.actions.BindFolderAction" text="Bind Folder…"
+              description="Ask Troth to bind this folder to a database; approve it in Troth"/>
+      <action id="Troth.BindFile" class="troth.jetbrains.actions.BindFileAction" text="Bind This File…"
+              description="Ask Troth to bind the folder of this file; set the file's own database in Troth"/>
+      <action id="Troth.OpenInTroth" class="troth.jetbrains.actions.OpenInTrothAction" text="Open in Troth"
+              description="Show the object at the caret in Troth's window"/>
+      <action id="Troth.PreviewStatement" class="troth.jetbrains.actions.PreviewStatementAction" text="Preview Statement in Troth"
+              description="Show the selected statement, or the one at the caret, in Troth; nothing is run"/>
+      <action id="Troth.CompleteHere" class="troth.jetbrains.completion.CompleteHereAction" text="Troth: Complete Here"
+              description="Suggestions from Troth only"/>
+      <separator/>
+      <action id="Troth.StartTroth" class="troth.jetbrains.actions.StartTrothAction" text="Start Troth"
+              description="Start the Troth program"/>
+      <action id="Troth.Restart" class="troth.jetbrains.actions.RestartConnectionAction" text="Restart Connection"
+              description="Restart this project's connection to Troth"/>
+      <action id="Troth.DisconnectFolder" class="troth.jetbrains.actions.DisconnectFolderAction" text="Disconnect Folder"
+              description="End this project's connection to Troth"/>
+      <action id="Troth.ConnectFolder" class="troth.jetbrains.actions.ConnectFolderAction" text="Connect Folder"
+              description="Connect this project to Troth again"/>
+    </group>
+  </actions>
+</idea-plugin>

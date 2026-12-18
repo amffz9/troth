@@ -1,0 +1,570 @@
+package troth.jetbrains
+
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationInfo
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ApplicationNamesInfo
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.event.DocumentEvent
+import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.FileEditorManagerEvent
+import com.intellij.openapi.fileEditor.FileEditorManagerListener
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ModuleRootEvent
+import com.intellij.openapi.roots.ModuleRootListener
+import com.intellij.openapi.roots.ProjectRootManager
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.vfs.newvfs.BulkFileListener
+import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent
+import com.intellij.openapi.vfs.newvfs.events.VFileEvent
+import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
+import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent
+import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.messages.Topic
+import java.nio.charset.StandardCharsets
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import troth.jetbrains.protocol.CompletionAnswer
+import troth.jetbrains.protocol.ConnectionClosed
+import troth.jetbrains.protocol.ExecutableLocator
+import troth.jetbrains.protocol.JsonRpc
+import troth.jetbrains.protocol.Positions
+import troth.jetbrains.protocol.ResponseError
+import troth.jetbrains.protocol.TrothSession
+import troth.jetbrains.protocol.TrothStatus
+import troth.jetbrains.protocol.WorkspaceFolder
+
+/** Something about Troth's status changed for this project; ask [TrothProjectService.statusOf]. */
+fun interface TrothStatusListener {
+    fun statusChanged()
+
+    companion object {
+        val TOPIC = Topic.create("Troth status", TrothStatusListener::class.java)
+    }
+}
+
+/**
+ * One `troth editor` process per project. It holds the open SQL and PHP
+ * documents in sync from the editor's in-memory text (unsaved text counts),
+ * sends each folder's `.troth/scope.toml`, and answers the plugin's
+ * questions. Document text is never logged; only the process sees it.
+ */
+@Service(Service.Level.PROJECT)
+class TrothProjectService(private val project: Project) : Disposable {
+    private val log = logger<TrothProjectService>()
+
+    private class OpenDoc(val file: VirtualFile, val document: Document, val language: String, var version: Int)
+
+    /** Guards the order of what is sent about documents. */
+    private val docLock = Any()
+    private val open = ConcurrentHashMap<String, OpenDoc>()
+    private val statuses = ConcurrentHashMap<String, TrothStatus>()
+
+    @Volatile private var session: TrothSession? = null
+    @Volatile private var process: Process? = null
+    @Volatile private var starting = false
+    @Volatile private var disposed = false
+    @Volatile private var disconnected = false
+    @Volatile private var folders: List<WorkspaceFolder> = emptyList()
+    private val exits = ArrayDeque<Long>()
+    @Volatile private var lastRestartAsked = 0L
+
+    /** The state of the link itself, when there is no file status to show. */
+    @Volatile var linkStatus: TrothStatus = TrothStatus.local(TrothStatus.STARTING, "")
+        private set
+
+    /** For tests: the command to run instead of the located program. */
+    @Volatile var commandOverride: List<String>? = null
+
+    init {
+        val bus = project.messageBus.connect(this)
+        bus.subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
+            override fun fileOpened(source: FileEditorManager, file: VirtualFile) {
+                if (TrothFiles.isTrothFile(file)) {
+                    track(file)
+                    ensureStarted()
+                }
+            }
+
+            override fun fileClosed(source: FileEditorManager, file: VirtualFile) {
+                if (!source.isFileOpen(file)) untrack(file)
+            }
+
+            override fun selectionChanged(event: FileEditorManagerEvent) {
+                event.newFile?.let { if (TrothFiles.isTrothFile(it)) refreshStatus(it) }
+                publish()
+            }
+        })
+        bus.subscribe(VirtualFileManager.VFS_CHANGES, object : BulkFileListener {
+            override fun after(events: List<VFileEvent>) = filesChanged(events)
+        })
+        bus.subscribe(ModuleRootListener.TOPIC, object : ModuleRootListener {
+            override fun rootsChanged(event: ModuleRootEvent) = rootsChanged()
+        })
+        ApplicationManager.getApplication().messageBus.connect(this).subscribe(TrothSettingsListener.TOPIC, TrothSettingsListener { before, after ->
+            when {
+                before.executablePath != after.executablePath || before.demo != after.demo || before.spaceTrigger != after.spaceTrigger -> restart()
+                before.builders != after.builders || before.fullNames != after.fullNames -> session?.configure(TrothSettings.get().options())
+            }
+        })
+        EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
+            override fun documentChanged(event: DocumentEvent) = changed(event)
+        }, this)
+    }
+
+    // --- lifecycle -----------------------------------------------------------
+
+    val isReady: Boolean get() = session?.rpc?.isClosed == false
+
+    val isDisconnected: Boolean get() = disconnected
+
+    /** Starts the proxy unless it runs, is starting, or the user disconnected this project. */
+    fun ensureStarted() {
+        if (disposed || disconnected || starting || isReady) return
+        AppExecutorUtil.getAppExecutorService().execute { start() }
+    }
+
+    private fun start() {
+        synchronized(this) {
+            if (disposed || disconnected || starting || isReady) return
+            starting = true
+        }
+        try {
+            setLink(TrothStatus.local(TrothStatus.STARTING, "Starting Troth's editor link."))
+            val command = commandOverride ?: run {
+                val settings = TrothSettings.get()
+                when (val found = ExecutableLocator.system().locate(settings.executablePath, projectRoots())) {
+                    is ExecutableLocator.Result.NotFound -> {
+                        setLink(TrothStatus.local(TrothStatus.NOT_FOUND, found.reason))
+                        return
+                    }
+                    is ExecutableLocator.Result.Found -> listOf(found.path.toString(), "editor") + if (settings.demo) listOf("--demo") else emptyList()
+                }
+            }
+            val currentFolders = computeFolders()
+            folders = currentFolders
+            val pb = ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD)
+            workingDirectory(currentFolders)?.let { pb.directory(it.toFile()) }
+            val p = pb.start()
+            process = p
+            val s = TrothSession(p.inputStream, p.outputStream, object : TrothSession.Listener {
+                override fun statusChanged(reason: String?, state: String?, message: String?) = onStatusChanged(state, message)
+                override fun closed() = onClosed()
+            }).start()
+            val app = ApplicationInfo.getInstance()
+            val client = ApplicationNamesInfo.getInstance().fullProductName + " " + app.fullVersion
+            s.initialize(ProcessHandle.current().pid(), client, pluginVersion(), currentFolders, TrothSettings.get().options())
+            p.onExit().thenRun { onExit(p) }
+            // Publish on the UI thread, where documents change: nothing about a
+            // document is sent before its didOpen.
+            ApplicationManager.getApplication().invokeLater({ publishSession(s) }, project.disposed)
+        } catch (e: Exception) {
+            log.info("Troth editor link did not start: ${e.javaClass.simpleName}")
+            process?.destroy()
+            setLink(TrothStatus.local(TrothStatus.STOPPED, "The Troth editor link did not start."))
+        } finally {
+            starting = false
+        }
+    }
+
+    private fun publishSession(s: TrothSession) {
+        if (disposed || disconnected || s.rpc.isClosed) return
+        ReadAction.runBlocking<RuntimeException> {
+            synchronized(docLock) {
+                session = s
+                for (f in folders) s.rules(f.uri, readRules(f))
+                // Files opened while starting, and any open now.
+                for (file in FileEditorManager.getInstance(project).openFiles) if (TrothFiles.isTrothFile(file)) trackLocked(file)
+                for ((uri, d) in open) s.didOpen(uri, d.language, d.version, d.document.text)
+            }
+        }
+        setLink(TrothStatus.local(s.linkState, s.linkMessage))
+        refreshAll()
+    }
+
+    private fun onStatusChanged(state: String?, message: String?) {
+        val s = session ?: return
+        if (state != null) setLink(TrothStatus.local(state, message ?: ""))
+        if (state == "restart-needed") {
+            val now = System.currentTimeMillis()
+            if (now - lastRestartAsked > 30_000) {
+                lastRestartAsked = now
+                restart()
+                return
+            }
+        }
+        if (state == "not-running") statuses.clear()
+        if (s === session) refreshAll()
+    }
+
+    private fun onClosed() {
+        synchronized(docLock) { session = null }
+        statuses.clear()
+        publish()
+    }
+
+    private fun onExit(p: Process) {
+        if (p !== process || disposed || disconnected) return
+        process = null
+        synchronized(docLock) { session = null }
+        val now = System.currentTimeMillis()
+        val recent = synchronized(exits) {
+            exits.addLast(now)
+            while (exits.isNotEmpty() && now - exits.first() > 60_000) exits.removeFirst()
+            exits.size
+        }
+        if (recent <= 3) {
+            setLink(TrothStatus.local(TrothStatus.STARTING, "Restarting Troth's editor link."))
+            AppExecutorUtil.getAppScheduledExecutorService().schedule({ ensureStarted() }, 2L * recent, TimeUnit.SECONDS)
+        } else {
+            setLink(TrothStatus.local(TrothStatus.STOPPED, "The Troth editor link stopped several times. Use Troth › Restart Connection."))
+        }
+    }
+
+    /** Stops the proxy and starts it again. */
+    fun restart() {
+        AppExecutorUtil.getAppExecutorService().execute {
+            stop()
+            synchronized(exits) { exits.clear() }
+            ensureStarted()
+        }
+    }
+
+    /** Stops the proxy now and waits for it. For tests. */
+    fun stopNow() = stop()
+
+    private fun stop() {
+        val s = synchronized(docLock) { session.also { session = null } }
+        val p = process
+        process = null
+        statuses.clear()
+        try {
+            s?.shutdown()
+        } finally {
+            p?.let { if (!it.waitFor(2, TimeUnit.SECONDS)) it.destroy() }
+        }
+    }
+
+    /** Disconnect Folder: the proxy ends, so Troth drops this editor's documents and requests. */
+    fun disconnect() {
+        disconnected = true
+        AppExecutorUtil.getAppExecutorService().execute {
+            stop()
+            setLink(TrothStatus.local(TrothStatus.DISCONNECTED, ""))
+        }
+    }
+
+    fun connect() {
+        disconnected = false
+        synchronized(exits) { exits.clear() }
+        ensureStarted()
+    }
+
+    override fun dispose() {
+        disposed = true
+        val s = session
+        val p = process
+        session = null
+        process = null
+        if (s != null || p != null) {
+            AppExecutorUtil.getAppExecutorService().execute {
+                try {
+                    s?.shutdown(500)
+                } finally {
+                    p?.let { if (!it.waitFor(1, TimeUnit.SECONDS)) it.destroy() }
+                }
+            }
+        }
+    }
+
+    // --- folders and rules ---------------------------------------------------
+
+    private fun projectRoots(): List<Path> = ReadAction.computeBlocking<List<Path>, RuntimeException> {
+        val roots = ProjectRootManager.getInstance(project).contentRoots.filter { it.isInLocalFileSystem }.map { it.path }.toMutableList()
+        project.basePath?.let { roots += it }
+        roots.mapNotNull { runCatching { Paths.get(it) }.getOrNull() }
+    }
+
+    /** The project's content roots on disk, outermost only; the project folder when there are none. */
+    private fun computeFolders(): List<WorkspaceFolder> = ReadAction.computeBlocking<List<WorkspaceFolder>, RuntimeException> {
+        val roots = ProjectRootManager.getInstance(project).contentRoots.filter { it.isInLocalFileSystem && it.isDirectory }
+        var paths = roots.map { it.path.trimEnd('/') }.distinct()
+        if (paths.isEmpty()) project.basePath?.let { paths = listOf(it.trimEnd('/')) }
+        val outer = paths.filter { p -> paths.none { q -> q != p && p.startsWith("$q/") } }.sorted()
+        outer.map { WorkspaceFolder(troth.jetbrains.protocol.FileUris.fromPath(it), it.substringAfterLast('/')) }
+    }
+
+    private fun workingDirectory(folders: List<WorkspaceFolder>): Path? {
+        // The proxy learns a WSL distribution from its working folder; nothing in it is read.
+        val first = folders.firstOrNull()?.uri ?: return Paths.get(System.getProperty("user.home"))
+        return if (first.startsWith("file://wsl.localhost/", true) || first.startsWith("file://wsl\$/", true)) {
+            runCatching { Paths.get(java.net.URI(first)) }.getOrNull()
+        } else {
+            Paths.get(System.getProperty("user.home"))
+        }
+    }
+
+    /** The saved `.troth/scope.toml` of a folder, or null when there is none. */
+    private fun readRules(folder: WorkspaceFolder): String? {
+        val path = runCatching { Paths.get(java.net.URI(folder.uri)) }.getOrNull() ?: return null
+        val file = LocalFileSystem.getInstance().findFileByNioFile(path.resolve(".troth").resolve("scope.toml")) ?: return null
+        if (file.isDirectory || !file.isValid) return null
+        return try {
+            val bytes = file.contentsToByteArray()
+            // Troth refuses more than 256 KiB; send just enough for it to say so.
+            val limit = 256 * 1024 + 1
+            String(if (bytes.size > limit) bytes.copyOf(limit) else bytes, StandardCharsets.UTF_8)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** The workspace folder holding [file], or the first one. */
+    fun folderFor(file: VirtualFile?): WorkspaceFolder? {
+        val all = folders.ifEmpty { computeFolders() }
+        if (file == null) return all.firstOrNull()
+        val uri = TrothFiles.uri(file)
+        return all.filter { uri.startsWith(it.uri.trimEnd('/') + "/", ignoreCase = true) }.maxByOrNull { it.uri.length } ?: all.firstOrNull()
+    }
+
+    /** Starts the Troth program itself (not the proxy), for the "not running" state. */
+    fun launchTroth(): String? {
+        val settings = TrothSettings.get()
+        return when (val found = ExecutableLocator.system().locate(settings.executablePath, projectRoots())) {
+            is ExecutableLocator.Result.NotFound -> found.reason
+            is ExecutableLocator.Result.Found -> try {
+                ProcessBuilder(listOf(found.path.toString()) + if (settings.demo) listOf("--demo") else emptyList())
+                    .directory(Paths.get(System.getProperty("user.home")).toFile())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+                null
+            } catch (e: Exception) {
+                "Troth could not be started."
+            }
+        }
+    }
+
+    /** Sends every folder's rule file again. */
+    fun sendRules() {
+        val s = session ?: return
+        AppExecutorUtil.getAppExecutorService().execute {
+            ReadAction.runBlocking<RuntimeException> { for (f in folders) s.rules(f.uri, readRules(f)) }
+        }
+    }
+
+    private fun filesChanged(events: List<VFileEvent>) {
+        var rules = false
+        for (e in events) {
+            if (e.path.contains("/.troth")) rules = true
+            when (e) {
+                is VFileDeleteEvent -> untrack(e.file)
+                is VFileMoveEvent -> reopen(e.file)
+                is VFilePropertyChangeEvent -> if (e.propertyName == VirtualFile.PROP_NAME) reopen(e.file)
+            }
+        }
+        if (rules) sendRules()
+    }
+
+    private fun rootsChanged() {
+        val s = session ?: return
+        AppExecutorUtil.getAppExecutorService().execute {
+            val now = computeFolders()
+            val before = folders
+            if (now == before) return@execute
+            folders = now
+            s.foldersChanged(now - before.toSet(), before - now.toSet())
+            ReadAction.runBlocking<RuntimeException> { for (f in now - before.toSet()) s.rules(f.uri, readRules(f)) }
+            refreshAll()
+        }
+    }
+
+    // --- documents -----------------------------------------------------------
+
+    private fun track(file: VirtualFile) {
+        ReadAction.runBlocking<RuntimeException> { synchronized(docLock) { trackLocked(file)?.let { (uri, d) -> session?.didOpen(uri, d.language, d.version, d.document.text) } } }
+    }
+
+    private fun trackLocked(file: VirtualFile): Pair<String, OpenDoc>? {
+        val lang = TrothFiles.languageOf(file) ?: return null
+        if (!file.isInLocalFileSystem) return null
+        val uri = TrothFiles.uri(file)
+        if (open.containsKey(uri)) return null
+        val document = FileDocumentManager.getInstance().getDocument(file) ?: return null
+        val d = OpenDoc(file, document, lang, 1)
+        open[uri] = d
+        return uri to d
+    }
+
+    private fun untrack(file: VirtualFile) {
+        synchronized(docLock) {
+            val gone = open.entries.filter { it.value.file == file }.map { it.key }
+            for (uri in gone) {
+                open.remove(uri)
+                statuses.remove(uri)
+                session?.didClose(uri)
+            }
+        }
+    }
+
+    private fun reopen(file: VirtualFile) {
+        val wasOpen = open.values.any { it.file == file }
+        if (!wasOpen) return
+        untrack(file)
+        if (FileEditorManager.getInstance(project).isFileOpen(file)) track(file)
+    }
+
+    /** Makes sure Troth has the document of [file], and returns its URI. */
+    fun ensureOpen(file: VirtualFile): String? {
+        if (!TrothFiles.isTrothFile(file)) return null
+        val uri = TrothFiles.uri(file)
+        if (!open.containsKey(uri)) track(file)
+        return if (open.containsKey(uri)) uri else null
+    }
+
+    private fun changed(event: DocumentEvent) {
+        if (open.isEmpty()) return
+        val doc = event.document
+        synchronized(docLock) {
+            val entry = open.entries.firstOrNull { it.value.document === doc } ?: return
+            val d = entry.value
+            d.version++
+            val s = session ?: return
+            // The range is in the text before the change; the text before the offset did not change.
+            val start = TrothFiles.position(doc, event.offset)
+            val range = Positions.rangeBeforeChange(start, event.oldFragment)
+            s.didChange(entry.key, d.version, range, event.newFragment.toString())
+        }
+    }
+
+    // --- status --------------------------------------------------------------
+
+    private fun setLink(s: TrothStatus) {
+        linkStatus = s
+        publish()
+    }
+
+    private fun publish() {
+        if (disposed) return
+        ApplicationManager.getApplication().invokeLater({ project.messageBus.syncPublisher(TrothStatusListener.TOPIC).statusChanged() }, project.disposed)
+    }
+
+    /** The status of [file] as last heard, or the link's own state. */
+    fun statusOf(file: VirtualFile?): TrothStatus {
+        if (disconnected) return TrothStatus.local(TrothStatus.DISCONNECTED, "")
+        if (file == null || !TrothFiles.isTrothFile(file)) return TrothStatus.local(TrothStatus.NO_FILE, "Troth reads SQL files and SQL in PHP strings only.")
+        val local = linkStatus
+        if (!isReady) return local
+        return statuses[TrothFiles.uri(file)] ?: if (local.state == "running") TrothStatus.local(TrothStatus.STARTING, "") else local
+    }
+
+    fun refreshStatus(file: VirtualFile, attempt: Int = 0) {
+        val s = session ?: return ensureStarted()
+        val uri = ensureOpen(file) ?: return
+        s.status(uri).future.whenComplete { result, error ->
+            val cause = (error as? ExecutionException)?.cause ?: error
+            when {
+                error == null -> TrothStatus.fromJson(result)?.let { status ->
+                    statuses[uri] = status
+                    if (status.state == "rules-unknown" && attempt == 0) sendRules()
+                    publish()
+                    if (status.state == "rules-unknown" && attempt < 3) AppExecutorUtil.getAppScheduledExecutorService().schedule({ refreshStatus(file, attempt + 1) }, 300, TimeUnit.MILLISECONDS)
+                }
+                // A late answer: ask again.
+                cause is ResponseError && cause.code == ResponseError.CONTENT_MODIFIED && attempt < 3 ->
+                    AppExecutorUtil.getAppScheduledExecutorService().schedule({ refreshStatus(file, attempt + 1) }, 200, TimeUnit.MILLISECONDS)
+            }
+        }
+    }
+
+    /** Asks again for the status of every open document. */
+    fun refreshOpen() = refreshAll()
+
+    private fun refreshAll() {
+        statuses.clear()
+        for (d in open.values.toList()) refreshStatus(d.file)
+        publish()
+    }
+
+    // --- requests ------------------------------------------------------------
+
+    /** The running session, starting one if needed; null while there is none. */
+    fun session(): TrothSession? = session ?: run {
+        ensureStarted()
+        null
+    }
+
+    /**
+     * Asks for completion at [ctx] and waits, giving way to cancellation.
+     * Returns null when Troth is not connected or the answer did not come in
+     * time; an empty answer when Troth has nothing.
+     */
+    fun complete(ctx: HostContext, invoked: Boolean, timeoutMillis: Long = 5000): CompletionAnswer? {
+        val s = session() ?: return null
+        val (uri, position) = ReadAction.computeBlocking<Pair<String?, troth.jetbrains.protocol.Position>, RuntimeException> {
+            ensureOpen(ctx.file) to TrothFiles.position(ctx.document, ctx.offset)
+        }
+        if (uri == null) return null
+        repeat(2) {
+            val answer = CompletionAnswer.fromJson(await(s.completion(uri, position, invoked), timeoutMillis) ?: return null)
+            // A late answer is empty and incomplete: Troth says ask again.
+            if (!(answer.isIncomplete && answer.items.isEmpty())) return answer
+        }
+        return CompletionAnswer.EMPTY
+    }
+
+    /** Waits for an answer under a progress indicator; cancellation is passed on to Troth. */
+    fun await(request: JsonRpc.Request, timeoutMillis: Long): Any? {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (true) {
+            try {
+                ProgressManager.checkCanceled()
+            } catch (e: ProcessCanceledException) {
+                request.cancel()
+                throw e
+            }
+            try {
+                return request.future.get(15, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                if (System.currentTimeMillis() > deadline) {
+                    request.cancel()
+                    return null
+                }
+            } catch (e: ExecutionException) {
+                return when (e.cause) {
+                    is ResponseError, is ConnectionClosed -> null
+                    else -> null
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun get(project: Project): TrothProjectService = project.getService(TrothProjectService::class.java)
+
+        const val PLUGIN_ID = "troth.editor"
+
+        /** The <version> the build writes into this plugin's own plugin.xml (public platform calls for it are internal API). */
+        fun pluginVersion(): String = versionOfDescriptor
+
+        private val versionOfDescriptor: String by lazy {
+            val xml = TrothProjectService::class.java.getResourceAsStream("/META-INF/plugin.xml")?.use { String(it.readAllBytes(), Charsets.UTF_8) } ?: ""
+            Regex("<version>\\s*([^<\\s]+)\\s*</version>").find(xml)?.groupValues?.get(1) ?: "dev"
+        }
+    }
+}

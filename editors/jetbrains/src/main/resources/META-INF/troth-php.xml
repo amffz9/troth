@@ -1,0 +1,6 @@
+<idea-plugin>
+  <!-- Loaded only when the PHP plugin is present. PHP's PSI says whether the caret is in a string. -->
+  <extensions defaultExtensionNs="troth.editor">
+    <stringLocator implementation="troth.jetbrains.php.PhpStringLocator"/>
+  </extensions>
+</idea-plugin>

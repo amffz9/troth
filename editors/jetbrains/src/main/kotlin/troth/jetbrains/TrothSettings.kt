@@ -1,0 +1,81 @@
+package troth.jetbrains
+
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.components.PersistentStateComponent
+import com.intellij.openapi.components.RoamingType
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.State
+import com.intellij.openapi.components.Storage
+import troth.jetbrains.protocol.TrothOptions
+
+/**
+ * Troth's own application-level settings, in troth.xml of the IDE's options
+ * folder. Nothing here is read from or written to a project, and no other
+ * IDE setting is touched.
+ */
+@Service(Service.Level.APP)
+@State(name = "TrothSettings", storages = [Storage(value = "troth.xml", roamingType = RoamingType.DISABLED)])
+class TrothSettings : PersistentStateComponent<TrothSettings.State> {
+    class State {
+        /** The `troth` program; empty means the default install locations, then PATH. */
+        var executablePath: String = ""
+
+        /** Use `troth editor --demo`, the link of `troth --demo`. */
+        var demo: Boolean = false
+
+        /** Automatic suggestions from Troth inside PHP strings. */
+        var autoPhp: Boolean = true
+
+        /** Automatic suggestions from Troth in SQL files, where the IDE may have its own SQL support. */
+        var autoSql: Boolean = false
+
+        /** Query builder methods that take SQL, one per line as `method:argument:kind`. */
+        var builders: String = ""
+        var fullNames: Boolean = false
+        var spaceTrigger: Boolean = false
+    }
+
+    private var state = State()
+
+    override fun getState(): State = state
+
+    override fun loadState(s: State) {
+        state = s
+    }
+
+    val executablePath: String get() = state.executablePath
+    val demo: Boolean get() = state.demo
+    val autoPhp: Boolean get() = state.autoPhp
+    val autoSql: Boolean get() = state.autoSql
+
+    fun options(): TrothOptions = TrothOptions(TrothOptions.parseBuilders(state.builders), state.spaceTrigger, state.fullNames)
+
+    fun update(change: State.() -> Unit) {
+        val before = copy(state)
+        state.change()
+        val after = copy(state)
+        ApplicationManager.getApplication().messageBus.syncPublisher(TrothSettingsListener.TOPIC).changed(before, after)
+    }
+
+    companion object {
+        fun get(): TrothSettings = ApplicationManager.getApplication().getService(TrothSettings::class.java)
+
+        fun copy(s: State) = State().also {
+            it.executablePath = s.executablePath
+            it.demo = s.demo
+            it.autoPhp = s.autoPhp
+            it.autoSql = s.autoSql
+            it.builders = s.builders
+            it.fullNames = s.fullNames
+            it.spaceTrigger = s.spaceTrigger
+        }
+    }
+}
+
+fun interface TrothSettingsListener {
+    fun changed(before: TrothSettings.State, after: TrothSettings.State)
+
+    companion object {
+        val TOPIC = com.intellij.util.messages.Topic.create("Troth settings", TrothSettingsListener::class.java)
+    }
+}
