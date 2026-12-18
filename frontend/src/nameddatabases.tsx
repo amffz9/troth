@@ -22,8 +22,7 @@ export function NamedDatabases(props: { names: string[] }) {
   return (
     <div ref={list} class="named-databases">
       <p class="field-hint">
-        Only needed when the login cannot list databases. Each name is kept exactly as you type it, with its
-        spaces and commas.
+        If your login cannot list databases, enter their names here. Match case, spaces and commas exactly.
       </p>
       {names.map((name, index) => (
         <div key={index} class="named-database">

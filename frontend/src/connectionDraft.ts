@@ -19,6 +19,8 @@ export const draftOf = (profile: Profile): ConnectionDraft => ({
   environment: profile.environment ?? "",
   tlsName: profile.tlsName ?? "",
   namedDatabases: [...(profile.namedDatabases ?? [])],
+  onlyLoadNamed: profile.onlyLoadNamed ?? false,
+  refreshMode: profile.refreshMode ?? "",
 });
 
 export const profileOf = (draft: ConnectionDraft): Profile => ({
@@ -35,7 +37,15 @@ const portNumber = (typed: string) => (/^\d{1,5}$/.test(typed) ? Number(typed) :
 const typedNames = (names: string[]) => [...new Set(names.filter((name) => name.trim() !== ""))];
 
 const routeFields = ["host", "port", "tlsName", "tlsPolicy", "user"] as const;
-const otherFields = ["label", "colour", "glyph", "environment", "namedDatabases"] as const;
+const otherFields = [
+  "label",
+  "colour",
+  "glyph",
+  "environment",
+  "namedDatabases",
+  "onlyLoadNamed",
+  "refreshMode",
+] as const;
 
 /** Whether saving would reach the server in another way, which ends the session. */
 export const changesRoute = (draft: ConnectionDraft, saved: Profile) => differs(routeFields, draft, saved);

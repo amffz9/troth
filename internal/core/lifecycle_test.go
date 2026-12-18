@@ -10,6 +10,38 @@ import (
 	m "troth/internal/model"
 )
 
+func TestRefreshModeIsIndependentOfWriteAccess(t *testing.T) {
+	f := newFixture(t, m.EnvUnset)
+	f.loadNames(f.profileID, f.billingID)
+	f.clock.Advance(2 * f.limits.FocusRefreshAge)
+	for _, tc := range []struct {
+		env          m.Environment
+		mode         m.RefreshMode
+		selectedOnly bool
+		want         bool
+	}{
+		{m.EnvLive, m.RefreshDefault, false, false},
+		{m.EnvLive, m.RefreshOnFocus, false, true},
+		{m.EnvLive, m.RefreshOnFocus, true, false},
+		{m.EnvDev, m.RefreshManual, false, false},
+		{m.EnvDev, m.RefreshDefault, false, true},
+	} {
+		settings := f.connectionView(f.profileID).Profile
+		settings.Environment, settings.RefreshMode = tc.env, tc.mode
+		settings.OnlyLoadNamed = tc.selectedOnly
+		if _, err := f.core.SaveConnection(f.ctx, api.ProfileInput{Profile: settings}); err != nil {
+			t.Fatal(err)
+		}
+		f.core.mu.Lock()
+		p := f.core.profiles[f.profileID]
+		due := f.core.dueForAutoRefreshLocked(p, p.databases[f.billingID], f.clock.Now())
+		f.core.mu.Unlock()
+		if due != tc.want {
+			t.Errorf("%+v: due = %v", tc, due)
+		}
+	}
+}
+
 // No goroutine outlives Close, even with a read stuck at a pause.
 func TestCloseEndsEveryRead(t *testing.T) {
 	f := newFixture(t, m.EnvDev)

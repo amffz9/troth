@@ -147,6 +147,11 @@ func normaliseProfile(settings m.Profile) (m.Profile, error) {
 	if !settings.Environment.Valid() {
 		return settings, fmt.Errorf("unknown environment %q", settings.Environment)
 	}
+	switch settings.RefreshMode {
+	case m.RefreshDefault, m.RefreshManual, m.RefreshOnFocus:
+	default:
+		return settings, fmt.Errorf("unknown catalog refresh mode %q", settings.RefreshMode)
+	}
 	settings.Principal = "" // version 0.1 stored it
 	settings.NamedDatabases = namedDatabases(settings.NamedDatabases)
 	return settings, nil

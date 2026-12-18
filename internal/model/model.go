@@ -5,6 +5,7 @@ package model
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -20,8 +21,16 @@ const (
 	EnvLive    Environment = "live"
 )
 
-// AutoRefreshAllowed is true only for databases explicitly marked dev or staging.
-func (e Environment) AutoRefreshAllowed() bool { return e == EnvDev || e == EnvStaging }
+// Writable is the connection policy, independent of the login's SQL grants.
+func (e Environment) Writable() bool { return e == EnvDev || e == EnvStaging }
+
+type RefreshMode string
+
+const (
+	RefreshDefault RefreshMode = ""
+	RefreshManual  RefreshMode = "manual"
+	RefreshOnFocus RefreshMode = "focus"
+)
 
 // Valid reports whether the value is one of the known environments.
 func (e Environment) Valid() bool {
@@ -59,6 +68,29 @@ type Profile struct {
 	Environment Environment `json:"environment,omitempty"`
 	// NamedDatabases are added by hand when the login cannot list databases.
 	NamedDatabases []string `json:"namedDatabases,omitempty"`
+	// OnlyLoadNamed limits background catalog reads, never SQL access.
+	OnlyLoadNamed bool        `json:"onlyLoadNamed,omitempty"`
+	RefreshMode   RefreshMode `json:"refreshMode,omitempty"`
+}
+
+// RefreshesOnFocus keeps existing profiles on their previous defaults.
+func (p Profile) RefreshesOnFocus(name string, environment Environment) bool {
+	if !p.LoadsAutomatically(name) {
+		return false
+	}
+	switch p.RefreshMode {
+	case RefreshDefault:
+		return environment.Writable()
+	case RefreshOnFocus:
+		return true
+	default:
+		return false
+	}
+}
+
+// LoadsAutomatically applies to initial catalog reads and refresh on focus.
+func (p Profile) LoadsAutomatically(name string) bool {
+	return !p.OnlyLoadNamed || slices.Contains(p.NamedDatabases, name)
 }
 
 // Coverage says whether the login provably sees every object.

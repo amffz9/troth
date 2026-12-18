@@ -20,18 +20,20 @@ const databasesAtOnce = 3
 // atOnce returns how many databases of the connection may be read together.
 func (profile *profileState) atOnce() int {
 	for _, database := range profile.databases {
-		if database.known != nil && !profile.environmentOf(database).AutoRefreshAllowed() {
+		if database.known != nil && profile.settings.LoadsAutomatically(database.name) && !profile.environmentOf(database).Writable() {
 			return 1
 		}
 	}
 	return databasesAtOnce
 }
 
-// openAllLocked opens every database that is the one seen before, and those
-// named by hand that the server did not list.
+// openAllLocked opens selected matching databases and unlisted manual names.
 func (c *Core) openAllLocked(profile *profileState) {
 	var ids []m.DatabaseID
 	for databaseID, database := range profile.databases {
+		if !profile.settings.LoadsAutomatically(database.name) {
+			continue
+		}
 		if database.comparison.identity == api.Matching || profile.isUnlisted(database) {
 			ids = append(ids, databaseID)
 		}

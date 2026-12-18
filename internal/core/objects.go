@@ -161,7 +161,7 @@ func (c *Core) readDetail(ctx context.Context, profileID m.ProfileID, key m.Obje
 }
 
 // rereadNamesAfterMove re-reads the names after a "moved or renamed" result,
-// on dev and staging only.
+// when automatic catalog refresh is enabled.
 func (c *Core) rereadNamesAfterMove(ctx context.Context, profileID m.ProfileID, databaseID m.DatabaseID, result verdict) {
 	if result != vMoved {
 		return

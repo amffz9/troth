@@ -21,8 +21,8 @@ func (c *Core) Names(ctx context.Context, profileID m.ProfileID, databaseID m.Da
 	return c.namesViewLocked(profile, database), nil
 }
 
-// LoadNames reads names, outlines and edges. On dev and staging, displayed objects of
-// the database are re-read with them (section 5.4).
+// LoadNames reads names, outlines and edges. Automatic refresh also
+// updates displayed objects of the database (section 5.4).
 func (c *Core) LoadNames(ctx context.Context, profileID m.ProfileID, databaseID m.DatabaseID) (api.NamesView, error) {
 	return c.loadNames(ctx, profileID, databaseID, byUser, true, true)
 }
@@ -81,9 +81,8 @@ func (c *Core) displayedKeys(database *databaseState) []m.ObjectKey {
 	return keys
 }
 
-// origin says who asked for a read. Automatic reads run only on dev and
-// staging, and recheck that under the lock just before their I/O (section 5.4,
-// review 17). The first load after connecting is allowed everywhere.
+// Automatic reads recheck the profile before I/O. Initial loading has its
+// own selection and does not depend on the refresh preference.
 type origin int
 
 const (
@@ -105,12 +104,10 @@ func (c *Core) readAllowedLocked(ctx context.Context, profile *profileState, dat
 	return c.readyForReadLocked(ctx, profile, database)
 }
 
-// automaticReadAllowedLocked is the rule for every automatic read: the
-// database is dev or staging, and the decision row allows reading now without
-// a readiness retry.
+// Background refresh never retries a database that is not ready.
 func automaticReadAllowedLocked(profile *profileState, database *databaseState) bool {
 	row, _ := classify(profile, database)
-	return profile.environmentOf(database).AutoRefreshAllowed() && row == rowOK
+	return row == rowOK && profile.settings.RefreshesOnFocus(database.name, profile.environmentOf(database))
 }
 
 // readyForReadLocked applies the decision for reading. Rows 4 and 5 allow a
@@ -131,8 +128,7 @@ func (c *Core) readyForReadLocked(ctx context.Context, profile *profileState, da
 	return false
 }
 
-// FocusGained re-reads names older than the configured age, on dev and
-// staging databases only. Live and unset databases are never touched.
+// FocusGained refreshes eligible catalogs older than the configured age.
 func (c *Core) FocusGained(ctx context.Context) {
 	c.mu.Lock()
 	if c.closed {

@@ -153,6 +153,37 @@ func TestLostConnectionIsOneReason(t *testing.T) {
 	}
 }
 
+func TestSelectedCatalogsRemainDiscoverable(t *testing.T) {
+	e := newHarness(t)
+	server := e.server("selected")
+	server.AddDB("Billing", "6f1d0000-0000-0000-0000-000000000001", "2026-12-01T10:00:00.000")
+	server.AddDB("Archive", "02bc0000-0000-0000-0000-000000000002", "2026-12-01T10:00:00.000")
+	id := e.profile("selected", server)
+	settings := e.connectionView(id).Profile
+	settings.Environment = m.EnvDev
+	settings.OnlyLoadNamed = true
+	settings.NamedDatabases = []string{"Billing"}
+	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: settings}); err != nil {
+		t.Fatal(err)
+	}
+	e.connect(id)
+	billing := e.databaseID(id, "Billing")
+	archive := e.databaseID(id, "Archive")
+	if e.databaseView(id, billing).Availability != api.AvailOnline || e.databaseView(id, archive).Availability != api.AvailUnknown {
+		t.Fatal("only Billing should have been probed")
+	}
+	e.loadNames(id, archive)
+	if e.databaseView(id, archive).Availability != api.AvailOnline {
+		t.Fatal("manual loading should still work")
+	}
+	e.core.mu.Lock()
+	defer e.core.mu.Unlock()
+	profile := e.core.profiles[id]
+	if automaticReadAllowedLocked(profile, profile.databases[archive]) {
+		t.Fatal("a manual read must not enable automatic refresh")
+	}
+}
+
 // SQL Server's own databases are left out, unless the user named one.
 func TestSystemDatabasesAreLeftOut(t *testing.T) {
 	f := newFixture(t, m.EnvDev)

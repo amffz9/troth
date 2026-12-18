@@ -1,6 +1,5 @@
 // The environment of a connection, and the one a database can have of its own.
-// On live, and while none is set, Troth reads again only when the user asks, so
-// taking that away is asked about first, and can be taken back.
+// Ask before enabling writes, independently of catalog refresh.
 import { invoke } from "./bridge";
 import type { Option } from "./formfields";
 import { refetchConnections, refetchWarnings } from "./heldViews";
@@ -33,7 +32,7 @@ export function askBeforeLoosening(
   const now = before ? "It is live now" : "No environment is set, so Troth treats it as live";
   ask({
     title: `${name} will no longer be treated as live`,
-    text: `${now}: nothing on it is read again unless you ask. As ${after}, what is open is read again whenever you come back to this window, and queries can change data.`,
+    text: `${now}. As ${after}, queries can change data. Your connection settings control automatic catalog refresh.`,
     safe: before ? "Keep it live" : "Keep it as it is",
     answer: { label: `Make it ${after}`, run },
     stillOpen,

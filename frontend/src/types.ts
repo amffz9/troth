@@ -52,6 +52,8 @@ export interface Profile {
   /** What its databases are, unless one has its own. Empty counts as live. */
   environment?: Environment;
   namedDatabases?: string[] | null;
+  onlyLoadNamed?: boolean;
+  refreshMode?: "" | "manual" | "focus";
 }
 
 export interface ServerInfo {

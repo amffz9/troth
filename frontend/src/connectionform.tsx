@@ -16,6 +16,7 @@ import { environments } from "./environments";
 import { focusSoon } from "./focus";
 import { Choice, Choices, Group, type Option, SelectField, TextField } from "./formfields";
 import { NamedDatabases } from "./nameddatabases";
+import { vis } from "./text";
 import { connectionState, isTrouble } from "./states";
 import { changed, conn, type ConnectionTab, state } from "./store";
 import type { ConnectionView, TLSPolicy } from "./types";
@@ -102,8 +103,8 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
             />
           </div>
           <p class="field-hint">
-            On dev and staging, what is open is read again when you come back to this window. On live, and
-            while this is not set, nothing is read again unless you ask. <OwnEnvironments saved={saved} />
+            Live and unset restrict queries to reads. Dev and staging allow changes.{" "}
+            <OwnEnvironments saved={saved} />
           </p>
         </Group>
         <Group title="Login">
@@ -145,8 +146,54 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
           <Looks tab={tab} set={set} field={field} />
         </Group>
         <Group title="Databases">
-          <details open={draft.namedDatabases.length > 0}>
-            <summary>Name the databases yourself</summary>
+          <SelectField<"" | "manual" | "focus">
+            id="conn-refresh"
+            label="Automatic catalog refresh"
+            value={draft.refreshMode ?? ""}
+            options={[
+              { value: "", label: "Default (dev and staging only)" },
+              { value: "manual", label: "Manual only" },
+              { value: "focus", label: "All selected databases, including live" },
+            ]}
+            onChange={(refreshMode) => set({ refreshMode })}
+          />
+          <p class="field-hint">
+            When you return to Troth, refresh loaded catalogs at least five minutes old. This also updates
+            displayed details when catalog names change. Queries never rerun automatically.
+          </p>
+          <Choice
+            type="checkbox"
+            id="conn-only-named"
+            label="Automatically load only the databases listed below"
+            explanation="Other databases remain visible. An empty list skips all automatic catalog loads. This does not restrict SQL access or close existing sessions."
+            checked={!!draft.onlyLoadNamed}
+            onChange={(onlyLoadNamed) => set({ onlyLoadNamed })}
+          />
+          {draft.onlyLoadNamed && !!saved?.databases?.length && (
+            <details>
+              <summary>Choose from {saved.databases.length} known databases</summary>
+              {saved.databases.map(({ id, name }) => (
+                <Choice
+                  key={id}
+                  type="checkbox"
+                  id={`load-${id}`}
+                  label={vis(name)}
+                  checked={draft.namedDatabases.includes(name)}
+                  onChange={(include) =>
+                    set({
+                      namedDatabases: include
+                        ? [...draft.namedDatabases, name]
+                        : draft.namedDatabases.filter((item) => item !== name),
+                    })
+                  }
+                />
+              ))}
+            </details>
+          )}
+          <details open={draft.onlyLoadNamed || draft.namedDatabases.length > 0}>
+            <summary>
+              {draft.onlyLoadNamed ? "Selected names" : "Add databases missing from discovery"}
+            </summary>
             <NamedDatabases names={draft.namedDatabases} />
           </details>
         </Group>
@@ -358,7 +405,7 @@ function RemoveButtons(props: { tab: ConnectionTab }) {
     );
   return (
     <span class="dock-end">
-      <span class="quiet">Troth forgets the connection, its password and what was read.</span>
+      <span class="quiet">Troth removes the connection and password. Query texts remain in history.</span>
       <Btn id="keep-connection" onClick={() => keepConnection(tab)}>
         Keep it
       </Btn>

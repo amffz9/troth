@@ -134,7 +134,7 @@ func (f *Fake) Connect(ctx context.Context, id m.ProfileID, password string) (ap
 	}
 	if conn.transport == api.Connected {
 		for _, db := range conn.dbs {
-			if db.identity == api.Matching && db.availability == api.AvailOnline {
+			if conn.profile.LoadsAutomatically(db.name) && db.identity == api.Matching && db.availability == api.AvailOnline {
 				f.readNames(db)
 			}
 		}
@@ -239,7 +239,10 @@ func (f *Fake) FocusGained(ctx context.Context) {
 	defer f.mu.Unlock()
 	for _, conn := range f.conns {
 		for _, db := range conn.dbs {
-			if environmentOf(conn, db).AutoRefreshAllowed() && db.loaded && conn.transport == api.Connected && db.identity == api.Matching && db.availability == api.AvailOnline && db.names.State == api.UnitRead {
+			if !conn.profile.RefreshesOnFocus(db.name, environmentOf(conn, db)) {
+				continue
+			}
+			if db.loaded && conn.transport == api.Connected && db.identity == api.Matching && db.availability == api.AvailOnline && db.names.State == api.UnitRead {
 				at := f.now()
 				db.names.Mark = namesMark(db, at)
 				f.emit(api.Event{Profile: conn.profile.ID, Database: db.id})

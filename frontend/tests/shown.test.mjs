@@ -286,6 +286,12 @@ describe("The TLS badge and the connection form", { skip }, () => {
       );
       await page.type(name);
     }
+    await page.eval("document.getElementById('conn-only-named').click()");
+    await page.eval(`(() => {
+      const refresh = document.getElementById('conn-refresh');
+      refresh.value = 'manual';
+      refresh.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
     // Act and expect: the port is refused, and nothing is saved.
     const connection = async () =>
       (await page.core("connections")).value.find((c) => c.profile.label === "by-hand")?.profile;
@@ -306,6 +312,8 @@ describe("The TLS badge and the connection form", { skip }, () => {
     await pressButton(page, ".connform .dock button", "Save only");
     await page.waitFor(`document.getElementById('tree').textContent.includes('by-hand')`, 3000, "saved");
     assert.deepEqual((await connection()).namedDatabases, ["Sales,Archive", "Two words"]);
+    assert.equal((await connection()).onlyLoadNamed, true);
+    assert.equal((await connection()).refreshMode, "manual");
   });
 
   it("a button the user has moved to keeps the focus, so Enter on Save is not lost", async () => {

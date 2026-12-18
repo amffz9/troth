@@ -193,7 +193,7 @@ type Limits struct {
 	CallTimeout      time.Duration // every other adapter call
 	MaxAttempts      int           // reads whose passes differ; the design says 3
 	MaxHeldUnits     int           // detail and source units kept in memory, displayed ones excepted
-	FocusRefreshAge  time.Duration // dev and staging: names older than this are re-read on focus
+	FocusRefreshAge  time.Duration // eligible names older than this are re-read on focus
 	VerifyResolveMax int           // V3: names resolved per Verify
 	// ReopenAfter holds the waits before a database that the server lists as
 	// online but does not open yet is tried again. Empty, but not nil: never.

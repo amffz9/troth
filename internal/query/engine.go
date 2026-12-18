@@ -72,7 +72,7 @@ type Held struct {
 // isLive reports an environment that is handled as live. One that was never
 // set is.
 func isLive(environment m.Environment) bool {
-	return environment != m.EnvDev && environment != m.EnvStaging
+	return !environment.Writable()
 }
 
 // Engine holds the query tabs.

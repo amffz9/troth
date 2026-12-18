@@ -53,6 +53,9 @@ func classify(profile *profileState, database *databaseState) (decisionRow, stri
 		return rowNotReady, reason + "."
 	}
 	reason := "Readiness not established"
+	if !profile.settings.LoadsAutomatically(database.name) && database.availabilityMessage == "" {
+		return rowNotReady, "Automatic loading is off for this database."
+	}
 	if database.availabilityMessage != "" {
 		reason += ": " + database.availabilityMessage
 	}
