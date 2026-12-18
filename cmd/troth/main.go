@@ -32,6 +32,9 @@ func run(args []string) int {
 	if len(args) > 0 && args[0] == "editor" {
 		return runEditor(args[1:])
 	}
+	if len(args) > 0 && args[0] == "mcp" {
+		return runMCP(args[1:])
+	}
 	fs := flag.NewFlagSet("troth", flag.ContinueOnError)
 	demo := fs.Bool("demo", false, "show made-up data; connects to nothing")
 	dev := devFlags(fs)
@@ -78,6 +81,8 @@ func run(args []string) int {
 	defer core.Close()
 	_, stopEditorLink := startEditorLink(core, folders.Config, name, logger)
 	defer stopEditorLink()
+	_, stopMCP := startMCP(core, folders.Config, name, logger)
+	defer stopMCP()
 	bridge := shell.NewBridge(core, shell.Info{Platform: platform.Current(), Demo: isFake, Version: version})
 	defer bridge.Close()
 
