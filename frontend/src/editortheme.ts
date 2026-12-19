@@ -45,7 +45,12 @@ const text = EditorView.theme({
 const find = EditorView.theme({
   ".cm-panels": { zIndex: "3", backgroundColor: "var(--nav)", color: "var(--ink)", border: "0" },
   ".cm-panels-top": { borderBottom: "1px solid var(--hair)" },
-  ".cm-panel.cm-search": { padding: "4px 12px", font: "var(--t-small)" },
+  ".cm-panel.cm-search": {
+    padding: "6px 38px 6px 12px",
+    maxHeight: "45vh",
+    overflow: "auto",
+    font: "var(--t-small)",
+  },
   ".cm-panel.cm-search label": {
     display: "inline-flex",
     alignItems: "center",
@@ -62,7 +67,11 @@ const find = EditorView.theme({
     color: "var(--ink)",
     font: "var(--t-body)",
   },
-  ".cm-button": {
+  ".cm-search .cm-button:hover": { borderColor: "var(--accent)", color: "var(--accent)" },
+  ".cm-search .cm-button": {
+    padding: "3px 8px",
+    cursor: "pointer",
+    margin: "2px",
     border: "1px solid var(--line)",
     background: "var(--page)",
     color: "var(--ink)",

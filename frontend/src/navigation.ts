@@ -1,4 +1,6 @@
 // Going to a place: its tab if one is open, and else its row in the explorer.
+import { explorerSelection } from "./treerows";
+import { say } from "./messages";
 import { focusSoon } from "./focus";
 import { activate } from "./opentabs";
 import { reviewCertificate } from "./certificateActions";
@@ -25,7 +27,15 @@ export function openPageOf(place: Place, object?: DbObject) {
 
 /** Opens the way to a connection, database or object in the explorer, and goes there. */
 export function showInExplorer(place: Place) {
-  selectPlace(place);
+  const connection = conn(place.profile);
+  const db = connection?.databases?.find((d) => d.id === place.db);
+  const selected = connection && explorerSelection(connection);
+  if (db && selected && !selected.has(db.name)) {
+    selectPlace({ profile: place.profile });
+    say("This database is hidden in Explorer.", {
+      action: { label: "Choose databases…", run: () => editConnection(place.profile, "databases") },
+    });
+  } else selectPlace(place);
   state.area = "tree";
   changed();
   focusSoon(() => document.getElementById("tree"));

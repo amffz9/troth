@@ -10,7 +10,7 @@ import { onTextChange, textOf } from "./sqleditor";
 import { changed, conn, type QueryTab, state } from "./store";
 import type { QueryView, SavedQueries, SavedQuery } from "./types";
 
-const MOST_CLOSED = 50;
+export const MOST_CLOSED = 50;
 const SAVE_AFTER = 600;
 
 let isRestored = false;

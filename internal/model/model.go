@@ -59,15 +59,16 @@ const (
 
 // Profile is a route plus a credential reference. It is never evidence of identity.
 type Profile struct {
-	ID        ProfileID `json:"id"`
-	Label     string    `json:"label"`
-	Colour    string    `json:"colour"`
-	Glyph     string    `json:"glyph"`
-	Engine    string    `json:"engine"` // one of the Engine constants
-	Host      string    `json:"host"`   // IP literal or DNS name; "localhost" is refused
-	Port      int       `json:"port"`
-	TLSName   string    `json:"tlsName,omitempty"`
-	TLSPolicy TLSPolicy `json:"tlsPolicy"`
+	ID              ProfileID `json:"id"`
+	Label           string    `json:"label"`
+	Colour          string    `json:"colour"`
+	Glyph           string    `json:"glyph"`
+	Engine          string    `json:"engine"` // one of the Engine constants
+	Host            string    `json:"host"`   // IP literal or DNS name; "localhost" is refused
+	Port            int       `json:"port"`
+	TLSName         string    `json:"tlsName,omitempty"`
+	ExplicitTLSName bool      `json:"explicitTLSName,omitempty"`
+	TLSPolicy       TLSPolicy `json:"tlsPolicy"`
 	// PinnedCert is the hex SHA-256 of the DER leaf certificate (pin-first-use).
 	PinnedCert  string `json:"pinnedCert,omitempty"`
 	User        string `json:"user"`
@@ -84,9 +85,10 @@ type Profile struct {
 	Tag string `json:"tag,omitempty"`
 	// NamedDatabases are added by hand when the login cannot list databases.
 	NamedDatabases []string `json:"namedDatabases,omitempty"`
-	// OnlyLoadNamed limits background catalog reads, never SQL access.
-	OnlyLoadNamed bool        `json:"onlyLoadNamed,omitempty"`
-	RefreshMode   RefreshMode `json:"refreshMode,omitempty"`
+	// OnlyLoadNamed limits automatic catalog reads and filters Explorer, never SQL access.
+	OnlyLoadNamed  bool        `json:"onlyLoadNamed,omitempty"`
+	ShowUnselected bool        `json:"showUnselected"`
+	RefreshMode    RefreshMode `json:"refreshMode,omitempty"`
 	// IdleMinutes ends the connection after so many minutes without use, but
 	// never while a query runs, a transaction is open or a changed row waits
 	// for a commit. 0 never ends it.

@@ -42,18 +42,20 @@ export interface OpenMenu extends Menu {
   y: number;
   /** Where the focus goes back to. */
   from: HTMLElement | null;
+  trigger?: Element;
 }
 
-function openMenuAt(x: number, y: number, { head, groups }: Menu) {
+function openMenuAt(x: number, y: number, { head, groups }: Menu, trigger?: Element) {
   const from = state.menu ? state.menu.from : (document.activeElement as HTMLElement | null);
-  state.menu = { head, groups: groups.filter((group) => group.length > 0), x, y, from };
+  state.menu = { head, groups: groups.filter((group) => group.length > 0), x, y, from, trigger };
   changed();
 }
 
 /** Opens a menu under an element, for example the button that stands for it. */
 export function openMenuUnder(element: Element, menu: Menu) {
   const box = element.getBoundingClientRect();
-  openMenuAt(box.left, box.bottom, menu);
+  if (state.menu?.trigger === element) return closeMenu();
+  openMenuAt(box.left, box.bottom, menu, element);
 }
 
 const RIGHT_BUTTON = 2;

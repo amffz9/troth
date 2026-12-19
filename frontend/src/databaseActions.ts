@@ -32,6 +32,7 @@ export function openAttention() {
  * that was shown, so the core refuses if another one answers by now.
  */
 export async function acceptAll({ profile }: ConnectionView, shown: DatabaseView[]) {
+  if (state.contactLost !== undefined || shown.some((db) => db.opening || !db.difference)) return;
   const place = { profile: profile.id };
   const reply = await waitFor(
     `Accepting ${shown.map((database) => database.name).join(", ")} on ${placeName(place)}`,

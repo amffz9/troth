@@ -26,8 +26,9 @@ export function focusSoon(choose: () => HTMLElement | null | undefined, frames =
       return;
     }
     const focused = document.activeElement;
-    const movedToButton = focused !== focusedBefore && !!focused?.matches("button");
-    const inUse = movedToButton || (userActions !== actionsBefore && isField(focused));
+    const movedToControl =
+      focused !== focusedBefore && !!focused?.matches('button,[role="separator"],input[type="radio"]');
+    const inUse = movedToControl || (userActions !== actionsBefore && isField(focused));
     if (!inUse) choose()?.focus();
   };
   afterFrames(frames);

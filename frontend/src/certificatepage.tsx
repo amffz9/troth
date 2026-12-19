@@ -38,9 +38,9 @@ export function CertificatePage(props: { tab: CertificateTab }) {
         <h2>Did you restart the server at {vis(`${host}:${port}`)}?</h2>
         <p>It presents another certificate than the one that Troth remembers. No login was sent.</p>
         <p>
-          SQL Server makes a new certificate every time it starts, unless it was given one. After restarting a
-          container this is expected: accept it. If you did not restart it, something else may be answering at
-          this address. Check first.
+          A restart or certificate renewal can change the certificate. If you did not restart it, something
+          else may be answering at this address. Verify the new fingerprint with the server administrator
+          before accepting it.
         </p>
         <div class="actions">
           {wait ? (

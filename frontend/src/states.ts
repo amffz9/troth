@@ -27,7 +27,13 @@ export interface ItemState {
 
 /** Sentences that are there, each once, as one text. */
 const sentences = (...parts: Array<string | null | undefined | false>) =>
-  [...new Set(parts.filter((part): part is string => !!part))].join(" ");
+  [
+    ...new Set(
+      parts
+        .filter((part): part is string => !!part)
+        .flatMap((part) => part.trim().split(/(?<=[.!?])\s+(?=[A-Z])/)),
+    ),
+  ].join(" ");
 
 const unconfirmed: ItemState = { word: "unconfirmed", tone: "warn", why: unconfirmedReason, old: true };
 

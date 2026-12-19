@@ -13,6 +13,7 @@ export function MenuLayer(props: { appState: State }) {
   useEffect(() => {
     if (!menu) return;
     const onPointerDown = (event: PointerEvent) => {
+      if (menu.trigger?.contains(event.target as Node) && menu.trigger.matches("button")) return;
       if (!(event.target as Element).closest?.(".menu")) closeMenu();
     };
     window.addEventListener("pointerdown", onPointerDown, true);
@@ -65,8 +66,17 @@ function MenuBox(props: MenuBoxProps) {
       (entry) => entry.closest(".menu") === box.current,
     );
   useLayoutEffect(() => {
-    setPosition(props.placeAt(box.current!.offsetWidth, box.current!.offsetHeight));
+    const positionMenu = () => {
+      const menu = box.current!;
+      const top = (document.querySelector(".strips")?.getBoundingClientRect().bottom ?? 0) + EDGE;
+      menu.style.maxHeight = Math.max(0, window.innerHeight - top - EDGE) + "px";
+      const next = props.placeAt(menu.offsetWidth, menu.offsetHeight);
+      setPosition({ ...next, top: Math.max(top, next.top) });
+    };
+    positionMenu();
     entries()[0]?.focus();
+    window.addEventListener("resize", positionMenu);
+    return () => window.removeEventListener("resize", positionMenu);
   }, []);
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -136,6 +146,12 @@ function Head(props: { head: MenuHead }) {
 
 function Entry(props: { item: MenuItem; isOpened: boolean; onOpen: () => void; onClose: () => void }) {
   const { item, isOpened } = props;
+  const hover = useRef<number | undefined>(undefined);
+  const cancelHover = () => {
+    window.clearTimeout(hover.current);
+    hover.current = undefined;
+  };
+  useEffect(() => cancelHover, []);
   const button = useRef<HTMLButtonElement>(null);
   const off = item.off !== undefined;
   const open = () => (item.items && !off ? props.onOpen() : runItem(item));
@@ -147,7 +163,7 @@ function Entry(props: { item: MenuItem; isOpened: boolean; onOpen: () => void; o
         type="button"
         role={role}
         tabIndex={-1}
-        class={"menu-item" + (isOpened ? " opened" : "")}
+        class={"menu-item" + (isOpened ? " opened" : "") + (item.icon === "trash" ? " destructive" : "")}
         aria-checked={item.choice ? !!item.on : undefined}
         aria-disabled={off || undefined}
         aria-haspopup={item.items ? "menu" : undefined}
@@ -159,11 +175,17 @@ function Entry(props: { item: MenuItem; isOpened: boolean; onOpen: () => void; o
           event.preventDefault();
           event.stopPropagation();
         }}
-        onPointerMove={() => {
-          if (document.activeElement === button.current) return;
-          button.current!.focus();
-          if (item.items && !off) props.onOpen();
+        onPointerMove={(event) => {
+          if (event.pointerType === "touch") return;
+          if (hover.current !== undefined || isOpened) return;
+          hover.current = window.setTimeout(() => {
+            hover.current = undefined;
+            if (!button.current?.matches(":hover")) return;
+            button.current.focus({ preventScroll: true });
+            if (item.items && !off) props.onOpen();
+          }, 140);
         }}
+        onPointerLeave={cancelHover}
         onFocus={() => {
           if (!isOpened) props.onClose(); // a submenu belongs to the entry that has the focus
         }}

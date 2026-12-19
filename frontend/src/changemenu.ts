@@ -65,9 +65,9 @@ export function tableChangeActions(profileId: string, object: DbObject) {
 
 export function tableChangeMenu(profileId: string, object: DbObject): MenuItem {
   const off = noChange(profileId, object.key.db);
-  if (off) return { label: "Change structure", off };
+  if (off) return { label: "Change structure", icon: "edit" as const, off };
   const { addColumn, add, rename, drop } = tableChangeActions(profileId, object);
-  return { label: "Change structure", items: [addColumn, ...add, rename, drop] };
+  return { label: "Change structure", icon: "edit" as const, items: [addColumn, ...add, rename, drop] };
 }
 
 const viewTarget = (view: ObjectView): ChangeTarget => ({
@@ -85,6 +85,7 @@ export function columnChangeItems(view: ObjectView, column: Column): MenuItem[] 
     nullable: column.nullable,
     default: column.default.state === "present" ? (column.default.text ?? "") : "",
     identity: false,
+    existingIdentity: !!column.identity,
     seed: "1",
     increment: "1",
   };

@@ -29,7 +29,7 @@ export function AttentionPage(props: { appState: State }) {
     <div class="page attention">
       <Concerns title="Your decision" list={decide} cls="to-decide">
         <p class="quiet">Nothing is read from these until you decide.</p>
-        <AcceptAllOfEach list={decide} />
+        {props.appState.contactLost === undefined && <AcceptAllOfEach list={decide} />}
       </Concerns>
       <Concerns title="Cannot be read" list={broken}>
         <p class="quiet">What was read before stays available, and says that it is old.</p>
@@ -120,6 +120,22 @@ function ConcernRow(props: { concern: Concern }) {
         </b>
         <div>
           <T text={state.why} />
+          {database?.difference && (
+            <div class="quiet">
+              {(
+                [
+                  ["Before", database.difference.before],
+                  ["Now", database.difference.now],
+                ] as const
+              ).map(([label, evidence]) => (
+                <p key={label}>
+                  {label} · <T text={evidence.serverName} /> ·{" "}
+                  <T text={evidence.guid ?? "Identifier unavailable"} />{" "}
+                  {evidence.note && <T text={evidence.note} />}
+                </p>
+              ))}
+            </div>
+          )}
         </div>
       </td>
       <td class="steps-cell">
@@ -152,7 +168,8 @@ function AcceptAllOfEach(props: { list: Concern[] }) {
     <div class="actions">
       {[...byConnection].map(
         ([connection, concerns]) =>
-          concerns.length > 1 && (
+          concerns.length > 1 &&
+          !concerns.some((c) => c.database?.opening) && (
             <Btn
               key={connection.profile.id}
               onClick={() =>

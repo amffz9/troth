@@ -42,6 +42,7 @@ export function Explorer(props: { appState: State }) {
           Looks only at names that are read. Search ({shownKeys("Ctrl+K")}) says what it covers.
         </p>
       )}
+      {!rows.length && appState.started && <NoRows appState={appState} />}
       <VList
         id="tree"
         role="tree"
@@ -59,8 +60,8 @@ export function Explorer(props: { appState: State }) {
         onContextMenu={(event) => {
           // Only the list itself ever has the focus, so the menu key means the selected row.
           const row = selected >= 0 ? document.getElementById(rowDomId(rows[selected].node)) : null;
-          if (event.button === 2 || !row) openMenuFor(event, trothMenu());
-          else openMenuFor(event, rowMenu(rows[selected]), row);
+          if (event.button === 2 || selected < 0) openMenuFor(event, trothMenu());
+          else openMenuFor(event, rowMenu(rows[selected]), row ?? undefined);
         }}
         onFocus={() => {
           state.area = "tree";
@@ -68,7 +69,6 @@ export function Explorer(props: { appState: State }) {
           else changed();
         }}
       />
-      {!rows.length && appState.started && <NoRows appState={appState} />}
       <TreeFoot
         appState={appState}
         row={rows[selected]}

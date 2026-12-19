@@ -232,3 +232,44 @@ describe("Forgetting the saved queries of a connection", { skip }, () => {
     assert.equal(live.profile.dontKeepQueries, true);
   });
 });
+describe("Explorer database selection", { skip }, () => {
+  let page;
+  eachFresh((started) => (page = started.page));
+  it("hides deselected rows on save and keeps them available to reselect", async () => {
+    await page.rowKey("billing-dev", "Enter");
+    const rows = `[...document.querySelectorAll("#tree .k-db .name")].map(el=>el.textContent)`;
+    await page.waitFor(rows + '.includes("Archive")');
+    await command(page, "Choose databases…", "billing-dev");
+    await page.waitFor(`document.activeElement?.id==="conn-only-named"`);
+    await page.press(" ");
+    await page.waitFor(`!!document.querySelector(".db-list")`);
+    const toggle = async (name) =>
+      page.eval(
+        `[...document.querySelectorAll('.db-list label')].find(el=>el.textContent===` +
+          JSON.stringify(name) +
+          `).querySelector('input').click()`,
+      );
+    await toggle("Billing");
+    await toggle("Archive");
+    const save = () => pressButton(page, ".connform .dock .primary", "Save");
+    await save();
+    await page.waitFor(rows + ".length===2");
+    await toggle("Archive");
+    assert.equal(await page.eval(rows + ".length"), 2);
+    await save();
+    await page.waitFor(rows + ".length===1");
+    assert.deepEqual(await page.eval(rows), ["Billing"]);
+    await page.eval("document.querySelector('.db-filter input').focus()");
+    await page.type("arch");
+    await page.press("Enter");
+    assert.equal(await page.eval(rows + ".length"), 1);
+    await pressButton(page, ".db-tools button", "Select matches");
+    await save();
+    await page.waitFor(rows + '.includes("Archive")');
+    assert.deepEqual(await page.eval(rows), ["Billing", "Archive"]);
+    await pressButton(page, ".db-tools button", "Clear matches");
+    await page.eval("document.getElementById('conn-show-unselected').click()");
+    await save();
+    await page.waitFor(rows + ".length>2");
+  });
+});

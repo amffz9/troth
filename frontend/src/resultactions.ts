@@ -6,6 +6,7 @@ import { dottedName } from "./text";
 import { invoke, invokeHeld } from "./bridge";
 import type { MenuItem } from "./menu";
 import { say, sayError } from "./messages";
+import { keepTab } from "./opentabs";
 import { makeQueryTab, runQuery, tell } from "./queryActions";
 import { openTab } from "./opentabs";
 import { ask } from "./questions";
@@ -57,7 +58,10 @@ const WAIT = "Troth is still finding out what can be done with this row";
 export function whyNotChange(tab: QueryTab, run: QueryRun, result: number): string | undefined {
   const { row, column } = tab.cell;
   const actions = actionsFor(tab, run, result, row);
-  if (!actions) return WAIT;
+  if (!actions) {
+    const answer = knownOf.get(tab)?.get(keyOf(run, result, row));
+    return typeof answer === "object" && "error" in answer ? answer.error || "Row actions unavailable" : WAIT;
+  }
   return actions.change || actions.cells?.[column] || undefined;
 }
 
@@ -86,6 +90,11 @@ export function rowItems(tab: QueryTab, run: QueryRun, result: number): MenuItem
       keys: "F2",
       off: offChange,
       run: () => startEditing(tab),
+    },
+    {
+      label: "Set to empty text",
+      off: offChange,
+      run: () => void changeValue(tab, run, result, row, column, ""),
     },
     {
       label: "Set the value to NULL",
@@ -122,6 +131,7 @@ export async function followKey(tab: QueryTab, run: QueryRun, result: number, ro
 
 /** The value being written into a cell, while it is. */
 export interface Editing {
+  original: string | null;
   run: number;
   result: number;
   row: number;
@@ -145,14 +155,14 @@ export function startEditing(tab: QueryTab) {
   const value = rowAt(tab, run, result, row)?.[column];
   if (value === undefined) return; // not fetched yet
   const changes = changesOf(run, result);
-  editingOf.set(tab, { run: run.number, result, row, changes, column, text: value ?? "" });
+  editingOf.set(tab, { run: run.number, result, row, changes, column, original: value, text: value ?? "" });
   changed();
 }
 
-export function stopEditing(tab: QueryTab) {
+export function stopEditing(tab: QueryTab, focus = true) {
   editingOf.delete(tab);
   changed();
-  document.getElementById("result-grid")?.focus();
+  if (focus) document.getElementById("result-grid")?.focus();
 }
 
 /** Sends what was written. The field closes; the result shows the row as the server has it now. */
@@ -160,7 +170,13 @@ export function finishEditing(tab: QueryTab) {
   const editing = editingOf.get(tab);
   const run = tab.held?.run;
   stopEditing(tab);
-  if (!editing || run?.number !== editing.run) return;
+  if (
+    !editing ||
+    run?.number !== editing.run ||
+    editing.text.replace(/\r\n?/g, "\n") === (editing.original ?? "").replace(/\r\n?/g, "\n") ||
+    editing.changes !== changesOf(run, editing.result)
+  )
+    return;
   const value: CellValue = { column: editing.column, text: editing.text, null: false };
   void editRow(tab, run, editing.result, editing.row, "update", [value], editing.changes);
 }
@@ -173,6 +189,7 @@ function changeValue(
   column: number,
   text: string | null,
 ) {
+  if (rowAt(tab, run, result, row)?.[column] === text) return;
   const value: CellValue = { column, text: text ?? "", null: text === null };
   return editRow(tab, run, result, row, "update", [value], changesOf(run, result));
 }
@@ -199,6 +216,7 @@ export function editRow(
   values: CellValue[],
   changes: number,
 ) {
+  keepTab(tab);
   return tell(tab, "editRow", { edit: { run: run.number, result, row, changes, kind, values } });
 }
 

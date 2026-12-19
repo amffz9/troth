@@ -114,6 +114,72 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.grid-tools,
+.value-view {
+  flex: none;
+  overflow: auto;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--nav);
+  font: var(--t-small);
+}
+.grid-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.grid-tools input {
+  min-width: 12em;
+}
+.value-view {
+  max-height: 35%;
+}
+.value-view pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--t-code);
+  margin: 0;
+}
+.result-grid thead th:first-child {
+  padding: 0 3px;
+  text-align: center;
+}
+.result-grid th button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  vertical-align: middle;
+  border: 0;
+  padding: 2px 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.result-grid th button[aria-pressed="true"],
+.result-grid th button:hover {
+  color: var(--accent);
+  background: var(--page);
+}
+.result-grid td > span {
+  white-space: pre;
+}
+.resize-column {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.resize-column:hover,
+.resize-column:focus-visible {
+  background: var(--accent);
+}
 .result-grid tbody tr:hover td {
   background: var(--hover);
 }
@@ -188,6 +254,8 @@
   padding: 0;
 }
 .cell-field {
+  resize: none;
+  display: block;
   width: 100%;
   height: 100%;
   padding: 0 4px;

@@ -4,6 +4,7 @@
 import type { Change, ChangeKind, ObjectKey, TableColumn } from "./types";
 
 export interface DraftColumn {
+  existingIdentity?: boolean;
   name: string;
   type: string;
   nullable: boolean;
@@ -26,7 +27,7 @@ export interface ChangeDraft {
   /** The columns of a new table, or the one column that is added or changed. */
   columns: DraftColumn[];
   /** The primary key of a new table. */
-  primaryKey: string[];
+  primaryKey: DraftColumn[];
   /** The columns of a key or an index, in the order they were chosen. */
   keyColumns: string[];
   descending: string[];
@@ -102,7 +103,7 @@ export function changeOf(draft: ChangeDraft, table: ObjectKey | undefined): Chan
           schema: draft.schema.trim(),
           name,
           columns: draft.columns.map(newColumn),
-          primaryKey: draft.primaryKey,
+          primaryKey: draft.primaryKey.map((column) => column.name.trim()),
           primaryKeyName: "",
         },
       };

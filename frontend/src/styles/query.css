@@ -26,7 +26,9 @@
   flex: none;
   flex-direction: column;
   gap: 6px;
-  width: 15rem;
+  width: min(19rem, 46%);
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 8px 12px;
   overflow-y: auto;
   border-left: 1px solid var(--line);
@@ -39,12 +41,18 @@
 .query-parameters p {
   margin: 0;
 }
+.query-parameters > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
 .query-parameters label {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .query-parameters input {
+  width: 100%;
+  min-width: 0;
   font-family: var(--mono);
 }
 .query-parameters .has-problem input {

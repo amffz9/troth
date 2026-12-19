@@ -47,9 +47,30 @@ export const fullLength = (tab: QueryTab, result: number, row: number, column: n
     ?.cut.get(`${row} ${column}`);
 
 /** Why rows are missing, if the program refused to give them. */
-export function rowsError(tab: QueryTab): string | undefined {
-  for (const page of heldOf.get(tab)?.pages.values() ?? []) if (page.error) return page.error;
+export function rowsError(tab: QueryTab, result: number): string | undefined {
+  for (const [key, page] of heldOf.get(tab)?.pages ?? [])
+    if (key.startsWith(result + " ") && page.error) return page.error;
   return undefined;
+}
+
+export function retryRows(tab: QueryTab, result: number) {
+  for (const [key, page] of heldOf.get(tab)?.pages ?? [])
+    if (key.startsWith(result + " ") && page.error) {
+      page.error = undefined;
+      page.isOld = true;
+    }
+  changed();
+}
+
+// A local view must never initiate a fetch for every page of a large result.
+export function loadedRows(tab: QueryTab, run: QueryRun, result: number) {
+  const rows: { id: number; values: QueryValue[] }[] = [];
+  for (const [key, page] of heldRows(tab, run).pages) {
+    if (!key.startsWith(result + " ") || page.isOld || page.error) continue;
+    const start = Number(key.split(" ")[1]) * PAGE;
+    page.rows.forEach((values, i) => rows.push({ id: start + i, values }));
+  }
+  return rows.sort((a, b) => a.id - b.id);
 }
 
 /** Every row of a result, for copying, and how many values are cut. Undefined when they cannot all be had. */

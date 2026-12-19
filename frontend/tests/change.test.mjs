@@ -237,6 +237,28 @@ describe("Deleting and foreign keys", { skip }, () => {
   });
 });
 
+describe("A lost structure change reply", { skip }, () => {
+  let page, wire;
+  eachFresh((started) => ({ page, wire } = started));
+  it("keeps the spent plan disabled and describes the uncertain outcome", async () => {
+    await expandBilling(page);
+    await command(page, "New table…", "Billing");
+    await page.waitFor("document.getElementById('chg-columns-0-name')");
+    await fill(page, "chg-name", "UnconfirmedTable");
+    await fill(page, "chg-columns-0-name", "Id");
+    await fill(page, "chg-columns-0-type", "int");
+    await pressButton(page, ".dock button", "Review the change");
+    await page.waitFor(isReviewed);
+    await wire.change("runPlan", () => ({ noAnswer: true, error: "No reply" }));
+    await confirmChange(page, "Create a table");
+    await page.waitFor("document.querySelector('.change-outcome')");
+    assert.match(await page.text(".change-outcome"), /Outcome unknown.*refresh the schema/);
+    assert.match(await page.text(".dock"), /Plan again/);
+    assert.equal(await page.eval("!!document.querySelector('.change-confirm')"), false);
+    assert.equal((await wire.calls("runPlan")).length, 1);
+  });
+});
+
 describe("A new table", { skip }, () => {
   let page;
   eachFresh((started) => ({ page } = started));
@@ -257,6 +279,9 @@ describe("A new table", { skip }, () => {
     await page.eval(
       `[...document.querySelectorAll('#chg-primaryKey .choice')].find(c => c.textContent.includes('Id')).querySelector('input').click()`,
     );
+    await fill(page, "chg-columns-0-name", "Renamed");
+    assert.equal(await page.eval("document.querySelector('#chg-primaryKey input').checked"), true);
+    await fill(page, "chg-columns-0-name", "Id");
     await pressButton(page, ".dock button", "Review the change");
     await page.waitFor(isReviewed, 5000, "the plan");
     const sql = await script(page);

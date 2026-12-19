@@ -58,7 +58,7 @@ export function PlaceRow(props: { appState: State }) {
         onKeyDown={(event) => {
           const to = here === null ? undefined : moveInRow(event.key, places.indexOf(here), places.length);
           if (to === undefined) return;
-          goToTabsOf(places[to]);
+          goToTabsOf(places[to], true);
           event.preventDefault();
         }}
       >

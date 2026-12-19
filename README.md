@@ -103,12 +103,19 @@ staging allow changes, live and unset are read-only, catalogs refresh where
 they did before, and the old word becomes the tag. The earlier file is kept
 as `state.v1.json` beside `state.json`.
 
-Under **Databases** in the connection form, select **Automatically load only
-the databases listed below** to limit catalog loading. Leave the list empty
-to discover databases first, then edit the connection to select the ones
-you want. Save and refresh the server to load them. You can still open other
-databases manually. The selection also limits refresh on focus. It does not
-restrict SQL access, cancel existing work or close open sessions.
+Right-click a connection and choose **Choose databases…**, or open
+**Connection settings → Databases**. Enable **Only show and automatically
+load selected databases**, check the databases you want, then save.
+Explorer hides unchecked databases immediately on save. You can select
+them again from the same list. Search narrows the bulk selection buttons
+to matches. With no selection the connection stays visible with no databases.
+If the login cannot list a database, you can enter its exact name manually.
+
+For the previous behavior, check **Keep unselected databases visible in
+Explorer**. Only the selected catalogs load automatically, including on
+refresh when Troth regains focus. Neither setting restricts SQL access,
+closes tabs or changes MCP approvals. Manage those approvals in Settings
+under AI assistants.
 
 ```
 troth --demo
@@ -132,14 +139,23 @@ readable only by you.
 
 Ctrl+Q in the explorer opens a query for the database, or for the table under the
 cursor. Alt+Enter on a table shows its first rows. Ctrl+Enter runs the text, or
-only what is selected.
+only what is selected. Ctrl+Alt+Enter runs the statement at the cursor.
+Opening a second preview keeps the first tab when it has a pending run,
+an edit or an open transaction.
 
 - **Suggestions** come from the structure Troth has read; nothing is sent for
   them. `Database.schema.Table` works across the databases of a connection, and
   an alias counts with or without `AS`. Where Troth is not certain it offers less
   and says why; Ctrl+I shows the reasons.
 - **Rows:** a run returns the first 500 rows of each result and says whether more
-  exist. "Run again" raises the limit.
+  exist. "Run again" repeats the query with a higher limit, up to 100,000 rows.
+  With the grid focused, Ctrl+F opens find, filter and sort for rows already
+  loaded in the window. Sort uses the marked column. Row numbers refer to the
+  original result. Reset returns to the original order and all rows.
+  Drag a column edge to resize it. The details button above the row numbers
+  shows the marked value and indicates when only its beginning is available.
+  F2 edits a cell. Shift+Enter adds a line. Enter leaves an unchanged cell
+  alone. Use the cell menu to choose NULL or empty text explicitly.
 - **Changes** open a transaction, which you commit or roll back. Closing the tab
   asks first. Closing Troth asks too. Losing the connection rolls it back. You can
   also choose to keep each change at once, or to open a transaction before every
@@ -323,6 +339,8 @@ In a query:
 | Key | Action |
 |---|---|
 | Ctrl+Enter or F5 | Run the text, or what is selected |
+| Ctrl+Alt+Enter | Run the statement at the cursor |
+| Ctrl+F in results | Find, filter or sort loaded rows |
 | Ctrl+Space | Suggest |
 | Tab or Enter | Take the marked suggestion |
 | Escape, then Tab | Leave the text. Tab alone indents. |

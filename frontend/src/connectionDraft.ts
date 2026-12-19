@@ -35,21 +35,25 @@ export const draftOf = (profile: Profile): ConnectionDraft => ({
   dontKeepQueries: profile.dontKeepQueries ?? false,
   allowChanges: profile.allowChanges ?? false,
   tag: profile.tag ?? "",
-  tlsName: profile.tlsName ?? "",
+  tlsName: profile.tlsName === profile.host && !profile.explicitTLSName ? "" : (profile.tlsName ?? ""),
   namedDatabases: [...(profile.namedDatabases ?? [])],
   onlyLoadNamed: profile.onlyLoadNamed ?? false,
+  showUnselected: profile.showUnselected ?? false,
   refreshMode: profile.refreshMode ?? "focus",
 });
 
 /** The profile to save. A file-based one is named after its file when no name was typed. */
 export const profileOf = (draft: ConnectionDraft, fileBased = false): Profile => ({
   ...draft,
+  user: draft.windowsAuth ? "" : draft.user,
+  explicitTLSName: !!draft.tlsName,
   label: draft.label.trim() || (fileBased ? fileName(draft.file) : draft.host.trim()),
   tag: draft.tag.trim(),
   port: portNumber(draft.port.trim()),
   file: draft.file.trim(),
   idleMinutes: minutes(draft.idleMinutes.trim()),
   namedDatabases: typedNames(draft.namedDatabases),
+  onlyLoadNamed: !fileBased && draft.onlyLoadNamed,
 });
 
 /** The typed port, or 0, which the core refuses, for anything that is not a number. */
@@ -82,6 +86,7 @@ const otherFields = [
   "tag",
   "namedDatabases",
   "onlyLoadNamed",
+  "showUnselected",
   "refreshMode",
   "idleMinutes",
   "dontKeepQueries",

@@ -79,3 +79,66 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+.db-picker {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 12px 0;
+  background: var(--page);
+}
+.db-filter,
+.db-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.db-filter input {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  color: inherit;
+  height: var(--control-h);
+}
+.db-tools {
+  background: var(--nav);
+}
+.db-tools span {
+  margin-right: auto;
+  font: var(--t-small);
+}
+.db-list {
+  max-height: min(32vh, 280px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.db-list .choice {
+  padding: 6px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius);
+}
+.db-list .choice:hover {
+  background: var(--hover);
+}
+.db-list .choice:has(:checked) {
+  background: var(--sel);
+}
+.db-list .choice span {
+  white-space: pre-wrap;
+}
+.db-filter input {
+  border: 0;
+  outline: none;
+}
+.db-filter:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: var(--radius);
+}
+@media (forced-colors: active) {
+  .db-filter:focus-within {
+    outline: 2px solid Highlight;
+  }
+}

@@ -322,6 +322,7 @@ var methods = map[string]method{
 	"completeQuery": takes(func(ctx context.Context, b *Bridge, args completeQueryArgs) (any, error) {
 		return b.core.CompleteQuery(ctx, args.Query, args.Wanted)
 	}),
+	"statementRange": takes(statementRange),
 	"queryParameters": takes(func(ctx context.Context, b *Bridge, args queryParametersArgs) (any, error) {
 		if args.Input == nil {
 			return nil, errors.New("missing query text")

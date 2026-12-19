@@ -52,7 +52,10 @@ export function reopenChange(closed: ChangeTab, at?: number) {
 
 const placeOf = (tab: ChangeTab) => ({ profile: tab.profile, db: tab.db });
 
-async function loadOptions(tab: ChangeTab) {
+export async function loadOptions(tab: ChangeTab) {
+  tab.busy = true;
+  tab.error = undefined;
+  changed();
   const reply = await waitFor(
     `Finding out what can be changed in ${placeName(placeOf(tab))}`,
     placeOf(tab),
@@ -143,8 +146,17 @@ export async function runPlan(tab: ChangeTab) {
     invoke<PlanOutcome>("runPlan", { plan: plan.id }),
   );
   tab.busy = false;
-  tab.error = reply.error;
-  tab.outcome = reply.value;
+  tab.error = reply.noAnswer ? undefined : reply.error;
+  tab.outcome = reply.value ?? {
+    database: plan.database,
+    state: reply.noAnswer || !reply.error ? "unknown" : "refused",
+    summary:
+      reply.noAnswer || !reply.error
+        ? "Reconnect and refresh the schema before planning another change. The server may have applied this plan."
+        : reply.error,
+    steps: [],
+    replan: true,
+  };
   changed();
   if (reply.value) {
     const tone = reply.value.state === "committed" ? "ok" : reply.value.state === "unknown" ? "bad" : "warn";

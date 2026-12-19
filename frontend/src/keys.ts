@@ -31,7 +31,16 @@ export function nameOfKey(event: KeyboardEvent): string {
     event.altKey && "Alt",
     event.shiftKey && "Shift",
   ].filter(Boolean);
-  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key.replace("Arrow", "");
+  const usePhysicalKey =
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    /^[^\x00-\x7F]$/.test(event.key) &&
+    /^Key[A-Z]$/.test(event.code);
+  const key = usePhysicalKey
+    ? event.code.slice(3)
+    : event.key.length === 1
+      ? event.key.toUpperCase()
+      : event.key.replace("Arrow", "");
   return [...held, key].join("+");
 }
 
@@ -61,8 +70,8 @@ const shortcuts: Record<string, () => void> = {
   },
 };
 
-/** What these do in a browser is of no use here: print, save, zoom, history and so on. */
-const unused = new Set(["P", "S", "O", "G", "U", "J", "H", "L", "=", "-", "0"].map((key) => `Ctrl+${key}`));
+/** What these do in a browser is of no use here: print, save, history and so on. */
+const unused = new Set(["P", "S", "O", "J", "H", "L"].map((key) => `Ctrl+${key}`));
 
 export function handleKey(event: KeyboardEvent) {
   const isHandled = () => {
@@ -75,13 +84,22 @@ export function handleKey(event: KeyboardEvent) {
     return isHandled();
   }
   if (event.key === "Escape") {
+    if (state.question && !state.question.stillOpen()) state.question = null;
     if (state.menu || state.question) return; // they close themselves
     if (state.palette) closePalette();
+    else if (
+      event.target instanceof Element &&
+      event.target.closest("input:not(#filter),textarea,.cm-editor")
+    )
+      return;
+    else if (state.filter && event.target instanceof Element && event.target.id === "filter") return;
     else if (state.explorerOpen) toggleExplorer();
     else if (!closeNewestMessage()) return;
     return isHandled();
   }
   const key = nameOfKey(event);
+  if (key === "Ctrl+F" && event.target instanceof Element && event.target.closest("#result-grid")) return;
+  if (event.repeat && (key === "F5" || key === "Ctrl+R")) return isHandled();
   if (key in shortcuts) shortcuts[key]();
   else if (!unused.has(key)) return;
   isHandled();

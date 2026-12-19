@@ -25,7 +25,7 @@ import { chooseAccess, setDatabaseTag } from "./access";
 import { focusSoon } from "./focus";
 import { Choice, Choices, Group, type Option, SelectField, TextField } from "./formfields";
 import { Icon } from "./icons";
-import { NamedDatabases } from "./nameddatabases";
+import { DatabaseSelection } from "./nameddatabases";
 import { vis } from "./text";
 import { connectionState, isTrouble } from "./states";
 import { changed, conn, type ConnectionTab, state } from "./store";
@@ -136,7 +136,7 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
             <CertificateCheck draft={draft} set={set} />
           </Group>
         )}
-        <Group title="Looks">
+        <Group title="Appearance">
           <Looks tab={tab} set={set} field={field} fileBased={fileBased} />
         </Group>
         <Group title="Databases">
@@ -154,45 +154,7 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
             Coming back to Troth reads loaded catalogs again once they are five minutes old, and with them the
             details on screen. It reads structure only. Queries never run again by themselves.
           </p>
-          {!fileBased && (
-            <Choice
-              type="checkbox"
-              id="conn-only-named"
-              label="Automatically load only the databases listed below"
-              explanation="Other databases remain visible. An empty list skips all automatic catalog loads. This does not restrict SQL access or close existing sessions."
-              checked={!!draft.onlyLoadNamed}
-              onChange={(onlyLoadNamed) => set({ onlyLoadNamed })}
-            />
-          )}
-          {!fileBased && draft.onlyLoadNamed && !!saved?.databases?.length && (
-            <details>
-              <summary>Choose from {saved.databases.length} known databases</summary>
-              {saved.databases.map(({ id, name }) => (
-                <Choice
-                  key={id}
-                  type="checkbox"
-                  id={`load-${id}`}
-                  label={vis(name)}
-                  checked={draft.namedDatabases.includes(name)}
-                  onChange={(include) =>
-                    set({
-                      namedDatabases: include
-                        ? [...draft.namedDatabases, name]
-                        : draft.namedDatabases.filter((item) => item !== name),
-                    })
-                  }
-                />
-              ))}
-            </details>
-          )}
-          {!fileBased && (
-            <details open={draft.onlyLoadNamed || draft.namedDatabases.length > 0}>
-              <summary>
-                {draft.onlyLoadNamed ? "Selected names" : "Add databases missing from discovery"}
-              </summary>
-              <NamedDatabases names={draft.namedDatabases} />
-            </details>
-          )}
+          {!fileBased && <DatabaseSelection draft={draft} known={saved?.databases ?? []} set={set} />}
         </Group>
         <IdleGroup tab={tab} set={set} field={field} fileBased={fileBased} />
         <QueryTextsGroup tab={tab} set={set} />
@@ -212,6 +174,7 @@ function useWantedFocus(tab: ConnectionTab) {
     tab.focus = undefined;
     // Two frames: after the focus moves already queued (palette closing, tab activation).
     focusSoon(() => {
+      if (field === "databases") return document.getElementById("conn-only-named");
       const input = document.getElementById(fieldIds[field]) as HTMLInputElement | null;
       input?.select(); // typing replaces the suggested address
       return input;
@@ -432,7 +395,7 @@ function Dock(props: { tab: ConnectionTab; saved: ConnectionView | undefined; fi
     ? (profile.file ?? "")
     : [profile.host.trim(), profile.port || ""].filter(Boolean).join(" · ");
   const target =
-    profile.label && profile.label !== endpoint
+    profile.label && profile.label !== endpoint && (fileBased || profile.label !== profile.host.trim())
       ? [profile.label, endpoint].filter(Boolean).join(" · ")
       : endpoint;
   return (
@@ -475,10 +438,10 @@ function RemoveButtons(props: { tab: ConnectionTab }) {
   return (
     <span class="dock-end">
       <span class="quiet">Troth removes the connection and password. Query texts remain in history.</span>
-      <Btn id="keep-connection" onClick={() => keepConnection(tab)}>
+      <Btn disabled={tab.busy} id="keep-connection" onClick={() => keepConnection(tab)}>
         Keep it
       </Btn>
-      <Btn cls="danger" onClick={() => void deleteConnection(tab)}>
+      <Btn disabled={tab.busy} cls="danger" onClick={() => void deleteConnection(tab)}>
         Remove it
       </Btn>
     </span>

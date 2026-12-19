@@ -95,11 +95,12 @@ export interface ConnectionTab {
   busy: boolean;
   confirmDelete: boolean;
   /** The field that gets the focus when the form is shown. */
-  focus?: "password" | "host" | "file";
+  focus?: "password" | "databases" | "host" | "file" | "idle";
   /** True once the user chose the colour or glyph; until then both are suggested. */
   swatchChosen: boolean;
   /** True once the user typed a port; until then it follows the engine. */
   portTyped?: boolean;
+  idleEnabled?: boolean;
   /** Whether the form asks before it forgets the connection's query texts. */
   confirmForget?: boolean;
 }
@@ -139,6 +140,7 @@ export interface QueryTab {
   /** Why the program does not know of it. */
   error?: string;
   /** What was run last, to run it again or to show its errors in the text. */
+  startingRun?: boolean;
   ran?: { text: string; from: number; to: number };
   /** What stands below: one of the results, or the messages. */
   shown: number | "messages";

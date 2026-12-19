@@ -22,21 +22,33 @@ export function trothMenu(): Menu {
     head: { title: "Troth", place: state.info?.version },
     groups: [
       [
-        { label: "Search names…", keys: "Ctrl+K", run: () => openPalette("search") },
-        { label: "Every action, by name…", keys: "Ctrl+Shift+P", run: () => openPalette("command") },
+        { label: "Search names…", icon: "search" as const, keys: "Ctrl+K", run: () => openPalette("search") },
+        {
+          label: "Every action, by name…",
+          icon: "command" as const,
+          keys: "Ctrl+Shift+P",
+          run: () => openPalette("command"),
+        },
       ],
       [
-        { label: "New connection…", keys: "Ctrl+N", run: newConnection },
+        { label: "New connection…", icon: "plug" as const, keys: "Ctrl+N", run: newConnection },
         {
           label: "New query…",
+          icon: "query" as const,
           off: noContact(),
           run: () => choosePlace("New query in", (place) => newQuery(place)),
         },
         reopenItem(),
         closedQueriesItem(),
-        { label: "What to look at", note: String(attentionCount()), run: openAttention },
+        {
+          label: "What to look at",
+          icon: "warn" as const,
+          note: String(attentionCount()),
+          run: openAttention,
+        },
         {
           label: "Reload the connection list",
+          icon: "refresh" as const,
           off: noContact(),
           run: () => void refetchConnections(), // asks the program only, and no server
         },
@@ -54,7 +66,7 @@ export function trothMenu(): Menu {
         },
       ],
       [
-        { label: "Settings", keys: "Ctrl+,", run: openSettings },
+        { label: "Settings", icon: "gear" as const, keys: "Ctrl+,", run: openSettings },
         { label: "AI assistants (MCP)…", run: openAssistantSettings },
         {
           label: "Editors…",
@@ -75,6 +87,7 @@ function closedQueriesItem(): MenuItem {
   const closed = [...state.closedQueries].reverse();
   return {
     label: "Closed queries",
+    icon: "history" as const,
     note: closed.length ? String(closed.length) : undefined,
     off: closed.length ? undefined : "None was closed yet",
     items: closed.map(({ tab }) => {

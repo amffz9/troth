@@ -49,10 +49,10 @@ export function copyItem(
 
 /** Why no query can be opened for a place. One that can be opened may still be refused when it runs. */
 export function queryItem(label: string, database: DatabaseView, run: () => void): MenuItem {
-  return { label, keys: "Ctrl+Q", off: noRead(database), run };
+  return { label, icon: "query", keys: "Ctrl+Q", off: noRead(database), run };
 }
 
-export const copyMenu = (...items: MenuItem[]): MenuItem => ({ label: "Copy", items });
+export const copyMenu = (...items: MenuItem[]): MenuItem => ({ label: "Copy", icon: "copy" as const, items });
 
 // ---- shared entries --------------------------------------------------------------
 
@@ -77,6 +77,7 @@ export function accessItem(place: Place): MenuItem {
     : [choice("Read-only", "read-only"), choice("Allow changes", "writable")];
   return {
     label: "Queries",
+    icon: (database ? database.readOnly : ofConnection === "read-only") ? "lock" : "edit",
     note: accessWord(database ? database.readOnly : ofConnection === "read-only"),
     items,
     off: noContact() ?? (connectionsUnconfirmed() ? "Its settings are not known for certain now" : undefined),
@@ -85,6 +86,7 @@ export function accessItem(place: Place): MenuItem {
 
 export const detailsItem = (place: Place): MenuItem => ({
   label: "How this is known",
+  icon: "info" as const,
   keys: "Ctrl+I",
   run: () => openDetailsOf(place),
 });

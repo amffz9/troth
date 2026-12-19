@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -78,7 +77,8 @@ func (c *Core) SaveConnection(ctx context.Context, in api.ProfileInput) (api.Con
 		profile = newProfState(settings, c.clock.Now())
 		c.profiles[settings.ID] = profile
 	}
-	if profile.settings.RefreshMode != settings.RefreshMode || profile.settings.OnlyLoadNamed != settings.OnlyLoadNamed {
+	if profile.settings.RefreshMode != settings.RefreshMode || profile.settings.OnlyLoadNamed != settings.OnlyLoadNamed ||
+		(settings.OnlyLoadNamed && !slices.Equal(profile.settings.NamedDatabases, settings.NamedDatabases)) {
 		// An automatic read in flight may not be wanted any more.
 		for _, database := range profile.databases {
 			database.invalidateLocked()
@@ -196,9 +196,6 @@ func normaliseRoute(settings m.Profile) (m.Profile, error) {
 	settings.TLSPolicy, err = tlsPolicyFor(settings.TLSPolicy)
 	if err != nil {
 		return settings, err
-	}
-	if settings.TLSName == "" && net.ParseIP(host) == nil {
-		settings.TLSName = host
 	}
 	return settings, nil
 }

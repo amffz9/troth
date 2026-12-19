@@ -41,6 +41,20 @@ func (s *Store) readState() error {
 		if err := decodeExactlyOne(data, &s.state); err != nil {
 			return &CorruptError{File: stateFile, Detail: describeJSONError(err), Err: err}
 		}
+		// Older named-only profiles still displayed the other databases.
+		var stored struct {
+			Profiles []struct {
+				ShowUnselected *bool `json:"showUnselected"`
+			} `json:"profiles"`
+		}
+		if err := json.Unmarshal(data, &stored); err != nil {
+			return &CorruptError{File: stateFile, Detail: describeJSONError(err), Err: err}
+		}
+		for i, p := range stored.Profiles {
+			if p.ShowUnselected == nil && s.state.Profiles[i].OnlyLoadNamed {
+				s.state.Profiles[i].ShowUnselected = true
+			}
+		}
 	case 1:
 		var old stateV1
 		if err := decodeExactlyOne(data, &old); err != nil {

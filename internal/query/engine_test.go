@@ -715,6 +715,9 @@ func TestMoveAndClose(t *testing.T) {
 		t.Errorf("after the move: %+v", view.Run.Results)
 	}
 	w.engine.RunQuery(t.Context(), id, api.QueryInput{Text: "WAITFOR DELAY '00:01:00'"})
+	if err := w.engine.CloseQuery(t.Context(), id, false); err == nil {
+		t.Fatal("a preview close cancelled an active statement")
+	}
 	if err := w.engine.CloseQuery(t.Context(), id, true); err != nil {
 		t.Fatal(err)
 	}

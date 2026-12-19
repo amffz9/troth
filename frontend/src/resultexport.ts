@@ -69,7 +69,11 @@ export interface TableWanted extends Wanted {
 
 const tableOf = new WeakMap<QueryTab, TableWanted>();
 
-export const tableWantedIn = (tab: QueryTab) => tableOf.get(tab);
+export function tableWantedIn(tab: QueryTab) {
+  const wanted = tableOf.get(tab);
+  if (!wanted || tab.held?.run?.number !== wanted.run || tab.shown !== wanted.result) return undefined;
+  return wanted;
+}
 
 function askForTable(tab: QueryTab, wanted: Omit<TableWanted, "text">) {
   tableOf.set(tab, { ...wanted, text: "" });
@@ -84,7 +88,7 @@ export function stopAskingForTable(tab: QueryTab) {
 }
 
 export function tableGiven(tab: QueryTab) {
-  const wanted = tableOf.get(tab);
+  const wanted = tableWantedIn(tab);
   if (!wanted) return;
   stopAskingForTable(tab);
   const { to, text, ...rest } = wanted;

@@ -79,10 +79,16 @@ export function flatten(appState: State): Row[] {
 
 export const filterText = (appState: State) => appState.filter.trim().toLowerCase();
 
+export function explorerSelection(connection: ConnectionView) {
+  const { onlyLoadNamed, showUnselected, namedDatabases } = connection.profile;
+  return onlyLoadNamed && !showUnselected && !connection.engine?.fileBased ? new Set(namedDatabases) : null;
+}
 function addConnection(list: RowList, appState: State, connection: ConnectionView, filter: string) {
   const profileId = connection.profile.id;
   const node = connNode(profileId);
+  const selected = explorerSelection(connection);
   const found = (connection.databases ?? [])
+    .filter((db) => !selected || selected.has(db.name))
     .map((listed) => {
       const names = heldNames(profileId, listed.id);
       const objects = objectsToList(names);
@@ -171,7 +177,8 @@ function addObjects(
   const profileId = holder.connection.profile.id;
   const db = holder.database.id;
   const bySchema = Map.groupBy(objects, (row) => row.object.schema);
-  const schemas = [...bySchema.keys()].sort(compareSchemas);
+  const preferred = holder.connection.profile.engine === "postgres" ? "public" : "dbo";
+  const schemas = [...bySchema.keys()].sort((a, b) => compareSchemas(a, b, preferred));
   for (const schema of schemas) {
     const inSchema = bySchema.get(schema)!;
     let depth = 2;
@@ -205,9 +212,9 @@ function addObjects(
   }
 }
 
-/** dbo first, because most objects are there; what has no schema last. */
-function compareSchemas(a: string, b: string): number {
-  const rank = (schema: string) => (schema === "dbo" ? 0 : schema === "" ? 2 : 1);
+/** Show the usual schema first and unqualified objects last. */
+function compareSchemas(a: string, b: string, preferred: string): number {
+  const rank = (schema: string) => (schema === preferred ? 0 : schema === "" ? 2 : 1);
   return rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 

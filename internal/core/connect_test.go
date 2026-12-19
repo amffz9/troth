@@ -28,7 +28,7 @@ func TestLocalhostRefused(t *testing.T) {
 		t.Fatalf("loopback defaults to pin on first use: %v %+v", err, view.Profile)
 	}
 	view, err = e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: m.Profile{Label: "y", Colour: "d", Glyph: "g", Host: "db.example.com", Port: 1433, User: "app"}})
-	if err != nil || view.Profile.TLSPolicy != m.TLSPinFirstUse || view.Profile.TLSName != "db.example.com" {
+	if err != nil || view.Profile.TLSPolicy != m.TLSPinFirstUse || view.Profile.TLSName != "" {
 		t.Fatalf("a remote server defaults to pin on first use too: %v %+v", err, view.Profile)
 	}
 	// Colour and letters are looks: several connections can share a mark. The

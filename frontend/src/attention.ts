@@ -74,7 +74,9 @@ function lookAtDatabase(connection: ConnectionView, listed: DatabaseView) {
       database,
       state: database.difference ? withDates(itemState, database.difference) : itemState,
       steps: database.difference
-        ? [acceptStep(connection, database), databaseStep(connection, database)!]
+        ? state.contactLost !== undefined || database.opening
+          ? []
+          : [acceptStep(connection, database), ...oneStep(databaseStep(connection, database))]
         : oneStep(databaseStep(connection, database)),
     });
   }

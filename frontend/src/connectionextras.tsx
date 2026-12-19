@@ -64,6 +64,7 @@ export function Authentication(props: {
   const sameLogin =
     saved?.profile.engine === draft.engine &&
     saved.profile.host === draft.host.trim() &&
+    saved.profile.port === Number(draft.port) &&
     saved.profile.user === draft.user.trim() &&
     !saved.profile.windowsAuth;
   const stored = sameLogin && saved.storedPassword;
@@ -83,7 +84,7 @@ export function Authentication(props: {
               tab.password = "";
               tab.savePassword = false;
               tab.removeStoredPassword = false;
-              set({ windowsAuth: method === "windows" || undefined, user: "" });
+              set({ windowsAuth: method === "windows" || undefined });
             }}
           />
         )}
@@ -150,7 +151,7 @@ export function Authentication(props: {
                 label={`Save this password in ${credentialStore()}`}
                 explanation={
                   stored
-                    ? "When unchecked, the new password is kept for this session only and replaces any saved password."
+                    ? "When unchecked, the new password is used only for this session. The saved password for this login stays in place."
                     : "When unchecked, the password is kept for this session only."
                 }
                 checked={tab.savePassword}
@@ -182,7 +183,7 @@ function credentialStore(): string {
 export function IdleGroup(props: { tab: ConnectionTab; set: Set; field: Field; fileBased: boolean }) {
   const { tab, set, field, fileBased } = props;
   const { idleMinutes } = tab.draft;
-  const isOn = idleMinutes !== "";
+  const isOn = tab.idleEnabled ?? idleMinutes !== "";
   return (
     <Group title="When idle">
       <Choice
@@ -195,7 +196,10 @@ export function IdleGroup(props: { tab: ConnectionTab; set: Set; field: Field; f
           (fileBased ? "" : " Saved credentials stay, and connecting again needs no password.")
         }
         checked={isOn}
-        onChange={(on) => set({ idleMinutes: on ? "30" : "" })}
+        onChange={(on) => {
+          tab.idleEnabled = on;
+          set({ idleMinutes: on ? "30" : "" });
+        }}
       />
       {isOn && (
         <TextField
@@ -220,7 +224,7 @@ export function QueryTextsGroup(props: { tab: ConnectionTab; set: Set }) {
         type="checkbox"
         id="conn-keep-queries"
         label="Keep the texts of its queries"
-        explanation="Troth keeps the text of every query tab on disk, also of the tabs closed last, so that nothing is lost when it ends. Without this, no text of this connection's queries is written; open tabs keep theirs until they close."
+        explanation="Troth keeps the text of every query tab on disk, including the last 50 closed queries across connections. Without this, no text of this connection's queries is written; open tabs keep theirs until they close."
         checked={!tab.draft.dontKeepQueries}
         onChange={(keeps) => set({ dontKeepQueries: !keeps })}
       />

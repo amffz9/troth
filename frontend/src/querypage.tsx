@@ -5,7 +5,7 @@ import { Band, OutdatedBand } from "./bands";
 import { nameOfKey } from "./keys";
 import { openMenuFor } from "./menu";
 import { placeName } from "./places";
-import { chooseOtherPlace, endTransaction, knownToProgram, runQuery } from "./queryActions";
+import { chooseOtherPlace, endTransaction, knownToProgram, runQuery, runStatement } from "./queryActions";
 import { QueryBar } from "./querybar";
 import { queryMenu } from "./querymenu";
 import { QueryOutput } from "./queryoutput";
@@ -17,6 +17,7 @@ import { T } from "./ui";
 import { accessWord } from "./words";
 
 const shortcuts: Record<string, (tab: QueryTab) => void> = {
+  "Ctrl+Alt+Enter": (tab) => void runStatement(tab),
   "Ctrl+Enter": (tab) => void runQuery(tab),
   "Ctrl+Shift+Enter": (tab) => void endTransaction(tab, true),
   "Ctrl+Shift+Backspace": (tab) => void endTransaction(tab, false),
@@ -34,7 +35,7 @@ export function QueryPage(props: { tab: QueryTab }) {
       onKeyDownCapture={(event) => {
         const run = shortcuts[nameOfKey(event)];
         if (!run) return;
-        run(tab);
+        if (!event.repeat) run(tab);
         event.preventDefault();
         event.stopPropagation();
       }}
@@ -87,7 +88,7 @@ function SqlEditor(props: { tab: QueryTab }) {
       ref={host}
       class="sql-editor"
       data-field
-      onContextMenu={(event) => openMenuFor(event, queryMenu(tab))}
+      onContextMenu={(event) => openMenuFor(event, queryMenu(tab, true))}
     />
   );
 }
@@ -106,7 +107,9 @@ function Split(props: { tab: QueryTab }) {
   const onPointerDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
     const border = event.currentTarget;
     const page = border.parentElement!.getBoundingClientRect();
-    const onMove = (move: PointerEvent) => setSplit(((move.clientY - page.top) / page.height) * 100);
+    const start = tab.split;
+    const onMove = (move: PointerEvent) =>
+      setSplit(start + ((move.clientY - event.clientY) / page.height) * 100);
     border.setPointerCapture(event.pointerId);
     border.addEventListener("pointermove", onMove);
     border.addEventListener("lostpointercapture", () => border.removeEventListener("pointermove", onMove), {

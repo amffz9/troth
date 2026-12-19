@@ -9,6 +9,7 @@ import {
   isReviewed,
   openInQuery,
   review,
+  loadOptions,
   runPlan,
 } from "./changeActions";
 import { type ChangeDraft, type DraftColumn, emptyColumn, needsNoInput, toggled } from "./changedraft";
@@ -194,7 +195,11 @@ function Form(props: { tab: ChangeTab; options: ChangeOptions }) {
                 prefix={`columns.${i}.`}
                 onRemove={
                   draft.columns.length > 1
-                    ? () => set({ columns: draft.columns.filter((_, j) => j !== i) })
+                    ? () =>
+                        set({
+                          columns: draft.columns.filter((_, j) => j !== i),
+                          primaryKey: draft.primaryKey.filter((item) => item !== column),
+                        })
                     : undefined
                 }
               />
@@ -207,9 +212,12 @@ function Form(props: { tab: ChangeTab; options: ChangeOptions }) {
             <ColumnChoices
               id="primaryKey"
               refusal={problemOf(tab, "primaryKey")}
-              names={draft.columns.map((column) => column.name.trim()).filter(Boolean)}
-              chosen={draft.primaryKey}
-              onChange={(primaryKey) => set({ primaryKey })}
+              names={draft.columns
+                .map((_, i) => String(i))
+                .filter((key) => draft.columns[Number(key)].name.trim())}
+              labelFor={(key) => draft.columns[Number(key)].name.trim()}
+              chosen={draft.primaryKey.map((column) => String(draft.columns.indexOf(column)))}
+              onChange={(keys) => set({ primaryKey: keys.map((key) => draft.columns[Number(key)]) })}
               none="Name the columns first."
             />
           </Group>
@@ -299,7 +307,7 @@ function Form(props: { tab: ChangeTab; options: ChangeOptions }) {
             {nameField("Name")}
           </Group>
           {options.features.include && (
-            <Group title="Carried along">
+            <Group title="Included columns (INCLUDE)">
               <ColumnChoices
                 id="include"
                 refusal={problemOf(tab, "include")}
@@ -384,7 +392,10 @@ function ColumnFields(props: {
           <T text={problemOf(tab, prefix + "nullable")} />
         </p>
       )}
-      {options.features.identity && (
+      {column.existingIdentity && (
+        <p class="field-hint">This column already generates values ({identityWord}).</p>
+      )}
+      {options.features.identity && !column.existingIdentity && (
         <Choice
           type="checkbox"
           id={fieldId(identityField)}
@@ -433,6 +444,7 @@ function ColumnFields(props: {
 
 /** Columns to choose, in the order they are chosen. */
 function ColumnChoices(props: {
+  labelFor?: (key: string) => string;
   id: string;
   names: string[];
   chosen: string[];
@@ -456,7 +468,7 @@ function ColumnChoices(props: {
           <div class="change-choice" key={name}>
             <Choice
               type="checkbox"
-              label={name}
+              label={props.labelFor?.(name) ?? name}
               explanation={place >= 0 && chosen.length > 1 ? `${place + 1} of ${chosen.length}` : undefined}
               checked={place >= 0}
               onChange={(on) => props.onChange(toggled(chosen, name, on))}
@@ -525,7 +537,15 @@ function ForeignKeyFields(props: { tab: ChangeTab; options: ChangeOptions; colum
           refusal={problemOf(tab, "columns")}
           names={columns}
           chosen={draft.keyColumns}
-          onChange={(keyColumns) => set({ keyColumns })}
+          onChange={(keyColumns) =>
+            set({
+              keyColumns,
+              refColumns: keyColumns.map((name, i) => {
+                const old = draft.keyColumns.indexOf(name);
+                return draft.refColumns[old < 0 ? i : old] ?? "";
+              }),
+            })
+          }
         />
       </Group>
       <Group title="To">
@@ -618,7 +638,7 @@ const outcomeWord: Record<OutcomeState, string> = {
   "partly-committed": "Partly committed",
   "rolled-back": "Rolled back",
   refused: "Refused",
-  unknown: "Not known",
+  unknown: "Outcome unknown",
 };
 
 function commitBehavior(plan: PlanView) {
@@ -744,6 +764,7 @@ function Dock(props: { tab: ChangeTab }) {
   const confirmStyle = tab.draft.kind.startsWith("drop-") ? "danger" : "primary";
   return (
     <div class="dock">
+      {!tab.options && !tab.busy && <Btn onClick={() => void loadOptions(tab)}>Retry</Btn>}
       {!reviewed && (
         <button type="submit" class="btn primary" disabled={tab.busy || !tab.options}>
           Review the change

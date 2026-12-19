@@ -88,10 +88,14 @@ export function choosePlace(purpose: string, then: (place: DatabasePlace) => voi
 export function queryObject(profileId: string, { key, schema, name }: DbObject) {
   const place = { profile: profileId, db: key.db };
   const table = nameInQuery(place, schema, name);
-  if (key.class === "procedure") return newQuery(place, `EXEC ${table};\n`);
+  const engine = conn(profileId)?.profile.engine ?? "sqlserver";
+  if (key.class === "procedure") {
+    if (engine === "sqlite") return;
+    return newQuery(place, engine === "sqlserver" ? `EXEC ${table};\n` : `CALL ${table}();\n`);
+  }
   const open = openObjectTab(profileId, key);
   const columns = (open && viewOf(open)?.detail?.columns) ?? [];
-  newQuery(place, selectStatement(table, columns) + "\n");
+  newQuery(place, selectStatement(table, columns, engine) + "\n");
 }
 
 /** The first rows of a table, written as a query and run at once. */
@@ -101,8 +105,11 @@ export async function showRows(profileId: string, { key, schema, name }: DbObjec
   const title = `Rows of ${qualifiedName(schema, name)}`;
   const isSame = (tab: QueryTab) => tab.isPreview && samePlace(tabPlace(tab), { ...place, key });
   const open = state.tabs.find((tab): tab is QueryTab => tab.kind === "query" && isSame(tab));
-  if (open) activate(open.id);
-  else openTab({ ...makeQueryTab(place, title, text), isPreview: true, rowsOf: key, split: SPLIT_FOR_ROWS });
+  if (open) {
+    activate(open.id);
+    if (open.startingRun || open.held?.transaction.open || open.held?.run?.state === "running") return;
+  } else
+    openTab({ ...makeQueryTab(place, title, text), isPreview: true, rowsOf: key, split: SPLIT_FOR_ROWS });
   const tab = open ?? (state.tabs.find(({ id }) => id === state.active) as QueryTab);
   await runQuery(tab);
 }
@@ -115,6 +122,7 @@ const nameInQuery = (place: DatabasePlace, schema: string | undefined, name: str
       : undefined,
     schema,
     name,
+    conn(place.profile)?.profile.engine,
   );
 
 // ---- the query in the program --------------------------------------------------------
@@ -177,27 +185,47 @@ export async function runQuery(tab: QueryTab) {
   await run(tab, { text, ...selected });
 }
 
+export async function runStatement(tab: QueryTab) {
+  if (tab.startingRun || tab.held?.run?.state === "running") return;
+  const text = textOf(tab);
+  const cursor = selectionOf(tab).from;
+  const engine = conn(tab.profile)?.profile.engine;
+  const reply = await invoke<{ from: number; to: number }>("statementRange", { text, cursor, engine });
+  if (!isOpen(tab) || textOf(tab) !== text || selectionOf(tab).from !== cursor || state.active !== tab.id)
+    return;
+  if (reply.error || !reply.value || reply.value.to <= reply.value.from)
+    return say(reply.error || "Place the cursor in a statement.", { tone: "warn", about: "run" });
+  await run(tab, { text, ...reply.value });
+}
+
 async function run(tab: QueryTab, ran: NonNullable<QueryTab["ran"]>, limit = 0) {
+  if (tab.startingRun) return;
+  tab.startingRun = true;
   const before = tab.ran;
+  const { shown, cell } = tab;
   tab.ran = ran;
   tab.shown = 0;
   tab.cell = { row: 0, column: 0 };
   changed();
   const values = parameterValues(tab);
-  if (await tell(tab, "runQuery", { input: { ...ran, limit, values } })) return;
-  tab.ran = before;
+  try {
+    if (await tell(tab, "runQuery", { input: { ...ran, limit, values } })) return;
+  } finally {
+    tab.startingRun = false;
+  }
+  Object.assign(tab, { ran: before, shown, cell });
   focusMissingParameter(tab);
 }
 
 const MORE_ROWS = 5;
 
 /** How many rows "Run again" asks for. */
-export const nextLimit = (tab: QueryTab) => (tab.held?.run?.limit ?? 0) * MORE_ROWS;
+export const nextLimit = (tab: QueryTab) => Math.min(100_000, (tab.held?.run?.limit ?? 0) * MORE_ROWS);
 
 /** Runs the same text for more rows. What changes data would do that a second time, so this asks first. */
 export function runForMoreRows(tab: QueryTab) {
   const { ran } = tab;
-  if (!ran) return;
+  if (!ran || nextLimit(tab) <= (tab.held?.run?.limit ?? 0)) return;
   const again = () => void run(tab, ran, nextLimit(tab));
   const part = ran.from < ran.to ? ran.text.slice(ran.from, ran.to) : ran.text;
   if (!changesSomething(part)) return again();

@@ -7,7 +7,7 @@ import { edgeItem } from "./objectmenu";
 import { openPalette } from "./palette";
 import { placeName } from "./places";
 import { joinCondition } from "./sqlnames";
-import { dbView } from "./store";
+import { conn, dbView } from "./store";
 import { joinNames, qualifiedName, quoteName } from "./text";
 import type { Check, Column, Definition, Edge, Index, ObjectView, Trigger } from "./types";
 
@@ -52,22 +52,24 @@ export function columnMenu(view: ObjectView, column: Column): Menu {
         { ...textOf(column.default), label: "Default" },
         ...(column.computed.state === "absent" ? [] : [{ ...textOf(column.computed), label: "Computed as" }]),
         copyItem("Collation", column.collation, { off: "The server gave none" }),
-        ...keys.map((edge) => joinItem(edge)),
+        ...keys.map((edge) => joinItem(edge, view.profile)),
       ),
     ],
     columnChangeItems(view, column),
   ]);
 }
 
-const joinItem = (edge: Edge) =>
-  copyItem(`JOIN condition of ${edge.name}`, joinCondition(edge), { off: "Not every name in it is known" });
+const joinItem = (edge: Edge, profile: string) =>
+  copyItem(`JOIN condition of ${edge.name}`, joinCondition(edge, conn(profile)?.profile.engine), {
+    off: "Not every name in it is known",
+  });
 
 /** to is the end that the key is followed to. */
 export function edgeMenu(view: ObjectView, edge: Edge, to: "from" | "to"): Menu {
   const end = edge[to];
   return partMenu(view, edge.name, [
     [{ ...edgeItem(view.profile, end, `Go to ${qualifiedName(end.schema, end.name)}`), keys: "Enter" }],
-    [copyMenu(copyItem("Name", edge.name, { keys: "Ctrl+C" }), joinItem(edge))],
+    [copyMenu(copyItem("Name", edge.name, { keys: "Ctrl+C" }), joinItem(edge, view.profile))],
     edgeChangeItem(view, edge, to),
   ]);
 }

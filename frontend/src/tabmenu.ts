@@ -35,7 +35,7 @@ export function tabMenu(tab: Tab): Menu {
     },
     groups: [
       [
-        { label: "Close", keys: "Ctrl+W", run: () => closeTabs([tab]) },
+        { label: "Close", icon: "close" as const, keys: "Ctrl+W", run: () => closeTabs([tab]) },
         {
           label: "Close the others here",
           off: others.length ? undefined : "It is the only tab here",

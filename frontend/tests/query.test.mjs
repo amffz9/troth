@@ -111,6 +111,7 @@ describe("A query and its results", { skip }, () => {
     await page.rowKey("Customers", null, { exact: true });
     await page.press("Enter", ["Alt"]);
     await page.waitFor(`document.querySelectorAll('.result-grid td').length > 20`);
+    await page.waitFor("document.querySelector('.run-end')", 5000, "a finished preview can be reused");
     assert.deepEqual(await tabs(page), ["~Rows of dbo.Customers"]);
     assert.equal(await textIn(page), "SELECT *\nFROM [dbo].[Customers];\n");
     assert.match((await resultTabs(page))[0], /^Result 500\+ rows$/);

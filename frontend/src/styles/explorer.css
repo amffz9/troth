@@ -51,8 +51,7 @@
   font: var(--t-small);
 }
 .no-rows {
-  position: absolute;
-  inset: var(--bar-h) 0 auto;
+  overflow: auto;
   padding: 16px 12px;
   color: var(--muted);
 }

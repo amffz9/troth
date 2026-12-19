@@ -10,7 +10,7 @@ import { openPalette } from "./palette";
 import { placeName } from "./places";
 import { queryObject, showRows } from "./queryActions";
 import { selectList, selectStatement, tableName } from "./sqlnames";
-import { dbView, type ObjectTab, openObjectTab, viewOf } from "./store";
+import { conn, dbView, type ObjectTab, openObjectTab, viewOf } from "./store";
 import { joinNames, qualifiedName } from "./text";
 import type { DbObject, Edge, EdgeEnd } from "./types";
 import { endText } from "./edgetext";
@@ -34,10 +34,15 @@ export function objectMenu(profileId: string, object: DbObject): Menu {
       querying(profileId, object),
       key.class === "table" ? neighbours(profileId, tab) : [],
       key.class === "table" ? [tableChangeMenu(profileId, object)] : [],
-      [copying(object, tab)],
+      [copying(object, tab, conn(profileId)?.profile.engine)],
       [
         readAgain(profileId, object, tab),
-        { label: "Show in explorer", keys: "Alt+F1", run: () => showInExplorer(place) },
+        {
+          label: "Show in explorer",
+          icon: "explorer" as const,
+          keys: "Alt+F1",
+          run: () => showInExplorer(place),
+        },
         detailsItem(place),
       ],
     ],
@@ -51,15 +56,21 @@ function opening(profileId: string, object: DbObject): MenuItem[] {
     void openObject(profileId, key, schema, name, { view });
   const shown = qualifiedName(schema, name);
   return [
-    { label: "Open", keys: "Enter", run: () => void openFound(profileId, object) },
+    { label: "Open", icon: "folder" as const, keys: "Enter", run: () => void openFound(profileId, object) },
     {
       label: "Open in a new tab",
+      icon: "plus" as const,
       keys: "Ctrl+Enter",
       run: () => void openFound(profileId, object, { keep: true }),
     },
-    { label: isTable ? "Open generated DDL" : "Open definition", keys: "Shift+Enter", run: open("source") },
-    ...(isTable ? [{ label: "Show neighbours", run: open("neighbours") }] : []),
-    { label: `Find ${shown} in other databases…`, run: () => openPalette("search", name) },
+    {
+      icon: "query",
+      label: isTable ? "Open generated DDL" : "Open definition",
+      keys: "Shift+Enter",
+      run: open("source"),
+    },
+    ...(isTable ? [{ label: "Show neighbours", icon: "schema" as const, run: open("neighbours") }] : []),
+    { icon: "search", label: `Find ${shown} in other databases…`, run: () => openPalette("search", name) },
   ];
 }
 
@@ -74,6 +85,7 @@ function querying(profileId: string, object: DbObject): MenuItem[] {
   return [
     {
       label: "Show its first rows",
+      icon: "table" as const,
       keys: "Alt+Enter",
       off: noRead(database),
       run: () => void showRows(profileId, object),
@@ -84,17 +96,23 @@ function querying(profileId: string, object: DbObject): MenuItem[] {
 
 function neighbours(profileId: string, tab: ObjectTab | undefined): MenuItem[] {
   const view = tab && viewOf(tab);
-  const list = (label: string, edges: Edge[] | null | undefined, end: (edge: Edge) => EdgeEnd): MenuItem => {
-    if (!edges?.length) return { label, off: view ? "None that is known here" : NOT_HELD };
+  const list = (
+    label: string,
+    icon: "to" | "from",
+    edges: Edge[] | null | undefined,
+    end: (edge: Edge) => EdgeEnd,
+  ): MenuItem => {
+    if (!edges?.length) return { label, icon, off: view ? "None that is known here" : NOT_HELD };
     return {
       label,
+      icon,
       note: String(edges.length),
       items: edges.map((edge) => edgeItem(profileId, end(edge))),
     };
   };
   return [
-    list("Referenced by", view?.referencedBy, (edge) => edge.from),
-    list("References", view?.foreignKeys, (edge) => edge.to),
+    list("Referenced by", "from", view?.referencedBy, (edge) => edge.from),
+    list("References", "to", view?.foreignKeys, (edge) => edge.to),
   ];
 }
 
@@ -108,7 +126,7 @@ export function edgeItem(profileId: string, end: EdgeEnd, label?: string): MenuI
   };
 }
 
-function copying(object: DbObject, tab: ObjectTab | undefined): MenuItem {
+function copying(object: DbObject, tab: ObjectTab | undefined, engine?: string): MenuItem {
   const { key, schema, name } = object;
   const view = tab && viewOf(tab);
   const columns = view?.detail?.columns;
@@ -119,12 +137,14 @@ function copying(object: DbObject, tab: ObjectTab | undefined): MenuItem {
     copyItem("Qualified name", qualifiedName(schema, name), { keys: "Ctrl+Shift+C" }),
     ...(["table", "view"].includes(key.class)
       ? [
-          copyItem("Columns for a SELECT", columns?.length ? selectList(columns) : undefined, {
+          copyItem("Columns for a SELECT", columns?.length ? selectList(columns, engine) : undefined, {
             off: NOT_HELD,
           }),
           copyItem(
             "SELECT statement",
-            columns?.length ? selectStatement(tableName(undefined, schema, name), columns) : undefined,
+            columns?.length
+              ? selectStatement(tableName(undefined, schema, name, engine), columns, engine)
+              : undefined,
             {
               off: NOT_HELD,
             },
@@ -141,6 +161,7 @@ function readAgain(profileId: string, object: DbObject, tab: ObjectTab | undefin
   const database = dbView(profileId, object.key.db);
   return {
     label: "Read again",
+    icon: "refresh" as const,
     keys: "F5",
     off: !tab ? "It is read when you open it" : database && noRead(database),
     run: () => tab && void readObject(tab),

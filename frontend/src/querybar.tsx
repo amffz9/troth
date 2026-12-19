@@ -15,11 +15,11 @@ import { counted, shownKeys } from "./words";
 export const modes: Record<TransactionMode, { label: string; why: string }> = {
   ask: {
     label: "Ask before keeping changes",
-    why: "Troth opens a transaction for data changes. SQL that commits explicitly and some MySQL or MariaDB statements can commit immediately.",
+    why: "Auto-commit is off for data changes. Troth opens a transaction. SQL that commits explicitly and some MySQL or MariaDB statements can commit immediately.",
   },
   each: {
     label: "Keep each change at once",
-    why: "Every statement is kept as soon as it has run. It cannot be rolled back.",
+    why: "Auto-commit is on. Every statement is kept as soon as it has run. It cannot be rolled back.",
   },
   manual: {
     label: "Manual",
@@ -59,7 +59,7 @@ function RunButton(props: { tab: QueryTab }) {
         disabled={run.stopping}
         onClick={() => void stopQuery(tab)}
       >
-        <Icon name="stop" /> {run.stopping ? "Stopping…" : "Stop"}
+        <Icon name="stop" /> {run.stopping ? "Stopping…" : "Stop"} <Elapsed since={Date.parse(run.began)} />
       </button>
     );
   const { from, to } = selectionOf(tab);
@@ -71,7 +71,9 @@ function RunButton(props: { tab: QueryTab }) {
       class="btn primary"
       title={`${shownKeys("Ctrl+Enter")}. Runs what is selected, or else everything`}
       disabled={isOff}
-      onClick={() => void runQuery(tab)}
+      onClick={(event) => {
+        if (event.detail < 2) void runQuery(tab);
+      }}
     >
       <Icon name="play" /> {from < to ? "Run: selection" : "Run"}
     </button>
@@ -120,7 +122,12 @@ function ModeButton(props: { tab: QueryTab; transaction: TransactionView }) {
       groups: [
         (Object.keys(modes) as TransactionMode[]).map((value) => ({
           label: modes[value].label,
-          note: "",
+          note:
+            value === "each"
+              ? "Auto-commit on"
+              : value === "ask"
+                ? "Auto-commit off for changes"
+                : "Explicit transaction",
           choice: "radio" as const,
           on: value === mode,
           run: () => void setTransactionMode(tab, value),

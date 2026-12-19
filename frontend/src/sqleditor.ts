@@ -11,11 +11,26 @@ import {
   completionStatus,
   startCompletion,
 } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
+import {
+  redo,
+  undo,
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentLess,
+  indentMore,
+} from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { EditorState, type Extension, Prec } from "@codemirror/state";
-import { EditorView, highlightSpecialChars, keymap, lineNumbers, type ViewUpdate } from "@codemirror/view";
+import {
+  EditorView,
+  drawSelection,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  type ViewUpdate,
+} from "@codemirror/view";
 import { editorTheme } from "./editortheme";
 import { errorMarks, type ErrorMark, showErrors, sqlColours } from "./sqlmarks";
 import { suggest, type SuggestionOption, suggestionParts } from "./suggestions";
@@ -83,6 +98,19 @@ export const selectAllText = (tab: QueryTab) => selectInText(tab, 0, tab.editor.
 
 // ---- on the page ------------------------------------------------------------------
 
+export function editHistory(tab: QueryTab, forward: boolean) {
+  const view = viewOfTab(tab);
+  if (view) (forward ? redo : undo)(view);
+}
+
+export function replaceSelection(tab: QueryTab, before: EditorState, text: string) {
+  const view = viewOfTab(tab);
+  if (!view || view.state.doc !== before.doc || !view.state.selection.eq(before.selection)) return false;
+  view.dispatch(view.state.replaceSelection(text));
+  view.focus();
+  return true;
+}
+
 /** Puts the text of a tab into an element. Returns what takes it out again. */
 export function mountEditor(tab: QueryTab, host: HTMLElement): () => void {
   const root = host.attachShadow({ mode: "open" });
@@ -131,6 +159,7 @@ const indentation = [
 
 const extensions: Extension = [
   lineNumbers(),
+  drawSelection(),
   history(),
   highlightSpecialChars(), // a name cannot hide or turn the text around it
   bracketMatching(),

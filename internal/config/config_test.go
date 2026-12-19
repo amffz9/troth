@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,36 @@ func openStore(t *testing.T, dir string) *Store {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestNamedProfileVisibilityMigration(t *testing.T) {
+	dir := t.TempDir()
+	store := openStore(t, dir)
+	p := testProfile("named")
+	p.OnlyLoadNamed = true
+	for _, visible := range []bool{true, false} {
+		p.ShowUnselected = visible
+		if err := store.Commit(Change{Profile: &p}); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := openStore(t, dir).Profile(p.ID)
+		if got.ShowUnselected != visible {
+			t.Fatalf("visibility changed after restart: %+v", got)
+		}
+	}
+	path := filepath.Join(dir, stateFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := regexp.MustCompile(`,\s*"showUnselected"\s*:\s*false`).ReplaceAllString(string(data), "")
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := openStore(t, dir).Profile(p.ID)
+	if !got.ShowUnselected || !got.OnlyLoadNamed {
+		t.Fatalf("legacy profile lost visible databases: %+v", got)
+	}
 }
 
 func TestProfilesAndDatabasesRoundTrip(t *testing.T) {

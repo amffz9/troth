@@ -5,7 +5,8 @@ import type { State } from "./store";
 import { openMenuFor } from "./menu";
 import { rowMenu } from "./explorermenu";
 import { rowDomId } from "./domids";
-import { classIcon, Icon } from "./icons";
+import { explorerSelection } from "./treerows";
+import { classIcon, Icon, type IconName } from "./icons";
 import { connectionState, databaseState, type ItemState } from "./states";
 import { argumentsOf, hasSpecial, vis } from "./text";
 import { activateRow, toggle } from "./treeactions";
@@ -109,6 +110,16 @@ function rowFace(row: Row, appState: State): Face {
         isOld: !!state?.old,
         end: (
           <>
+            {explorerSelection(connection) && (
+              <span
+                class="t-accent"
+                role="img"
+                aria-label="Filtered databases"
+                title="Showing selected databases only. Right-click the connection and choose databases."
+              >
+                <Icon name="filter" />
+              </span>
+            )}
             <Access inFull readOnly={!profile.allowChanges} tag={profile.tag} />
             {profile.tlsPolicy === "trust-unverified" && <span class="word t-bad">not verified</span>}
             <Word state={state} row={row} />
@@ -175,13 +186,31 @@ const holdsOldNames = (row: GroupRow | ObjRow) =>
 
 const readingNames: ItemState = { word: "reading…", tone: "info", why: "Its names are being read." };
 
+const wordIcons: Record<string, IconName> = {
+  "not connected": "plug",
+  "not read": "folder",
+  "not known yet": "search",
+  checking: "waiting",
+  "connecting…": "waiting",
+  "reading…": "refresh",
+  "certificate refused": "certificate",
+  "certificate changed": "certificate",
+  "login refused": "key",
+  blocked: "lock",
+  stale: "history",
+};
+
+function stateIcon(state: ItemState): IconName {
+  return wordIcons[state.word] ?? (state.tone === "bad" ? "error" : state.tone === "warn" ? "warn" : "info");
+}
+
 function Word(props: { state: ItemState | undefined; row: Row }) {
   const { state } = props;
   if (!state) return null;
   const wait = state.tone === "info" ? shownWait(rowPlace(props.row)) : undefined;
   return (
-    <span class={`word t-${state.tone}`}>
-      <Icon name={state.tone === "bad" ? "error" : state.tone === "warn" ? "warn" : "info"} />
+    <span class={`word t-${state.tone}`} title={vis(state.word)}>
+      <Icon name={stateIcon(state)} />
       <span>
         {vis(state.word)} {wait && <Since since={wait.since} />}
       </span>

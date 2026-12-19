@@ -267,6 +267,10 @@ func (e *Engine) CloseQuery(ctx context.Context, id api.QueryID, discard bool) e
 		e.mu.Unlock()
 		return nil
 	}
+	if !discard && found.busy != idle {
+		e.mu.Unlock()
+		return errBusy
+	}
 	if found.transaction != nil && !discard {
 		e.mu.Unlock()
 		return errOpenChange

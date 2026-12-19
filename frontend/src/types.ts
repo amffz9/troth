@@ -46,6 +46,7 @@ export interface Profile {
   engine: string;
   host: string;
   port: number;
+  explicitTLSName?: boolean;
   tlsName?: string;
   tlsPolicy: TLSPolicy;
   pinnedCert?: string;
@@ -57,6 +58,7 @@ export interface Profile {
   tag?: string;
   namedDatabases?: string[] | null;
   onlyLoadNamed?: boolean;
+  showUnselected?: boolean;
   refreshMode?: "manual" | "focus";
   /** The database file, for an engine that opens a file. */
   file?: string;

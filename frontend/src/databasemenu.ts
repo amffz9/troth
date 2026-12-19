@@ -7,18 +7,24 @@ import { copyItem, copyMenu, detailsItem, accessItem, noRead, noServer, queryIte
 import { assistantsItem } from "./mcpActions";
 import { loadNames } from "./nameActions";
 import { newQuery } from "./queryActions";
-import { bracketed } from "./sqlnames";
+import { identifier } from "./sqlnames";
 import { newTableItem } from "./changemenu";
 import type { ConnectionView, DatabaseView } from "./types";
 
 export function databaseMenu(connection: ConnectionView, database: DatabaseView): Menu {
-  const { id, label } = connection.profile;
+  const { id, label, engine = "sqlserver" } = connection.profile;
+  const quoted = identifier(database.name, engine);
   const place = { profile: id, db: database.id };
   return {
     head: { title: database.name, place: label, readOnly: database.readOnly, tag: database.tag },
     groups: [
       [
-        { label: "Open overview", keys: "Ctrl+Enter", run: () => openOverview(id, database.id) },
+        {
+          label: "Open overview",
+          icon: "database" as const,
+          keys: "Ctrl+Enter",
+          run: () => openOverview(id, database.id),
+        },
         ...reading(connection, database),
       ],
       [queryItem("New query", database, () => newQuery(place)), newTableItem(id, database.id)],
@@ -26,8 +32,8 @@ export function databaseMenu(connection: ConnectionView, database: DatabaseView)
       [
         copyMenu(
           copyItem("Name", database.name, { keys: "Ctrl+C" }),
-          copyItem("Name in brackets", bracketed(database.name)),
-          copyItem("USE statement", `USE ${bracketed(database.name)};`),
+          copyItem(engine === "sqlserver" ? "Name in brackets" : "Quoted name", quoted),
+          ...(["sqlserver", "mysql"].includes(engine) ? [copyItem("USE statement", `USE ${quoted};`)] : []),
         ),
         detailsItem(place),
       ],
@@ -47,11 +53,12 @@ function reading(connection: ConnectionView, database: DatabaseView): MenuItem[]
   const off = noRead(database);
   return [
     {
+      icon: "refresh",
       label: database.names.state === "not-loaded" ? "Read the names" : "Read the names again",
       keys: "F5",
       off,
       run: () => void loadNames(id, database.id),
     },
-    { label: "Verify", off, run: () => void openVerify(id, database.id) },
+    { label: "Verify", icon: "check" as const, off, run: () => void openVerify(id, database.id) },
   ];
 }

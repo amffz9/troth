@@ -211,7 +211,7 @@ export function duplicateConnection(profile: Profile) {
 }
 
 /** Opens the form of a saved connection, optionally at its password. */
-export function editConnection(profileId: string, focus?: "password") {
+export function editConnection(profileId: string, focus?: "password" | "databases") {
   const connection = conn(profileId);
   if (!connection) return;
   const { profile } = connection;
@@ -233,13 +233,28 @@ export function editConnection(profileId: string, focus?: "password") {
     confirmDelete: false,
     focus,
     swatchChosen: true,
-    portTyped: true,
+    portTyped:
+      !!profile.port && profile.port !== (engineOf(profile.engine) ?? conn(profileId)?.engine)?.defaultPort,
   });
   void loadEngines();
 }
 
 /** Saves the form, and then connects if asked. Asks first if a read-only connection would allow changes. */
 export function saveConnection(tab: ConnectionTab, andConnect: boolean) {
+  if (tab.busy) return;
+  const file = engineOf(tab.draft.engine)?.fileBased ?? tab.draft.engine === "sqlite";
+  if (tab.idleEnabled && !tab.draft.idleMinutes.trim()) {
+    tab.error = "An idle time in minutes is required.";
+    tab.focus = "idle";
+    changed();
+    return;
+  }
+  if (!(file ? tab.draft.file : tab.draft.host).trim()) {
+    tab.focus = file ? "file" : "host";
+    tab.error = file ? "A database file is required." : "An address is required.";
+    changed();
+    return;
+  }
   const saved = tab.profile ? conn(tab.profile)?.profile : undefined;
   askBeforeAllowingChanges(
     {
@@ -261,10 +276,20 @@ async function save(tab: ConnectionTab, andConnect: boolean) {
   // typed from here on belongs to the next save, never to this connection.
   const { password: typedPassword, removeStoredPassword, draft: submitted } = tab;
   const submittedText = JSON.stringify(submitted);
+  const previous = tab.profile ? conn(tab.profile) : undefined;
+  const keepPassword =
+    previous?.storedPassword &&
+    !tab.savePassword &&
+    !removeStoredPassword &&
+    previous.profile.engine === submitted.engine &&
+    previous.profile.host === submitted.host.trim() &&
+    previous.profile.port === Number(submitted.port) &&
+    previous.profile.user === submitted.user.trim() &&
+    !submitted.windowsAuth;
   const reply = await invoke<ConnectionView>("saveConnection", {
     input: {
       profile: profileOf(tab.draft, !!engineOf(tab.draft.engine)?.fileBased),
-      password: tab.password,
+      password: keepPassword ? "" : tab.password,
       savePassword: tab.savePassword,
       removeStoredPassword,
     },
@@ -299,7 +324,13 @@ async function save(tab: ConnectionTab, andConnect: boolean) {
 
 /** Connects with the typed password, which comes back into the form only if that failed. */
 export async function connectFromTab(tab: ConnectionTab, typedPassword = tab.password) {
-  if (!tab.profile) return;
+  if (!tab.profile || tab.busy) return;
+  if (conn(tab.profile)?.needsPassword && !typedPassword) {
+    tab.error = "A password is needed to connect.";
+    tab.focus = "password";
+    changed();
+    return;
+  }
   tab.busy = true;
   tab.error = undefined;
   if (tab.password === typedPassword) tab.password = "";
@@ -315,6 +346,7 @@ export async function connectFromTab(tab: ConnectionTab, typedPassword = tab.pas
 }
 
 export async function deleteConnection(tab: ConnectionTab) {
+  if (tab.busy) return;
   if (!tab.profile) {
     closeTab(tab);
     return;
@@ -325,7 +357,10 @@ export async function deleteConnection(tab: ConnectionTab) {
     focusSoon(() => document.getElementById("keep-connection"));
     return;
   }
+  tab.busy = true;
+  changed();
   const reply = await invoke("deleteConnection", { profile: tab.profile });
+  tab.busy = false;
   if (reply.error) {
     tab.error = reply.error;
     tab.confirmDelete = false;

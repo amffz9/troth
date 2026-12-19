@@ -1,6 +1,6 @@
 // A database that is not the one seen before under its name (design §3.3): what
 // was remembered beside what answers now, and accepting it.
-import { acceptAll } from "./databaseActions";
+import { acceptAll, openAttention } from "./databaseActions";
 import { disconnect } from "./connectionActions";
 import { dateTime } from "./text";
 import type { ConnectionView, DatabaseEvidence, DatabaseView } from "./types";
@@ -32,12 +32,17 @@ export function DifferentDatabase(props: { connection: ConnectionView; database:
           </tr>
         </thead>
         <tbody>
-          <Evidence label="GUID" before={before} now={now} valueOf={({ guid }) => guid ?? "not visible"} />
+          <Evidence
+            label={connection.profile.engine === "sqlserver" ? "GUID" : "Database identifier"}
+            before={before}
+            now={now}
+            valueOf={({ guid }) => guid ?? "not visible"}
+          />
           <Evidence
             label="Created"
             before={before}
             now={now}
-            valueOf={({ createDate }) => createDate.replace("T", " ")}
+            valueOf={({ createDate }) => dateTime(createDate)}
           />
           <Evidence
             label="Server name"
@@ -69,9 +74,7 @@ export function DifferentDatabase(props: { connection: ConnectionView; database:
               {`Accept the one created ${dateTime(now.createDate)}`}
             </Btn>
             {others.length > 1 && (
-              <Btn onClick={() => void acceptAll(connection, others)}>
-                {`Accept all ${others.length} on ${label}`}
-              </Btn>
+              <Btn onClick={openAttention}>{`Review all ${others.length} on ${label}`}</Btn>
             )}
             <Btn onClick={() => void disconnect(id)}>{`Disconnect ${label}`}</Btn>
           </>

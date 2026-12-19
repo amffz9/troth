@@ -4,7 +4,7 @@
 import { invoke } from "./bridge";
 import { focusSoon } from "./focus";
 import { ask } from "./questions";
-import { rememberClosed, saveQueriesNow } from "./savedQueries";
+import { MOST_CLOSED, rememberClosed, saveQueriesNow } from "./savedQueries";
 import { EDITOR_ID } from "./sqleditor";
 import { activeTab, changed, isOpen, placeId, type QueryTab, state, type Tab, tabPlace } from "./store";
 import { leavingPage } from "./trail";
@@ -32,26 +32,34 @@ export function openTab(tab: Tab, at = state.tabs.length) {
   const previewBefore = isPreview(tab)
     ? tabsIn(placeOfTab(tab)).find((open) => open.kind === tab.kind && isPreview(open))
     : undefined;
-  if (previewBefore) {
+  if (previewBefore?.kind === "query" && isUnfinished(previewBefore)) {
+    keepTab(previewBefore);
+    state.tabs.splice(at, 0, tab);
+  } else if (previewBefore) {
     leavingPage();
-    letGo(previewBefore);
+    state.recent = state.recent.filter((item) => item !== previewBefore);
+    letGo(previewBefore, false);
     state.tabs.splice(state.tabs.indexOf(previewBefore), 1, tab);
   } else state.tabs.splice(at, 0, tab);
   activate(tab.id);
 }
 
-export function activate(id: string) {
+export function activate(id: string, focusRow?: "tabs" | "places") {
   leavingPage();
   state.active = id;
   state.area = "content";
   changed();
-  focusPageSoon();
+  if (focusRow)
+    focusSoon(() =>
+      document.querySelector<HTMLElement>(focusRow === "tabs" ? ".tab.on [role=tab]" : ".place.here"),
+    );
+  else focusPageSoon();
 }
 
 /** Goes to a place, and there to the tab that was used last. */
-export function goToTabsOf(place: string) {
+export function goToTabsOf(place: string, stayInRow = false) {
   const tab = usedLast(tabsIn(place));
-  if (tab) activate(tab.id);
+  if (tab) activate(tab.id, stayInRow ? "places" : undefined);
 }
 
 /** Makes a preview stay. */
@@ -95,8 +103,8 @@ export async function askToCloseWindow() {
   else closeWindow();
 }
 
-export const isUnfinished = ({ held }: QueryTab) =>
-  !!held?.transaction.open || held?.run?.state === "running";
+export const isUnfinished = ({ held, startingRun }: QueryTab) =>
+  !!startingRun || !!held?.transaction.open || held?.run?.state === "running";
 
 function askToDiscard(queries: QueryTab[], run: () => void) {
   const titles = queries.map((query) => query.title).join(", ");
@@ -115,6 +123,7 @@ function askToDiscard(queries: QueryTab[], run: () => void) {
 function closeAtOnce(tabs: Tab[]) {
   for (const tab of tabs) {
     state.closed.push({ tab, index: state.tabs.indexOf(tab) });
+    if (state.closed.length > MOST_CLOSED) state.closed.shift();
     if (tab.kind === "query") rememberClosed(tab);
     letGo(tab);
   }
@@ -125,15 +134,24 @@ function closeAtOnce(tabs: Tab[]) {
 
 /** Closes tabs that are not to be opened again, nor their texts kept: see forgetQueriesOf. */
 export function dropTabs(tabs: Tab[]) {
-  tabs.forEach(letGo);
+  tabs.forEach((tab) => letGo(tab));
   removeTabs((tab) => tabs.includes(tab));
 }
 
 /** Tells the core that nobody looks at it any more, so that it need not keep it. */
-function letGo(tab: Tab) {
+function letGo(tab: Tab, discard = true) {
   if (tab.kind === "object") void invoke("closeObject", { profile: tab.profile, key: tab.key });
   if (tab.kind === "query" && tab.query !== undefined) {
-    void invoke("closeQuery", { query: tab.query, discard: true });
+    const closing = invoke("closeQuery", { query: tab.query, discard });
+    if (!discard) {
+      void closing.then(({ error }) => {
+        if (!error || state.tabs.includes(tab)) return;
+        tab.isPreview = false;
+        state.tabs.push(tab);
+        changed();
+      });
+      return;
+    }
     Object.assign(tab, { query: undefined, held: undefined }); // only the text can come back
   }
   forgetMarks(tab);
@@ -165,9 +183,12 @@ export function removeTabs(isGone: (tab: Tab) => boolean) {
 // ---- moving along the row ------------------------------------------------------
 
 /** The next or previous tab of the place that is open, in the order they stand. */
-export function goToNextTab(direction: 1 | -1) {
+export function goToNextTab(direction: 1 | -1, stayInRow = false) {
   const active = activeTab();
   if (!active) return;
   const row = tabsIn(placeOfTab(active));
-  activate(row[(row.indexOf(active) + direction + row.length) % row.length].id);
+  activate(
+    row[(row.indexOf(active) + direction + row.length) % row.length].id,
+    stayInRow ? "tabs" : undefined,
+  );
 }

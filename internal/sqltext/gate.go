@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// The gate looks at a text before it is sent. On a live database it lets only
+// The gate looks at a text before it is sent. On a read-only database it lets only
 // statements pass that read. It names what it knows to be harmless and refuses
 // the rest, because a list of harmful statements is never complete.
 //
@@ -81,15 +81,15 @@ func notReading(statement Statement) (Finding, bool) {
 		switch {
 		case word == "":
 		case neverOnLive[word] && !isMemberName(statement.Tokens, i):
-			return at(token, "%s is not sent to a live database. Troth sends only statements that read.", word), true
+			return at(token, "%s is not sent to a read-only database. Troth sends only statements that read.", word), true
 		case locksOthersOut[word] && standsInBrackets(statement.Tokens, i):
-			return at(token, "The hint %s can hold up other people's work, so it is not sent to a live database.", word), true
+			return at(token, "The hint %s can hold up other people's work, so it is not sent to a read-only database.", word), true
 		case movesSequence(statement.Tokens, i):
-			return at(token, "NEXT VALUE FOR moves a sequence on, so it is not sent to a live database."), true
+			return at(token, "NEXT VALUE FOR moves a sequence on, so it is not sent to a read-only database."), true
 		}
 	}
 	if !readingStarts[statement.First] {
-		return at(first, "%s is not among the statements that Troth knows to only read, so it is not sent to a live database.", first.Text), true
+		return at(first, "%s is not among the statements that Troth knows to only read, so it is not sent to a read-only database.", first.Text), true
 	}
 	if statement.First == "SET" {
 		return badSetting(statement)
@@ -123,7 +123,7 @@ func badSetting(statement Statement) (Finding, bool) {
 	if setting.Kind == Variable || harmlessSettings[strings.ToUpper(setting.Text)] {
 		return Finding{}, false
 	}
-	return at(setting, "SET %s is not sent to a live database.", setting.Text), true
+	return at(setting, "SET %s is not sent to a read-only database.", setting.Text), true
 }
 
 // changing are the keywords of statements that change data or structure. EXEC is

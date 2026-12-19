@@ -6,7 +6,7 @@ import { refetchConnections, refetchWarnings } from "./heldViews";
 import { say, sayError } from "./messages";
 import { placeName } from "./places";
 import { ask } from "./questions";
-import { conn, dbView, type Place } from "./store";
+import { conn, dbView, type Place, state } from "./store";
 import type { Access, ConnectionView } from "./types";
 import { accessWord } from "./words";
 
@@ -60,6 +60,7 @@ export async function setDatabaseTag(place: Required<Pick<Place, "profile" | "db
     settings: { access: database.ownAccess, tag: tag.trim() },
   });
   if (reply.error) sayError(reply.error);
+
   await refetchConnections();
 }
 
@@ -84,5 +85,10 @@ async function put({ profile, db }: Place, access: Access): Promise<boolean> {
         });
   if (reply.error) sayError(reply.error);
   await Promise.all([refetchConnections(), refetchWarnings()]);
+  if (!reply.error && db === undefined) {
+    for (const tab of state.tabs)
+      if (tab.kind === "connection" && tab.profile === profile)
+        tab.draft.allowChanges = access === "writable";
+  }
   return !reply.error;
 }

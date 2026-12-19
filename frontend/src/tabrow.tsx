@@ -31,7 +31,7 @@ export function TabRow(props: { appState: State }) {
         aria-label="Open here"
         onKeyDown={(event) => {
           if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-          goToNextTab(event.key === "ArrowRight" ? 1 : -1);
+          goToNextTab(event.key === "ArrowRight" ? 1 : -1, true);
           event.preventDefault();
         }}
       >

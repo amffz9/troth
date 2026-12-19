@@ -1,7 +1,7 @@
 // The window: the explorer at the left, what is open beside it, the details at
 // the right and the status line (design §7). Each part reads the shared state
 // and draws it.
-import { useEffect, useLayoutEffect } from "preact/hooks";
+import { useEffect, useLayoutEffect, useErrorBoundary } from "preact/hooks";
 import { AttentionPage } from "./attentionpage";
 import { CertificatePage } from "./certificatepage";
 import { CommandPalette } from "./commandpalette";
@@ -127,7 +127,7 @@ function Page(props: { appState: State }) {
       {...name}
       onKeyDown={(event) => handlePageKey(event, event.currentTarget)}
       onContextMenu={(event) => {
-        if (tab && !(event.target as Element).matches("input")) openMenuFor(event, pageMenu(tab));
+        if (tab && !(event.target as Element).matches("input,textarea")) openMenuFor(event, pageMenu(tab));
       }}
       onFocusIn={() => {
         if (state.area === "content" && !state.explorerOpen) return;
@@ -136,9 +136,23 @@ function Page(props: { appState: State }) {
         changed();
       }}
     >
-      {tab ? <PageOf key={tab.id} tab={tab} /> : <NothingOpen appState={props.appState} />}
+      {tab ? <SafePage key={tab.id} tab={tab} /> : <NothingOpen appState={props.appState} />}
     </div>
   );
+}
+
+function SafePage(props: { tab: Tab }) {
+  const [error, reset] = useErrorBoundary();
+  if (error)
+    return (
+      <div role="alert" class="page">
+        This page could not be displayed.{" "}
+        <button class="btn" type="button" onClick={reset}>
+          Try again
+        </button>
+      </div>
+    );
+  return <PageOf tab={props.tab} />;
 }
 
 function PageOf(props: { tab: Tab }) {

@@ -16,7 +16,7 @@ import (
 	"troth/internal/shell"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 func main() { os.Exit(run(os.Args[1:])) }
 
