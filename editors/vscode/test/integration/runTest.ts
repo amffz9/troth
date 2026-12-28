@@ -23,7 +23,8 @@ function installedVSCode(): string {
 async function vscodeExecutable(): Promise<{ exe: string; which: string }> {
   try {
     const exe = await Promise.race([
-      downloadAndUnzipVSCode({ cachePath: path.join(extensionRoot, '.vscode-test'), version: 'stable' }),
+      // TROTH_VSCODE_VERSION names a release, such as one already in .vscode-test, so nothing is fetched.
+      downloadAndUnzipVSCode({ cachePath: path.join(extensionRoot, '.vscode-test'), version: process.env.TROTH_VSCODE_VERSION || 'stable' }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('download timed out')), 180_000)),
     ]);
     return { exe, which: 'downloaded stable VS Code' };

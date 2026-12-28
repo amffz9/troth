@@ -75,6 +75,41 @@ test('unbound folder: status is unbound with action bind-folder, status bar says
   assert.match(api.statusText(), /^Troth \u00b7 Not bound/);
 });
 
+/** The coloured words of a document, as "word:kind", from Troth's semantic tokens. */
+async function colours(doc: vscode.TextDocument): Promise<string[]> {
+  const legend = await vscode.commands.executeCommand<vscode.SemanticTokensLegend>('vscode.provideDocumentSemanticTokensLegend', doc.uri);
+  const tokens = await vscode.commands.executeCommand<vscode.SemanticTokens>('vscode.provideDocumentSemanticTokens', doc.uri);
+  if (!legend || !tokens) return [];
+  const out: string[] = [];
+  let line = 0;
+  let char = 0;
+  for (let i = 0; i < tokens.data.length; i += 5) {
+    line += tokens.data[i]!;
+    char = tokens.data[i] === 0 ? char + tokens.data[i + 1]! : tokens.data[i + 1]!;
+    const word = doc.getText(new vscode.Range(line, char, line, char + tokens.data[i + 2]!));
+    out.push(word + ':' + legend.tokenTypes[tokens.data[i + 3]!]);
+  }
+  return out;
+}
+
+test('unbound folder: SQL in a PHP string is coloured, with no database behind it', async (_api, unbound) => {
+  const editor = await open(php(unbound));
+  const got = await until('colours', async () => {
+    const c = await colours(editor.document);
+    return c.length ? c : undefined;
+  });
+  assert.deepEqual(got, ['SELECT:keyword', 'FROM:keyword', 'AS:keyword', 'JOIN:keyword', 'ON:keyword', '=:operator']);
+});
+
+test('unbound folder: a SQL file is coloured', async (_api, unbound) => {
+  const editor = await open(sql(unbound));
+  const got = await until('colours', async () => {
+    const c = await colours(editor.document);
+    return c.length ? c : undefined;
+  });
+  assert.deepEqual(got, ['SELECT:keyword', 'FROM:keyword', 'AS:keyword']);
+});
+
 test('unbound folder: completion in a PHP string returns no names', async (api, unbound) => {
   const editor = await open(php(unbound));
   const labels = await complete(editor.document.uri, afterDot(editor.document, 'SELECT o.'));
