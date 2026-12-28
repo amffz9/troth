@@ -203,3 +203,27 @@ test("cursor execution uses only the statement under the cursor", { skip }, asyn
   const [{ input }] = await wire.calls("runQuery");
   assert.equal(input.text.slice(input.from, input.to), "SELECT 42");
 });
+test("pages held out of sight are fetched again after a row changes", { skip }, async (t) => {
+  const { page, wire } = await windowFor(t);
+  await expandBilling(page);
+  await page.rowKey("Customers", null, { exact: true });
+  await page.press("Enter", ["Alt"]);
+  await page.waitFor("document.querySelector('.run-end') && document.querySelector('#marked-cell')");
+  await page.eval("document.getElementById('result-grid').focus()");
+  await page.press("End", ["Ctrl"]);
+  const froms = async () => (await wire.calls("queryRows")).map((args) => args.rows.from);
+  await page.waitFor("window.__wire.calls.some(c => c.method === 'queryRows' && c.args.rows.from > 0)");
+  const last = Math.max(...(await froms()));
+  await page.press("Home", ["Ctrl"]);
+  await page.press("ArrowRight");
+  const before = (await froms()).length;
+  await page.press("F2");
+  await page.waitFor("document.activeElement.id==='cell-field'");
+  await page.type("changed@example.org");
+  await page.press("Enter");
+  await page.waitFor("window.__wire.calls.some(c => c.method === 'editRow')");
+  // The last page is far out of sight, and find, filter and sort still need it.
+  await page.waitFor(
+    `window.__wire.calls.filter(c => c.method === 'queryRows').slice(${before}).some(c => c.args.rows.from === ${last})`,
+  );
+});

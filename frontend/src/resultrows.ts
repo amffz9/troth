@@ -96,17 +96,36 @@ function heldRows(tab: QueryTab, run: QueryRun): HeldRows {
   } else if (held.changes !== changes) {
     held.changes = changes;
     for (const page of held.pages.values()) page.isOld = true;
+    void fetchOldPages(tab, held);
   }
   return held;
+}
+
+/**
+ * Fetches anew every page that was held when a row changed, one after another.
+ * Find, filter and sort work on the held pages (loadedRows), so without this
+ * they would see only the pages that came into sight since the change.
+ */
+async function fetchOldPages(tab: QueryTab, held: HeldRows) {
+  for (const id of [...held.pages.keys()]) {
+    if (!isOpen(tab) || heldOf.get(tab) !== held) return;
+    const page = held.pages.get(id);
+    if (!page?.isOld || page.isComing || page.error !== undefined) continue;
+    const [result, number] = id.split(" ").map(Number);
+    await fetchPage(tab, held, result, number);
+  }
 }
 
 async function fetchPage(tab: QueryTab, held: HeldRows, result: number, number: number) {
   const id = `${result} ${number}`;
   const before = held.pages.get(id);
   held.pages.set(id, { rows: before?.rows ?? [], cut: before?.cut ?? new Map(), isComing: true });
+  const changesAsked = held.changes;
   const reply = await ask(tab, held.run, result, number * PAGE, PAGE);
   if (!isOpen(tab) || heldOf.get(tab) !== held) return; // it has run again meanwhile
   held.pages.set(id, {
+    // A row that changed while the page was on its way makes the page old again.
+    isOld: held.changes !== changesAsked || undefined,
     rows: reply.value?.rows ?? before?.rows ?? [],
     cut: new Map((reply.value?.cut ?? []).map(({ row, column, length }) => [`${row} ${column}`, length])),
     isComing: false,
