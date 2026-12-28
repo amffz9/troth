@@ -239,8 +239,10 @@ ORDER BY ic.object_id, ic.index_id, ic.index_column_id`
 // detailStorageSQL returns where the table (index 0 or 1) and each index are
 // stored: filegroup or partition scheme with its columns, and the data
 // compression used by any partition. Plain COLUMNSTORE compression is implied
-// by the index type and is left out; COLUMNSTORE_ARCHIVE is not. STRING_AGG
-// orders its input, so both passes produce the same text.
+// by the index type and is left out; COLUMNSTORE_ARCHIVE is not. Both lists
+// are ordered, so both passes produce the same text. They are joined with
+// FOR XML PATH, because STRING_AGG is a syntax error before SQL Server 2017
+// and, with WITHIN GROUP, in a database below compatibility level 110.
 const detailStorageSQL = `SELECT
   CAST(i.object_id AS int) AS owner_id,
   CAST(i.index_id AS int) AS index_id,
@@ -248,13 +250,17 @@ const detailStorageSQL = `SELECT
   CAST(ds.name AS nvarchar(128)) AS data_space,
   CAST(ds.type AS varchar(2)) AS data_space_type,
   CAST(ds.is_default AS bit) AS data_space_is_default,
-  CAST((SELECT STRING_AGG(COL_NAME(pc.object_id, pc.column_id), N', ') WITHIN GROUP (ORDER BY pc.partition_ordinal)
+  CAST(STUFF((SELECT N', ' + COL_NAME(pc.object_id, pc.column_id)
         FROM sys.index_columns AS pc
-        WHERE pc.object_id = i.object_id AND pc.index_id = i.index_id AND pc.partition_ordinal > 0) AS nvarchar(4000)) AS partition_columns,
-  CAST((SELECT STRING_AGG(pz.compression, N', ') WITHIN GROUP (ORDER BY pz.compression)
+        WHERE pc.object_id = i.object_id AND pc.index_id = i.index_id AND pc.partition_ordinal > 0
+        ORDER BY pc.partition_ordinal
+        FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS nvarchar(4000)) AS partition_columns,
+  CAST(STUFF((SELECT N', ' + pz.compression
         FROM (SELECT DISTINCT p.data_compression_desc AS compression
               FROM sys.partitions AS p
-              WHERE p.object_id = i.object_id AND p.index_id = i.index_id AND p.data_compression_desc NOT IN (N'NONE', N'COLUMNSTORE')) AS pz) AS nvarchar(400)) AS compression
+              WHERE p.object_id = i.object_id AND p.index_id = i.index_id AND p.data_compression_desc NOT IN (N'NONE', N'COLUMNSTORE')) AS pz
+        ORDER BY pz.compression
+        FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS nvarchar(400)) AS compression
 FROM sys.indexes AS i
 LEFT JOIN sys.data_spaces AS ds ON ds.data_space_id = i.data_space_id
 WHERE i.object_id IN (@ids) AND i.is_hypothetical = 0
