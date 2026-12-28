@@ -47,6 +47,8 @@ func (in where) unprovenWhy(source *sqltext.Source, object m.Object) string {
 	}
 	why := ""
 	switch {
+	case in.tableID != "":
+		return "" // the server named the table (tableWithID)
 	case in.searchPath == nil:
 		why = "Troth does not know this session's search_path at this point of the text"
 	case !in.isFirstInBatch:
@@ -58,6 +60,40 @@ func (in where) unprovenWhy(source *sqltext.Source, object m.Object) string {
 	}
 	return fmt.Sprintf("The SELECT names %s without its schema, and %s. Write %s to change its rows.",
 		object.Name, why, objectShown(object.Schema, object.Name))
+}
+
+// tableReadFrom returns the id of the one table that the server says the
+// columns were read from, or "" if it says none or more than one. A column
+// that was worked out has none and does not count.
+func tableReadFrom(columns []m.QueryColumn) string {
+	id := ""
+	for _, column := range columns {
+		switch {
+		case column.TableID == "" || column.TableID == id:
+		case id == "":
+			id = column.TableID
+		default:
+			return ""
+		}
+	}
+	return id
+}
+
+// tableWithID finds the table or view that the server read, by its id, among
+// the names that are held. It must have the name that was written: if it has
+// not, or is not there, the names are older than what the server has now.
+func tableWithID(names *m.NamesAndEdges, id, name, written, database string) (m.Object, string) {
+	for _, object := range names.Objects {
+		isTableOrView := object.Key.Class == m.ClassTable || object.Key.Class == m.ClassView
+		if object.Key.ID != id || !isTableOrView {
+			continue
+		}
+		if !strings.EqualFold(object.Name, name) {
+			break
+		}
+		return object, ""
+	}
+	return m.Object{}, fmt.Sprintf("The server read %s from a table that is not among the names that were read in %s. They may be old: read them again.", written, database)
 }
 
 func containsTemporarySchema(searchPath []string) bool {

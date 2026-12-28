@@ -181,10 +181,11 @@ an edit or an open transaction.
   if so, it stays open for you to commit or roll back. MySQL and MariaDB
   cannot be asked that, so there what such a function writes is kept at once;
   for such work choose the transaction before every statement.
-  On PostgreSQL a table written without its schema is the one the session's
-  `search_path` leads to. Troth follows the path as it was when the text began,
-  so rows read after another statement of the same text, or while the session
-  has temporary tables, are shown but not changed; write `schema.table` there.
+  On PostgreSQL the server says which table it read a result from, and Troth
+  goes by that: rows of a table written without its schema can be changed
+  whatever the session's `search_path` is. If that table is not among the
+  names Troth has read (one made since, or a temporary one), the rows are
+  shown and not changed, so no change can reach another table of that name.
 - **In a read-only database** only statements that read are sent, judged by
   the engine's own reading of the text; what Troth cannot place with certainty
   is refused. You can run reads without approving the session. The query bar

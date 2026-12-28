@@ -129,14 +129,27 @@ func walkOtherSchema(t *testing.T, troth *tool, server engineServer, tab api.Que
 		t.Errorf("the change reached public.customers: %q", got)
 	}
 
-	// A path set in the same text is not followed: the rows are shown only.
+	// A path set in the same text is not followed, and need not be: the
+	// server says which table it read, and that is the one in public.
 	ran = troth.runText(tab, "SET search_path TO public; SELECT id, name, code FROM customers ORDER BY id")
 	commitIfOpen(ran)
 	last := ran.Run.Results[len(ran.Run.Results)-1]
-	if last.Source != nil && last.Source.Fixed == "" {
-		t.Errorf("rows read after a SET in the same text can be changed: %+v", last.Source)
+	if last.Source == nil || last.Source.Object.Schema != "public" || last.Source.Fixed != "" {
+		t.Errorf("rows read after a SET in the same text: %s, %+v", last.NoSource, last.Source)
+	}
+
+	// A table made since the names were read stands first on the path. Troth
+	// does not know it, so the rows are not taken for those of the table it
+	// knows, and no change can reach that one.
+	server.exec(t, "CREATE SCHEMA unseen", "CREATE TABLE unseen.customers (LIKE public.customers)",
+		"INSERT INTO unseen.customers SELECT * FROM public.customers")
+	commitIfOpen(troth.runText(tab, "SET search_path TO unseen, public"))
+	ran = troth.runText(tab, "SELECT id, name, code FROM customers ORDER BY id")
+	if source := ran.Run.Results[0].Source; source != nil {
+		t.Errorf("rows of a table Troth has not read are traced to %s.%s", source.Object.Schema, source.Object.Name)
 	}
 	commitIfOpen(troth.runText(tab, "RESET search_path"))
+	server.exec(t, "DROP SCHEMA unseen CASCADE")
 }
 
 // walkWritingFunction calls a function that writes from a SELECT, on

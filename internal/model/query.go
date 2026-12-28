@@ -126,6 +126,10 @@ type QueryColumn struct {
 	Name    string `json:"name"`
 	Type    string `json:"type"`    // as it is written in SQL, such as nvarchar(50)
 	Numeric bool   `json:"numeric"` // shown to the right
+	// TableID is the engine's id of the table or view that the server read
+	// the column from, as ObjectKey.ID has it; "" where the server does not
+	// say, or for a value that was worked out. PostgreSQL says it.
+	TableID string `json:"-"`
 }
 
 // QueryValue is one value as exact text, or nil for NULL.

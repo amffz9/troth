@@ -100,6 +100,9 @@ type where struct {
 	// For a PostgreSQL name written without its schema (source_postgres.go).
 	searchPath     []string // of the session when the batch began; nil if not known
 	isFirstInBatch bool     // nothing of the batch ran before the statement
+	// tableID is the id of the one table that the server says it read the
+	// result's columns from; "" if it did not say, or named several.
+	tableID string
 }
 
 // sourceOf traces a result to its table, or says why it cannot.
@@ -109,6 +112,7 @@ func sourceOf(statement sqltext.Statement, columns []m.QueryColumn, in where) (*
 	if why != "" {
 		return nil, why
 	}
+	in.tableID = tableReadFrom(columns)
 	neighbour, object, outline, why := in.find(source.Parts)
 	if why != "" {
 		return nil, why
@@ -222,6 +226,14 @@ func (in where) find(parts []string) (Neighbour, m.Object, m.Outline, string) {
 		if followed := in.schemasOfSearchPath(); followed != nil {
 			schemas = followed // where this session looks, and in its order
 		}
+	}
+	if in.tableID != "" {
+		// The server itself said which table it read: no path has to be followed.
+		object, why := tableWithID(held.Names, in.tableID, name, written, neighbour.Name)
+		if why != "" {
+			return neighbour, m.Object{}, m.Outline{}, why
+		}
+		return neighbour, object, held.Names.Outlines[object.Key], ""
 	}
 	for _, schema := range schemas {
 		if object, ok := objectNamed(held.Names, schema, name); ok {

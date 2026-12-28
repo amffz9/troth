@@ -74,3 +74,44 @@ func TestCapitalsTwin(t *testing.T) {
 		t.Errorf("capitalsTwin of distinct names = %q", got)
 	}
 }
+
+// PostgreSQL says which table it read a result's columns from. That is
+// proof where the search path is none: after another statement, with
+// temporary tables, with a path that Troth does not know.
+func TestServerNamesTheTable(t *testing.T) {
+	cases := []struct {
+		name       string
+		searchPath []string
+		text       string
+	}{
+		{"a statement runs before it", []string{"pg_catalog", "dbo"}, "SELECT 1; SELECT * FROM Orders"},
+		{"the session has temporary tables", []string{"pg_temp_3", "pg_catalog", "dbo"}, "SELECT * FROM Orders"},
+		{"the path is not known", nil, "SELECT * FROM Orders"},
+		{"the path leads elsewhere", []string{"pg_catalog", "elsewhere"}, "SELECT * FROM Orders"},
+	}
+	for _, c := range cases {
+		w, server, id := salesWorld(t)
+		server.tableID = "1" // dbo.Orders in sales()
+		w.set(func() { w.kind, w.searchPath = m.EnginePostgres, c.searchPath })
+		results := w.run(id, c.text).Run.Results
+		result := results[len(results)-1]
+		if result.Source == nil || result.Source.Fixed != "" || result.Source.Object.Name != "Orders" {
+			t.Errorf("%s: not traced to dbo.Orders with rows to change: %s %+v", c.name, result.NoSource, result.Source)
+		}
+	}
+}
+
+// The server read another table than the one the names give for what was
+// written: one made since the names were read, or a temporary one. Its rows
+// are not traced to the table that Troth knows, so no change can reach that.
+func TestServerReadAnotherTable(t *testing.T) {
+	for _, tableID := range []string{"777", "2"} { // unknown, and dbo.Customers
+		w, server, id := salesWorld(t)
+		server.tableID = tableID
+		w.set(func() { w.kind, w.searchPath = m.EnginePostgres, []string{"pg_catalog", "dbo"} })
+		result := w.run(id, "SELECT * FROM Orders").Run.Results[0]
+		if result.Source != nil || !strings.Contains(result.NoSource, "not among the names") {
+			t.Errorf("table %s: traced to %+v, %q", tableID, result.Source, result.NoSource)
+		}
+	}
+}

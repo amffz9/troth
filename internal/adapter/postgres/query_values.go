@@ -158,6 +158,9 @@ func (q *querySession) describeColumns(ctx context.Context, fields []pgproto3.Fi
 	var unknown [][2]int64
 	for i, field := range fields {
 		columns[i].Name = string(field.Name)
+		if field.TableOID != 0 {
+			columns[i].TableID = strconv.FormatUint(uint64(field.TableOID), 10)
+		}
 		name, numeric, ok := builtinName(field.DataTypeOID, field.TypeModifier)
 		if ok {
 			columns[i].Type, columns[i].Numeric = name, numeric

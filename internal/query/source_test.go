@@ -46,6 +46,9 @@ func sales() *m.NamesAndEdges {
 // changed rows, as many as set; a SELECT with WHERE finds the order 1002 with
 // the total that the last UPDATE wrote.
 type ordersServer struct {
+	// tableID, if set, is where the server says it read the columns of a
+	// SELECT from, as PostgreSQL does (m.QueryColumn.TableID).
+	tableID string
 	changes int64
 	total   string
 	heard   []string
@@ -55,6 +58,9 @@ func (s *ordersServer) answer(database string, statement sqltext.Statement, text
 	s.heard = append(s.heard, text)
 	value := func(text string) m.QueryValue { return &text }
 	columns := []m.QueryColumn{{Name: "Id", Type: "int"}, {Name: "CustomerId", Type: "int"}, {Name: "Total", Type: "decimal(12,2)"}, {Name: "Stamp", Type: "binary(8)"}}
+	for i := range columns {
+		columns[i].TableID = s.tableID
+	}
 	switch statement.First {
 	case "SELECT":
 		if strings.Contains(text, "@x =") {
