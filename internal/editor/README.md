@@ -183,7 +183,7 @@ literal.
 
 Server to client, notification:
 
-- `troth/statusChanged` `{"reason":"grants"|"catalog"|"rules"|"link", "state"?: "running"|"not-running"|"restart-needed", "message"?: "..."}`. Ask `troth/status` again.
+- `troth/statusChanged` `{"reason":"grants"|"catalog"|"rules"|"link", "state"?: "running"|"not-running", "message"?: "..."}`. Ask `troth/status` again. The proxy looks for Troth every second and says when it comes and goes; nothing is restarted. The proxy of Troth 0.5.1 or older could also say `restart-needed`, which the plugins still answer by restarting it.
 
 Client to server, notification:
 

@@ -165,7 +165,7 @@ type InitializeResult struct {
 
 // LinkStatus says whether Troth itself is reachable.
 type LinkStatus struct {
-	State   string `json:"state"` // running | not-running | restart-needed
+	State   string `json:"state"` // running | not-running (a proxy of Troth 0.5.1 or older also said restart-needed)
 	Message string `json:"message"`
 }
 

@@ -213,6 +213,7 @@ class TrothProjectService(private val project: Project) : Disposable {
     private fun onStatusChanged(state: String?, message: String?) {
         val s = session ?: return
         if (state != null) setLink(TrothStatus.local(state, message ?: ""))
+        // Only the proxy of Troth 0.5.1 or older says this: a newer one offers everything from the start.
         if (state == "restart-needed") {
             val now = System.currentTimeMillis()
             if (now - lastRestartAsked > 30_000) {

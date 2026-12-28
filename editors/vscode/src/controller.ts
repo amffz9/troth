@@ -386,6 +386,7 @@ export class Troth implements vscode.Disposable {
     if (p.state) {
       this.linkState = p.state;
       this.linkMessage = p.message ?? '';
+      // Only the proxy of Troth 0.5.1 or older says this: a newer one offers everything from the start.
       if (p.state === 'restart-needed') {
         void vscode.window.showInformationMessage('Troth is running now. Restart the language server to get names.', 'Restart').then((c) => c && this.restart());
       }
