@@ -39,6 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import troth.jetbrains.highlight.TrothColours
 import troth.jetbrains.protocol.CompletionAnswer
 import troth.jetbrains.protocol.ConnectionClosed
 import troth.jetbrains.protocol.ExecutableLocator
@@ -81,6 +82,7 @@ class TrothProjectService(private val project: Project) : Disposable {
     @Volatile private var disposed = false
     @Volatile private var disconnected = false
     @Volatile private var folders: List<WorkspaceFolder> = emptyList()
+    private val colours = TrothColours(project, this)
     private val exits = ArrayDeque<Long>()
     @Volatile private var lastRestartAsked = 0L
 
@@ -117,6 +119,7 @@ class TrothProjectService(private val project: Project) : Disposable {
             override fun rootsChanged(event: ModuleRootEvent) = rootsChanged()
         })
         ApplicationManager.getApplication().messageBus.connect(this).subscribe(TrothSettingsListener.TOPIC, TrothSettingsListener { before, after ->
+            if (before.colour != after.colour) colourOpen()
             when {
                 before.executablePath != after.executablePath || before.demo != after.demo || before.spaceTrigger != after.spaceTrigger -> restart()
                 before.builders != after.builders || before.fullNames != after.fullNames -> session?.configure(TrothSettings.get().options())
@@ -193,6 +196,7 @@ class TrothProjectService(private val project: Project) : Disposable {
                 for ((uri, d) in open) s.didOpen(uri, d.language, d.version, d.document.text)
             }
         }
+        colourOpen()
         setLink(TrothStatus.local(s.linkState, s.linkMessage))
         refreshAll()
     }
@@ -397,7 +401,20 @@ class TrothProjectService(private val project: Project) : Disposable {
     // --- documents -----------------------------------------------------------
 
     private fun track(file: VirtualFile) {
-        ReadAction.runBlocking<RuntimeException> { synchronized(docLock) { trackLocked(file)?.let { (uri, d) -> session?.didOpen(uri, d.language, d.version, d.document.text) } } }
+        ReadAction.runBlocking<RuntimeException> {
+            synchronized(docLock) {
+                val (uri, d) = trackLocked(file) ?: return@synchronized
+                val s = session ?: return@synchronized
+                s.didOpen(uri, d.language, d.version, d.document.text)
+                colours.colour(s, uri, d.file, d.document)
+            }
+        }
+    }
+
+    /** Colours every open document again: the connection is new, or the setting changed. */
+    private fun colourOpen() {
+        val s = session ?: return
+        for ((uri, d) in open) colours.colour(s, uri, d.file, d.document)
     }
 
     private fun trackLocked(file: VirtualFile): Pair<String, OpenDoc>? {
@@ -449,6 +466,7 @@ class TrothProjectService(private val project: Project) : Disposable {
             val start = TrothFiles.position(doc, event.offset)
             val range = Positions.rangeBeforeChange(start, event.oldFragment)
             s.didChange(entry.key, d.version, range, event.newFragment.toString())
+            colours.colour(s, entry.key, d.file, d.document)
         }
     }
 

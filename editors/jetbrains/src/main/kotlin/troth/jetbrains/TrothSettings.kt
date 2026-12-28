@@ -29,6 +29,12 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
         /** Automatic suggestions from Troth in SQL files, where the IDE may have its own SQL support. */
         var autoSql: Boolean = false
 
+        /**
+         * Who colours SQL: [COLOUR_AUTO] is Troth where the IDE has no SQL
+         * support of its own, [COLOUR_ALWAYS] Troth everywhere, [COLOUR_NEVER] not Troth.
+         */
+        var colour: String = COLOUR_AUTO
+
         /** Query builder methods that take SQL, one per line as `method:argument:kind`. */
         var builders: String = ""
         var fullNames: Boolean = false
@@ -47,6 +53,7 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
     val demo: Boolean get() = state.demo
     val autoPhp: Boolean get() = state.autoPhp
     val autoSql: Boolean get() = state.autoSql
+    val colour: String get() = state.colour
 
     fun options(): TrothOptions = TrothOptions(TrothOptions.parseBuilders(state.builders), state.spaceTrigger, state.fullNames)
 
@@ -58,6 +65,10 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
     }
 
     companion object {
+        const val COLOUR_AUTO = "auto"
+        const val COLOUR_ALWAYS = "always"
+        const val COLOUR_NEVER = "never"
+
         fun get(): TrothSettings = ApplicationManager.getApplication().getService(TrothSettings::class.java)
 
         fun copy(s: State) = State().also {
@@ -65,6 +76,7 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
             it.demo = s.demo
             it.autoPhp = s.autoPhp
             it.autoSql = s.autoSql
+            it.colour = s.colour
             it.builders = s.builders
             it.fullNames = s.fullNames
             it.spaceTrigger = s.spaceTrigger

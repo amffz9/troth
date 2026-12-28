@@ -125,6 +125,12 @@ class RealServerTest {
 
     private fun <T> get(r: JsonRpc.Request, read: (Any?) -> T): T = read(r.future.get(20, TimeUnit.SECONDS))
 
+    /** What Troth colours in a document, as "text:type". */
+    private fun colours(s: TrothSession, uri: String, text: String): String {
+        val data = get(s.semanticTokens(uri)) { troth.jetbrains.protocol.SemanticTokens.dataOf(it) }
+        return troth.jetbrains.protocol.SemanticTokens.decode(text, data, s.tokenTypes).joinToString(" ") { text.substring(it.start, it.end) + ":" + it.type }
+    }
+
     private fun errorOf(r: JsonRpc.Request): Int = try {
         r.future.get(20, TimeUnit.SECONDS)
         fail("expected an error")
@@ -188,6 +194,8 @@ class RealServerTest {
         val text = "SELECT o.\nFROM Orders o"
         s.didOpen(sqlUri, "sql", 1, text)
         assertTrue(get(s.completion(sqlUri, Position(0, 9), true)) { CompletionAnswer.fromJson(it) }.items.isEmpty())
+        // SQL is coloured while Troth is not running: the proxy reads the text itself.
+        assertEquals("SELECT:keyword FROM:keyword", colours(s, sqlUri, text))
         val notRunning = get(s.status(sqlUri)) { TrothStatus.fromJson(it)!! }
         assertEquals("not-running", notRunning.state)
         assertEquals("start-troth", notRunning.action)
@@ -245,6 +253,8 @@ class RealServerTest {
         s.didOpen(phpUri, "php", 1, phpText)
         assertTrue(get(s.completion(phpUri, Position(1, 17), false)) { CompletionAnswer.fromJson(it) }.items.isEmpty())
         assertEquals("php", get(s.status(phpUri)) { TrothStatus.fromJson(it)!! }.language)
+        // Colours need no approval: this folder still waits for one.
+        assertEquals("SELECT:keyword FROM:keyword", colours(s, phpUri, phpText))
 
         // --- The user approves the request in Troth. -----------------------------
         // The devserver build serves the window's own call protocol on loopback;

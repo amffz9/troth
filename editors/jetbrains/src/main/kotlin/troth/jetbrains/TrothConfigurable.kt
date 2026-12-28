@@ -2,11 +2,20 @@ package troth.jetbrains
 
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.ui.DialogPanel
+import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.bindItem
+import com.intellij.ui.dsl.builder.toNullableProperty
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.dsl.builder.rows
+
+private val colourLabels = mapOf(
+    TrothSettings.COLOUR_AUTO to "Where the IDE does not colour it",
+    TrothSettings.COLOUR_ALWAYS to "Always",
+    TrothSettings.COLOUR_NEVER to "Never",
+)
 
 /** Settings | Tools | Troth. Application level only. */
 class TrothConfigurable : BoundConfigurable("Troth") {
@@ -35,6 +44,13 @@ class TrothConfigurable : BoundConfigurable("Troth") {
                     .comment("Takes effect when the connection restarts.")
             }
         }
+        group("Colours") {
+            row("Colour SQL with Troth:") {
+                comboBox(listOf(TrothSettings.COLOUR_AUTO, TrothSettings.COLOUR_ALWAYS, TrothSettings.COLOUR_NEVER), SimpleListCellRenderer.create("") { colourLabels[it] ?: it })
+                    .bindItem(edited::colour.toNullableProperty())
+                    .comment("Keywords, text, numbers and comments in SQL files and in SQL inside PHP strings. Needs no database.")
+            }
+        }
         group("PHP query builders") {
             row {
                 textArea().bindText(edited::builders).rows(4).align(AlignX.FILL)
@@ -53,6 +69,7 @@ class TrothConfigurable : BoundConfigurable("Troth") {
             demo = edited.demo
             autoPhp = edited.autoPhp
             autoSql = edited.autoSql
+            colour = edited.colour
             spaceTrigger = edited.spaceTrigger
             builders = edited.builders
             fullNames = edited.fullNames

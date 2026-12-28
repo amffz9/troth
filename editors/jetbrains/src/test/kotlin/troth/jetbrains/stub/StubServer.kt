@@ -32,6 +32,7 @@ private var completionDelay = 0L
 
 const val STUB_COLUMN = "TrothStubColumn"
 const val STUB_DOLLAR = "Total\$"
+val STUB_TOKEN_TYPES = listOf("string", "keyword")
 const val STUB_OBJECT = "troth://object/p1/d1/dbo/Orders"
 
 fun main(args: Array<String>) {
@@ -116,11 +117,13 @@ private fun request0(method: String, params: Any?, at: Pair<String, Position>?):
                 "completionProvider" to mapOf("triggerCharacters" to listOf("."), "resolveProvider" to true),
                 "hoverProvider" to true,
                 "definitionProvider" to true,
+                "semanticTokensProvider" to mapOf("legend" to mapOf("tokenTypes" to STUB_TOKEN_TYPES, "tokenModifiers" to emptyList<String>()), "full" to true),
             ),
             "serverInfo" to mapOf("name" to "troth-stub"),
             "troth" to mapOf("state" to "running", "message" to "stub"),
         )
         "shutdown" -> null
+        "textDocument/semanticTokens/full" -> mapOf("data" to keywordTokens(docs[params.obj().child("textDocument").str("uri")] ?: ""))
         "textDocument/completion" -> completion(at)
         "completionItem/resolve" -> params
         "textDocument/hover" -> if (wordAt(at) == STUB_COLUMN) {
@@ -136,6 +139,22 @@ private fun request0(method: String, params: Any?, at: Pair<String, Position>?):
         "troth/configure" -> emptyMap<String, Any?>()
         else -> throw ResponseError(ResponseError.METHOD_NOT_FOUND, "stub does not offer $method")
     }
+}
+
+/**
+ * The stub's colouring: every SELECT and FROM is a keyword, as the five
+ * numbers a token has in LSP. The real colouring is Troth's.
+ */
+private fun keywordTokens(text: String): List<Int> {
+    val data = ArrayList<Int>()
+    var last = Position(0, 0)
+    for (match in Regex("SELECT|FROM").findAll(text)) {
+        val at = Positions.positionAt(text, match.range.first)
+        val deltaStart = if (at.line == last.line) at.character - last.character else at.character
+        data += listOf(at.line - last.line, deltaStart, match.value.length, STUB_TOKEN_TYPES.indexOf("keyword"), 0)
+        last = at
+    }
+    return data
 }
 
 private fun status() = mapOf(

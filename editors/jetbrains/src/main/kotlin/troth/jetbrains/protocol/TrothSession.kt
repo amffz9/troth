@@ -92,6 +92,10 @@ class TrothSession(
         else -> throw ResponseError(ResponseError.METHOD_NOT_FOUND, "the Troth plugin does not offer $method")
     }
 
+    /** The names of the token types Troth colours with, in the order its answers count them; none if it does not colour. */
+    @Volatile var tokenTypes: List<String> = emptyList()
+        private set
+
     fun initialize(processId: Long, clientName: String, clientVersion: String, folders: List<WorkspaceFolder>, options: TrothOptions, timeoutMillis: Long = 15_000): Map<String, Any?>? {
         val params = linkedMapOf(
             "processId" to processId,
@@ -105,12 +109,15 @@ class TrothSession(
                     "completion" to linkedMapOf("dynamicRegistration" to true, "completionItem" to linkedMapOf("snippetSupport" to false, "labelDetailsSupport" to true)),
                     "hover" to linkedMapOf("dynamicRegistration" to true, "contentFormat" to listOf("markdown", "plaintext")),
                     "definition" to linkedMapOf("dynamicRegistration" to true),
+                    "semanticTokens" to linkedMapOf("dynamicRegistration" to false, "requests" to linkedMapOf("full" to true),
+                        "formats" to listOf("relative"), "multilineTokenSupport" to false, "overlappingTokenSupport" to false),
                 ),
                 "workspace" to linkedMapOf("workspaceFolders" to true),
             ),
             "initializationOptions" to options.toJson(),
         )
         val result = rpc.request("initialize", params).future.get(timeoutMillis, TimeUnit.MILLISECONDS).obj()
+        tokenTypes = result.child("capabilities").child("semanticTokensProvider").child("legend")?.get("tokenTypes").list().filterIsInstance<String>()
         val troth = result.child("troth")
         troth.str("state")?.let { linkState = it }
         troth.str("message")?.let { linkMessage = it }
@@ -148,6 +155,9 @@ class TrothSession(
 
     fun completion(uri: String, p: Position, invoked: Boolean): JsonRpc.Request =
         rpc.request("textDocument/completion", at(uri, p) + mapOf("context" to if (invoked) mapOf("triggerKind" to 1) else mapOf("triggerKind" to 2, "triggerCharacter" to ".")))
+
+    /** The colours of the SQL in a document, to read with [SemanticTokens] and [tokenTypes]. */
+    fun semanticTokens(uri: String): JsonRpc.Request = rpc.request("textDocument/semanticTokens/full", mapOf("textDocument" to mapOf("uri" to uri)))
 
     fun hover(uri: String, p: Position): JsonRpc.Request = rpc.request("textDocument/hover", at(uri, p))
 
