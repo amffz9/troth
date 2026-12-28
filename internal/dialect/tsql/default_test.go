@@ -14,6 +14,9 @@ func TestSameDefault(t *testing.T) {
 		{"(N'It''s')", "N'it''s'", false},
 		{"(N'It''s')", "n'It''s'", true},
 		{"((1))", "((2))", false},
+		{"('a b')", "'ab'", false},
+		{"('a  b')", "( 'a  b' )", true},
+		{"(getdate ( ))", "GETDATE()", true},
 	}
 	for _, c := range cases {
 		if got := sameDefault(c.a, c.b); got != c.same {

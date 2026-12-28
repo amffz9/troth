@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"troth/internal/change"
 	m "troth/internal/model"
@@ -315,30 +316,32 @@ func bracketed(expression string) string {
 }
 
 // sameDefault compares two defaults, without the brackets SQL Server adds.
-// Letter case counts only inside a text in quotes: 'abc' is another default
-// than 'ABC', and getdate() the same as GETDATE().
+// Letter case and spaces count only inside a text in quotes: 'abc' is
+// another default than 'ABC' or 'a bc', and getdate() the same as GETDATE ( ).
 func sameDefault(a, b string) bool {
 	strip := func(text string) string {
-		text = strings.Join(strings.Fields(text), "")
+		text = plainOutsideQuotes(text)
 		for strings.HasPrefix(text, "(") && strings.HasSuffix(text, ")") && change.ExpressionProblem(text[1:len(text)-1]) == "" {
 			text = text[1 : len(text)-1]
 		}
-		return lowerOutsideQuotes(text)
+		return text
 	}
 	return strip(a) == strip(b)
 }
 
-// lowerOutsideQuotes lower-cases what is not within single quotes.
-func lowerOutsideQuotes(text string) string {
+// plainOutsideQuotes lower-cases what is not within single quotes and takes
+// the spaces out of it. What is within quotes stays as it is.
+func plainOutsideQuotes(text string) string {
 	var out strings.Builder
 	quoted := false
 	for _, r := range text {
 		if r == '\'' {
 			quoted = !quoted // a doubled quote leaves and enters again, which is the same
 		}
-		if quoted {
+		switch {
+		case quoted:
 			out.WriteRune(r)
-		} else {
+		case !unicode.IsSpace(r):
 			out.WriteString(strings.ToLower(string(r)))
 		}
 	}
