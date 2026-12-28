@@ -112,6 +112,8 @@ func (c *Core) readFailedLocked(profile *profileState, database *databaseState, 
 		reason = database.availabilityMessage
 	case m.ErrDeadline:
 		reason = "no answer within the limit: " + modelErr.Message
+	case m.ErrOther:
+		reason += notUnderstoodHint(profile, modelErr)
 	}
 	c.failUnitLocked(unit, reason, false)
 	unit.notOpen = kind == m.ErrNotReady

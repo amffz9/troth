@@ -262,3 +262,24 @@ func TestEvictionCoversSources(t *testing.T) {
 		t.Fatalf("%d units held, limit 2", held)
 	}
 }
+
+// A server that does not understand Troth's own read is mostly one of a
+// version Troth is not written for, and the reason says so with the version.
+func TestReadTheServerDoesNotUnderstandSaysSo(t *testing.T) {
+	f := newFixture(t, readOnly)
+	f.catalog.FailNext("names", &m.Error{Kind: m.ErrOther, Code: 207, Message: "Invalid column name 'is_sparse'."})
+
+	failed := f.loadNames(f.profileID, f.billingID)
+
+	reason := reasonsText(failed.Database.Names.Mark)
+	for _, want := range []string{"Invalid column name", "did not understand a read that Troth wrote", "version 16.00.1000"} {
+		if !strings.Contains(reason, want) {
+			t.Errorf("the reason lacks %q: %s", want, reason)
+		}
+	}
+
+	f.catalog.FailNext("names", &m.Error{Kind: m.ErrOther, Code: 229, Message: "The SELECT permission was denied."})
+	if reason := reasonsText(f.loadNames(f.profileID, f.billingID).Database.Names.Mark); strings.Contains(reason, "did not understand") {
+		t.Errorf("a denied permission is not a version problem: %s", reason)
+	}
+}
