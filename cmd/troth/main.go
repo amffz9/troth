@@ -17,7 +17,7 @@ import (
 	"troth/internal/update"
 )
 
-const version = "0.5.0"
+const version = "0.5.1"
 
 func main() { os.Exit(run(os.Args[1:])) }
 
