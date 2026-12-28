@@ -58,7 +58,12 @@ describe("The page of a database", { skip }, () => {
 
   it("leads to what in it deserves a look, by keyboard", async () => {
     await command(page, "Open overview", "Billing, billing-dev");
-    await page.waitFor(`document.querySelector('.overview .link')`);
+    // What deserves a look is listed as it becomes known: wait for the row the keys are to reach.
+    await page.waitFor(
+      `document.querySelector('.overview [data-row] .link')?.textContent.includes('Discounts')`,
+      8000,
+      "Discounts first among what to look at",
+    );
     await page.eval(`document.getElementById('panel').focus()`);
     await page.press("ArrowDown");
     await page.press("Enter");
