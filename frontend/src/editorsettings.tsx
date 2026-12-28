@@ -2,7 +2,7 @@
 // for the user, and the approved ones with what they are bound to. What each
 // state means, and every refusal, comes from the program (internal/editor/lsp).
 import { useEffect, useState } from "preact/hooks";
-import { engineOf, loadEngines } from "./connectionActions";
+import { connect, engineOf, loadEngines, newConnection } from "./connectionActions";
 import {
   approveRequest,
   dismissRequest,
@@ -108,14 +108,19 @@ function RequestItem(props: { request: EditorRequest; granted: boolean; conns: C
       {props.conns.length ? (
         <TargetPicker id={`request-${request.id}`} target={chosen} conns={props.conns} onChange={setTarget} />
       ) : (
-        <p class="field-hint">Add a connection first: a folder is approved for one of its databases.</p>
+        <>
+          <p class="field-hint">Add a connection first: a folder is approved for one of its databases.</p>
+          <div class="actions">
+            <Btn onClick={newConnection}>New connection</Btn>
+          </div>
+        </>
       )}
       <div class="actions">
         <Btn
           cls="primary"
           about={vis(requestWords(request))}
-          disabled={!chosen}
-          onClick={() => chosen && void approveRequest(request, chosen)}
+          disabled={!chosen?.database}
+          onClick={() => chosen?.database && void approveRequest(request, chosen)}
         >
           Approve
         </Btn>
@@ -339,9 +344,12 @@ function BindForm(props: {
   );
 }
 
+/** Where a choice starts: the first open connection's first database, else the first connection, still without one. */
 const firstTarget = (conns: ConnectionView[]): EditorTarget | undefined => {
-  const connection = conns.find((one) => one.databases?.length);
-  return connection && { profile: connection.profile.id, database: connection.databases![0].id, also: [] };
+  const connection = conns.find((one) => one.databases?.length) ?? conns[0];
+  return (
+    connection && { profile: connection.profile.id, database: connection.databases?.[0]?.id ?? "", also: [] }
+  );
 };
 
 /**
@@ -366,6 +374,11 @@ function TargetPicker(props: {
     const first = conns.find((one) => one.profile.id === profile)?.databases?.[0];
     props.onChange({ profile, database: first?.id ?? "", also: [] });
   };
+  // A connection opened from here lists its databases a moment later: the first is then the choice.
+  const firstDatabase = databases[0]?.id;
+  useEffect(() => {
+    if (target && !target.database && firstDatabase) props.onChange({ ...target, database: firstDatabase });
+  }, [target?.profile, firstDatabase]);
   return (
     <div class="editors-target">
       <SelectField
@@ -384,6 +397,12 @@ function TargetPicker(props: {
           target && props.onChange({ ...target, database, also: [...also].filter((id) => id !== database) })
         }
       />
+      {connection && !databases.length && (
+        <div class="editors-closed">
+          <span class="field-hint">This connection is not open, so its databases are not listed.</span>
+          <Btn onClick={() => void connect(connection.profile.id)}>Open connection</Btn>
+        </div>
+      )}
       {crossDatabase && others.length > 0 && target && (
         <FurtherDatabases
           id={props.id}

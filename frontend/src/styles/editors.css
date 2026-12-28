@@ -81,6 +81,13 @@
 .editors-also {
   flex-basis: 100%;
 }
+.editors-closed {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 .editors-also-tools {
   display: flex;
   flex-wrap: wrap;
