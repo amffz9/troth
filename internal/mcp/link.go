@@ -132,6 +132,9 @@ func (l *Listener) run() {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			// An error that stays, such as no file descriptor left, must not
+			// keep a processor busy.
+			time.Sleep(100 * time.Millisecond)
 			continue
 		}
 		l.conns.Add(1)

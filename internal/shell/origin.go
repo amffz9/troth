@@ -24,6 +24,12 @@ import (
 // windowsHost is the host under which Wails serves the page on Windows.
 const windowsHost = "wails.localhost"
 
+// callPath is where the page calls the core. The page always sends a POST
+// there. Wails itself would also take a GET with the call in the address,
+// which a foreign page can send without an Origin, as the source of a picture
+// for example; so anything but a POST is refused before Wails sees it.
+const callPath = "/wails/runtime"
+
 // ownPagesOnly refuses requests to the program that other pages make. goos is
 // the platform, a parameter so every platform's rule can be tested on any.
 func ownPagesOnly(goos string, next http.Handler) http.Handler {
@@ -40,11 +46,16 @@ func ownPagesOnly(goos string, next http.Handler) http.Handler {
 // view sets the Origin header itself; no page can change or remove it.
 func fromOwnPage(goos string, r *http.Request) bool {
 	origin := r.Header.Get("Origin")
+	if r.URL.Path == callPath && r.Method != http.MethodPost {
+		return false
+	}
 	if goos == "windows" {
 		// Wails also serves hosts that only begin with wails.localhost, so the
 		// host is compared whole. A script file or other read from the page
 		// itself has no Origin; only a POST can call the core, and that has one.
-		if r.Host != windowsHost {
+		// The call is in the body of that POST, never in the address: only
+		// WebKitGTK is known to move it there.
+		if r.Host != windowsHost || (r.URL.Path == callPath && r.URL.RawQuery != "") {
 			return false
 		}
 		if origin == "" {

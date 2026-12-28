@@ -24,7 +24,7 @@ const (
 	releasesList = "https://api.github.com/repos/amffz9/troth/releases?per_page=20"
 
 	longestWait  = 10 * time.Second
-	longestReply = 1 << 20 // bytes; the list is far smaller
+	longestReply = 8 << 20 // bytes; the list holds the notes of every release, and is far smaller
 )
 
 // Status is what one check found.
