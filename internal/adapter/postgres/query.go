@@ -390,6 +390,25 @@ func (q *querySession) Begin(ctx context.Context) error {
 	return err
 }
 
+// wroteSQL is true once the open transaction has written: only then has
+// PostgreSQL given it a number.
+const wroteSQL = `SELECT pg_catalog.txid_current_if_assigned() IS NOT NULL AS wrote`
+
+// WroteInTransaction implements model.WriteAsker. A transaction that has
+// failed cannot be asked; that is returned as an error.
+func (q *querySession) WroteInTransaction(ctx context.Context) (bool, error) {
+	sets, err := q.ask(ctx, wroteSQL)
+	if err != nil {
+		return false, err
+	}
+	if len(sets) != 1 || len(sets[0].rows) != 1 {
+		return false, invalidRead("whether the transaction has written came back in another form")
+	}
+	f := fieldsOf("wrote", sets[0], 0)
+	wrote := f.flag("wrote")
+	return wrote, f.err
+}
+
 // Commit ends the transaction. A transaction that has failed cannot be
 // committed: PostgreSQL answers COMMIT by rolling it back, which is reported
 // as an error, because nothing was kept.

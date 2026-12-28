@@ -39,6 +39,10 @@ type run struct {
 	// server was last asked about the transaction.
 	commits, rollsBack, catches bool
 
+	// probing is set while Troth holds a transaction open around a text that
+	// does not look like a change, to see whether it is one (unseen.go).
+	probing bool
+
 	// What the statements that ran changed of structure, and where
 	// (structure.go).
 	target    Target
@@ -390,6 +394,7 @@ func (e *Engine) settle(ctx context.Context, tab *tab, on *run, session *openSes
 	err := runErr
 	if !isLost(runErr) {
 		askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleWithin)
+		e.endProbe(askCtx, tab, on, session)
 		place, err = session.Place(askCtx)
 		cancel()
 	}

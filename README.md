@@ -170,10 +170,13 @@ an edit or an open transaction.
   Troth does not send a text that goes on changing after it in the same batch,
   because that would be kept without asking. A rollback does not take back what
   `NEXT VALUE FOR` or an identity column has counted.
-  Whether a statement changes anything is judged by its text. On PostgreSQL,
-  MySQL and MariaDB a `SELECT` that calls a function of yours which writes
-  looks like a read, so what it writes is kept at once; for such work choose
-  the transaction before every statement.
+  Whether a statement changes anything is judged by its text. A `SELECT` that
+  calls a function of yours which writes looks like a read. On PostgreSQL
+  Troth sends a read that calls anything inside a transaction and asks the
+  server afterwards whether it wrote: if not, the transaction ends unseen, and
+  if so, it stays open for you to commit or roll back. MySQL and MariaDB
+  cannot be asked that, so there what such a function writes is kept at once;
+  for such work choose the transaction before every statement.
   On PostgreSQL a table written without its schema is the one the session's
   `search_path` leads to. Troth follows the path as it was when the text began,
   so rows read after another statement of the same text, or while the session

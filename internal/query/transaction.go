@@ -73,6 +73,8 @@ func (e *Engine) beginIfWanted(ctx context.Context, session *openSession, receiv
 		why = "This can change data, so Troth opened a transaction."
 	case mode == api.ManualTransaction && (!beginsTransaction(batch.Statements[0]) || use.uncovered):
 		why = "Transaction opened."
+	case mode == api.AskBeforeKeeping && mayWriteUnseen(session, batch, use):
+		return e.beginProbe(ctx, session, receiver.run)
 	default:
 		return nil
 	}

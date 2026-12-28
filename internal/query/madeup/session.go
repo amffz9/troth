@@ -33,6 +33,9 @@ type Session struct {
 	// Fails, if set, may refuse any statement, also those the session
 	// answers itself, with an error of the server.
 	Fails func(text string) *m.QueryMessage
+	// Wrote, if set, makes the session one that can be asked whether its
+	// open transaction has written (m.WriteAsker), and is the answer.
+	Wrote func() bool
 	// SearchPath, if set, gives the session's place its search path
 	// (m.QueryPlace.SearchPath), as a PostgreSQL session reports it.
 	SearchPath func() []string
@@ -109,6 +112,15 @@ func (s *Session) Commit(ctx context.Context) error {
 }
 func (s *Session) Rollback(ctx context.Context) error {
 	return s.transact(ctx, "rollback", func() { s.open = 0 })
+}
+
+// WroteInTransaction implements m.WriteAsker. Nothing was written unless
+// Wrote says so.
+func (s *Session) WroteInTransaction(ctx context.Context) (bool, error) {
+	if err := s.send(ctx, "wrote?"); err != nil {
+		return false, err
+	}
+	return s.Wrote != nil && s.Wrote(), nil
 }
 
 func (s *Session) transact(ctx context.Context, text string, change func()) error {

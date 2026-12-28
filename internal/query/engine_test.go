@@ -35,6 +35,7 @@ type world struct {
 	careful    bool     // how the last session was opened
 	kind       string   // the engine of the targets; "" is SQL Server
 	searchPath []string // what a session reports as its search path
+	wrote      bool     // whether a session says its transaction has written
 	fails      func(text string) *m.QueryMessage
 
 	lastSession *madeup.Session
@@ -116,6 +117,11 @@ func (w *world) OpenSession(ctx context.Context, target Target, options m.QueryO
 			}
 			return nil
 		},
+	}
+	session.Wrote = func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.wrote
 	}
 	session.SearchPath = func() []string {
 		w.mu.Lock()

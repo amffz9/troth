@@ -82,6 +82,14 @@ const (
 	ParamBytes                 // varbinary
 )
 
+// WriteAsker is a QuerySession that can say whether its open transaction has
+// written anything yet. PostgreSQL can: it gives a transaction a number only
+// when it first writes. The query engine uses it to find a change made by a
+// function that a SELECT called, which the text does not show.
+type WriteAsker interface {
+	WroteInTransaction(ctx context.Context) (bool, error)
+}
+
 // QueryPlace is the state of a query session.
 type QueryPlace struct {
 	Stamp Stamp

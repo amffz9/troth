@@ -139,6 +139,43 @@ func walkOtherSchema(t *testing.T, troth *tool, server engineServer, tab api.Que
 	commitIfOpen(troth.runText(tab, "RESET search_path"))
 }
 
+// walkWritingFunction calls a function that writes from a SELECT, on
+// PostgreSQL. The text looks like a read, yet nothing of it is kept until
+// the user says so; and a SELECT whose function only reads leaves no
+// transaction behind.
+func walkWritingFunction(t *testing.T, troth *tool, server engineServer, tab api.QueryID) {
+	t.Helper()
+	server.exec(t, `CREATE FUNCTION public.add_customer() RETURNS int LANGUAGE sql AS
+		$$ INSERT INTO public.customers (id, name, code) VALUES (900, 'Unseen', 'u') RETURNING id $$`)
+	count := func() string { return server.scalar(t, "SELECT count(*) FROM public.customers WHERE id = 900") }
+
+	read := troth.runText(tab, "SELECT count(*) FROM public.customers")
+	if read.Transaction.Open || read.Run.State != api.RunDone {
+		t.Fatalf("a function that only reads: transaction open %v, %s", read.Transaction.Open, messages(read))
+	}
+
+	wrote := troth.runText(tab, "SELECT public.add_customer()")
+	if !wrote.Transaction.Open {
+		t.Fatalf("the function wrote and no transaction is open: %s", messages(wrote))
+	}
+	if _, err := troth.core.EndTransaction(testContext(t), tab, false); err != nil {
+		t.Fatal(err)
+	}
+	troth.waitQuery(tab, func(view api.QueryView) bool { return !view.Transaction.Open })
+	if got := count(); got != "0" {
+		t.Errorf("the row was kept though the user rolled back: %s", got)
+	}
+
+	// A text that fails leaves no transaction behind either.
+	failed := troth.runText(tab, "SELECT public.add_customer(), 1/0")
+	if failed.Transaction.Open {
+		t.Errorf("a transaction is open after a text that failed: %s", messages(failed))
+	}
+	if got := count(); got != "0" {
+		t.Errorf("the row of a text that failed was kept: %s", got)
+	}
+}
+
 func apiInput(server engineServer) api.ProfileInput {
 	return api.ProfileInput{Profile: server.profile, Password: server.password, SavePassword: server.password != ""}
 }
@@ -261,6 +298,7 @@ func walkEngine(t *testing.T, c engineCase) {
 
 	if c.otherSchema != "" {
 		walkOtherSchema(t, troth, server, tab.ID, c.otherSchema)
+		walkWritingFunction(t, troth, server, tab.ID)
 	}
 
 	// Read-only: Troth refuses the write, and the session refuses what slips past.
