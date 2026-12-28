@@ -13,6 +13,7 @@ interface Api {
   clientState(): string;
   off(): string;
   program(): string;
+  stringColours(uri: vscode.Uri): string[];
   status(uri: vscode.Uri): Promise<{ state: string; action: string; request?: string; target?: { connection?: string; databaseName?: string } } | undefined>;
   request(method: string, params: unknown): Promise<any>;
   uriOf(uri: vscode.Uri): string;
@@ -111,6 +112,27 @@ test('unbound folder: a SQL file is coloured', async (_api, unbound) => {
     return c.length ? c : undefined;
   });
   assert.deepEqual(got, ['SELECT:keyword', 'FROM:keyword', 'AS:keyword']);
+});
+
+const ts = (dir: vscode.Uri) => vscode.Uri.joinPath(dir, 'src', 'orders.ts');
+
+test('unbound folder: SQL in a TypeScript string is coloured over the language\'s own colours, and the status bar stays empty', async (api, unbound) => {
+  const editor = await open(ts(unbound));
+  const got = await until('colours', () => (api.stringColours(editor.document.uri).length ? api.stringColours(editor.document.uri) : undefined));
+  assert.deepEqual(got, ['SELECT:keyword', 'FROM:keyword', 'WHERE:keyword', '=:operator']);
+  const legend = await vscode.commands.executeCommand<vscode.SemanticTokensLegend | undefined>('vscode.provideDocumentSemanticTokensLegend', editor.document.uri);
+  assert.ok(!legend?.tokenTypes.includes('keyword'), 'Troth took the place of the semantic colours of TypeScript');
+  await api.refresh();
+  assert.equal(api.statusText(), '');
+});
+
+test('bound folder: a TypeScript string gets columns, name colours and a warning', async (api, _unbound, bound) => {
+  const editor = await open(ts(bound));
+  await until('names coloured', () => api.stringColours(editor.document.uri).includes('Id:property'));
+  const labels = await complete(editor.document.uri, afterDot(editor.document, 'SELECT o.'));
+  for (const column of BILLING_ORDERS) assert.ok(labels.includes(column), 'missing ' + column);
+  const warned = await until('the warning', () => vscode.languages.getDiagnostics(editor.document.uri).find((d) => d.source === 'Troth'));
+  assert.equal(editor.document.getText(warned.range), 'Nope');
 });
 
 test('unbound folder: completion in a PHP string returns no names', async (api, unbound) => {

@@ -1,19 +1,19 @@
 # Troth for VS Code
 
-**Complete table and column names as you write SQL, even inside PHP strings.** Troth uses the database you choose for your project or file.
+**Complete table and column names as you write SQL, even inside the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go.** Troth uses the database you choose for your project or file.
 
 ~~~php
 $sql = 'SELECT o.OrderDate FROM Orders AS o';
 ~~~
 
-Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. Suggestions appear automatically in `.sql` files and inside PHP strings. If another SQL extension supplies suggestions in `.sql` files, turn off `troth.suggestions.sql` and run **Troth: Complete here** to ask Troth alone.
+Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. Suggestions appear automatically in `.sql` files and inside strings. If another SQL extension supplies suggestions in `.sql` files, turn off `troth.suggestions.sql` and run **Troth: Complete here** to ask Troth alone.
 
 - **Explore your schema.** Hover over a name for details or use **Go to Definition** to inspect a table’s columns and keys.
 - **See what the database knows.** In a bound folder, tables and columns that exist are coloured as such, and a table or column the database does not have gets a warning before you run anything.
 - **Work across databases.** Choose a default for a folder and override it for individual files.
 - **Check a query.** Preview the statement at the cursor in Troth Desktop without running it.
 
-- **See SQL as SQL.** Keywords, text, numbers and comments are coloured in `.sql` files and in SQL inside PHP strings, right after installing: no database, no Troth Desktop.
+- **See SQL as SQL.** Keywords, text, numbers and comments are coloured in `.sql` files and in SQL inside the strings of a program, right after installing: no database, no Troth Desktop.
 - **Keywords and functions without a database.** SQL keywords, data types and the built-in functions of SQL Server, PostgreSQL, MySQL or SQLite are suggested by where the cursor stands, also right after installing.
 
 **Names need Troth Desktop.** Desktop manages credentials and approvals. Colours, keywords and functions do not need it. The extension works alongside other SQL extensions and writes nothing to your workspace.
@@ -35,9 +35,17 @@ The extension is a *workspace* extension (`extensionKind: ["workspace"]`) and mu
 - SSH, containers and other remote hosts are not supported; the status item says so.
 - Virtual workspaces are not supported.
 
+## SQL in your code
+
+SQL is found in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go: every way the language quotes a string, strings joined with its operator or built up with `+=`, and values put into them (`${id}`, `{id}`, `%s`).
+
+A string that reads as a whole statement is recognised by itself. To say that any other string is SQL, mark it: `/* sql */` or `/* language=SQL */` before it, `// language=SQL` (`# language=SQL` in Python) on the line above, `@Language("SQL")` in Java and Kotlin, or an sql template tag in JavaScript.
+
+Troth does not warn about names in text passed to `append` and the like, or in `@Query` and `createQuery`, because it cannot see the whole statement or it may be another query language.
+
 ## Connect a folder
 
-1. Open a `.sql` or `.php` file. The status bar shows `Troth · Not connected`.
+1. Open a `.sql` or `.php` file. (In other program files the status item appears once the folder is connected.) The status bar shows `Troth · Not connected`.
 2. Click it and choose **Connect Folder…** (or run **Troth: Connect Folder…**). Troth starts if it is not running and comes forward at your request.
 3. Troth shows the request in **Settings › Editors**: choose the connection and database for the folder, tick further databases whose names it may use (a connection with many has a search), and press **Approve**. Nothing is approved from the editor.
 4. The status bar becomes, for example, `Troth · Local SQL / Billing · Read-only`.
@@ -60,7 +68,7 @@ For shared folder rules, use `.troth/scope.toml`. The extension sends the rules 
 | `Troth · Rule needs a target in Troth` | A rule names an alias that has no target yet | Choose one in Troth |
 | `Troth · Unavailable` | The connection is not open, or another database answers to the name | See the tooltip; open Troth |
 | `Troth · Connect workspace` | Troth cannot place the folder (path or WSL distribution unknown) | See the tooltip |
-| `Troth · No names for this file` | Not a SQL or PHP file Troth reads | Nothing |
+| `Troth · No names for this file` | Not a file Troth reads | Nothing |
 | `Troth · Restart needed` | Troth started after VS Code asked | **Troth: Restart the language server** |
 | `Troth · Not found` | `troth.path` names a program that is not there, or the extension has no `troth-editor` for this system | Correct `troth.path`, or set it to an installed Troth |
 
@@ -89,6 +97,8 @@ All are user-level (application scope).
 | `troth.path` | empty | Full path of the Troth program |
 | `troth.suggestions.sql` | `true` | Offer Troth's suggestions automatically in `.sql` files. Turn it off to leave them to another SQL extension; **Complete here** still works |
 | `troth.suggestions.php` | `true` | Offer Troth names automatically in SQL strings of PHP files |
+| `troth.suggestions.code` | `true` | The same in Java, Kotlin, C#, JavaScript, TypeScript, Python and Go files |
+| `troth.colours.code` | `true` | Colour SQL inside the strings of those files, over the colours of the language's own extension |
 | `troth.builders` | `[]` | Query builder methods whose argument holds SQL: `{ "method": "where", "argument": 0, "kind": "condition" }`; `kind` is `table`, `columns`, `condition` or `raw`. Nothing is assumed to take SQL unless listed |
 
 ## Privacy

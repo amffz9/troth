@@ -20,11 +20,12 @@ import {
   type Status,
   type StatusChanged,
 } from './protocol.ts';
+import { StringColours } from './colours.ts';
+import { LANGUAGES, isQuiet, suggestionSetting } from './languages.ts';
 import { RulesSync } from './rules.ts';
 import { advice, describe, describeLink, type Shown } from './status.ts';
 import { TROTH_SCHEME, partsFromWire, wireUriFrom } from './uris.ts';
 
-const LANGUAGES = ['sql', 'php'] as const;
 /** How long Connect Folder waits for Troth to start, and how often it looks. */
 const START_WAIT_MS = 30_000;
 const START_POLL_MS = 500;
@@ -48,6 +49,7 @@ export class Troth implements vscode.Disposable {
   private shown: Shown | undefined;
   private lastStatus: Status | undefined;
   private refreshTimer: NodeJS.Timeout | undefined;
+  private colours: StringColours | undefined;
   private refreshSeq = 0;
   private readonly watchers = new Map<string, vscode.FileSystemWatcher>();
   private readonly subs: vscode.Disposable[] = [];
@@ -107,6 +109,8 @@ export class Troth implements vscode.Disposable {
       this.item,
       this.out,
     );
+    this.colours = new StringColours(() => this.client);
+    this.subs.push(this.colours);
     context.subscriptions.push(this);
     void this.start();
   }
@@ -143,8 +147,7 @@ export class Troth implements vscode.Disposable {
   }
 
   private suggestions(language: string): boolean {
-    const key = language === 'php' ? 'php' : 'sql';
-    const v = this.settings().inspect<boolean>('suggestions.' + key);
+    const v = this.settings().inspect<boolean>(suggestionSetting(language));
     return v?.globalValue ?? v?.defaultValue ?? true;
   }
 
@@ -234,6 +237,7 @@ export class Troth implements vscode.Disposable {
       if (e.newState === ClientState.Running) {
         this.rules.reset();
         void this.syncRules(true).then(() => this.scheduleRefresh());
+        this.colours?.schedule();
       } else {
         this.scheduleRefresh();
       }
@@ -329,7 +333,7 @@ export class Troth implements vscode.Disposable {
   /** Asks Troth alone for names at the cursor and offers them in a Quick Pick. */
   async completeHere(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
-    if (!editor || !this.applicable(editor.document)) return void vscode.window.showInformationMessage('Open a SQL or PHP file on disk to ask Troth for names.');
+    if (!editor || !this.applicable(editor.document)) return void vscode.window.showInformationMessage('Open a file on disk with SQL in it to ask Troth for names.');
     const client = this.client;
     if (!client || client.state !== ClientState.Running) return this.notReady();
     const doc = editor.document;
@@ -379,10 +383,11 @@ export class Troth implements vscode.Disposable {
   // ---- status ----------------------------------------------------------
 
   private applicable(doc: vscode.TextDocument | undefined): doc is vscode.TextDocument {
-    return !!doc && doc.uri.scheme === 'file' && (LANGUAGES as readonly string[]).includes(doc.languageId);
+    return !!doc && doc.uri.scheme === 'file' && LANGUAGES.includes(doc.languageId);
   }
 
   private statusChanged(p: StatusChanged): void {
+    this.colours?.schedule(); // the names it knows may have changed
     if (p.state) {
       this.linkState = p.state;
       this.linkMessage = p.message ?? '';
@@ -431,6 +436,7 @@ export class Troth implements vscode.Disposable {
     this.lastStatus = status;
     if (!status) return this.show({ text: 'Troth \u00b7 No answer', tooltip: 'Troth did not answer; it will be asked again on the next change.', severity: 'warning', action: 'none' });
     if (status.action === 'send-rules') void this.syncRules(true);
+    if (isQuiet(doc.languageId, status.state)) return this.show(undefined);
     const link = this.linkState !== 'running' ? describeLink(this.linkState, this.linkMessage) : undefined;
     this.show(link && (status.state === 'not-running' || this.linkState === 'restart-needed') ? link : describe(status));
   }
@@ -451,6 +457,7 @@ export class Troth implements vscode.Disposable {
       clientState: () => (this.client ? ClientState[this.client.state] : 'none'),
       off: () => this.off ?? '',
       program: () => this.found?.source ?? '',
+      stringColours: (uri: vscode.Uri) => this.colours?.shown.get(uri.toString()) ?? [],
       status: async (uri: vscode.Uri) => this.statusOf(await vscode.workspace.openTextDocument(uri)),
       refresh: () => this.refresh(),
       request: (method: string, params: unknown): Promise<unknown> => (this.client ? this.client.sendRequest(method, params) : Promise.reject(new Error('not started'))),
@@ -481,7 +488,7 @@ export class Troth implements vscode.Disposable {
   private current(): { client: LanguageClient; editor: vscode.TextEditor } | undefined {
     const editor = vscode.window.activeTextEditor;
     if (!editor || !this.applicable(editor.document)) {
-      void vscode.window.showInformationMessage('Open a SQL or PHP file on disk first.');
+      void vscode.window.showInformationMessage('Open a file on disk with SQL in it first.');
       return undefined;
     }
     if (!this.client || this.client.state !== ClientState.Running) {

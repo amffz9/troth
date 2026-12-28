@@ -1,7 +1,7 @@
 {
   "name": "troth",
   "displayName": "Troth",
-  "description": "SQL colours in SQL files and PHP strings, with nothing else to install. With Troth Desktop: table and column names, schema details and definitions from your database.",
+  "description": "SQL colours in SQL files and in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go, with nothing else to install. With Troth Desktop: table and column names, schema details and definitions from your database.",
   "version": "0.2.0",
   "publisher": "troth",
   "license": "MIT",
@@ -19,7 +19,16 @@
   "main": "./out/extension.js",
   "activationEvents": [
     "onLanguage:sql",
-    "onLanguage:php"
+    "onLanguage:php",
+    "onLanguage:java",
+    "onLanguage:kotlin",
+    "onLanguage:csharp",
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact",
+    "onLanguage:python",
+    "onLanguage:go"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -104,6 +113,18 @@
           "scope": "application",
           "default": true,
           "markdownDescription": "Offer Troth names automatically inside SQL strings in PHP files."
+        },
+        "troth.suggestions.code": {
+          "type": "boolean",
+          "scope": "application",
+          "default": true,
+          "markdownDescription": "Offer Troth's suggestions automatically inside SQL strings in Java, Kotlin, C#, JavaScript, TypeScript, Python and Go files."
+        },
+        "troth.colours.code": {
+          "type": "boolean",
+          "scope": "application",
+          "default": true,
+          "markdownDescription": "Colour SQL inside the strings of Java, Kotlin, C#, JavaScript, TypeScript, Python and Go files. The colours are laid over those of the language's own extension."
         },
         "troth.builders": {
           "type": "array",
