@@ -90,3 +90,20 @@ func TestRefusals(t *testing.T) {
 		}
 	}
 }
+
+// A rebuilt table keeps STRICT and WITHOUT ROWID, and gets no name that only
+// the adapter gave a key.
+func TestCreateTableKeepsItsOptions(t *testing.T) {
+	s := shape{
+		columns:     []shapeColumn{{name: "Id", typ: "integer"}},
+		primary:     []string{"Id"},
+		foreignKeys: []foreignKey{{columns: []string{"Id"}, refTable: "Other", refColumns: []string{"Id"}}},
+		options:     []string{"WITHOUT ROWID", "STRICT"},
+	}
+	text := s.createTable(`"T__troth_new`")
+	for _, want := range []string{") WITHOUT ROWID, STRICT;", "    PRIMARY KEY (`"Id`")", "    FOREIGN KEY (`"Id`") REFERENCES `"Other`" (`"Id`")"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+}

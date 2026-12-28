@@ -83,7 +83,11 @@ func (g *tableWriter) column(column m.Column) string {
 		if column.Persisted {
 			kind = " STORED"
 		}
-		return text + " GENERATED ALWAYS AS (" + column.Computed.Text + ")" + kind
+		text += " GENERATED ALWAYS AS (" + column.Computed.Text + ")" + kind
+		if !column.Nullable {
+			text += " NOT NULL"
+		}
+		return text
 	case m.DefHidden:
 		g.note(fmt.Sprintf("the expression of column %s is not known", QuoteIdent(column.Name)))
 	}
@@ -117,14 +121,14 @@ func (g *tableWriter) indexes(indexes []m.Index) {
 			if index.PrimaryKey {
 				kind = "PRIMARY KEY"
 			}
-			g.body = append(g.body, fmt.Sprintf("CONSTRAINT %s %s (%s)", name, kind, parts))
+			g.body = append(g.body, fmt.Sprintf("CONSTRAINT %s %s %s", name, kind, parts))
 			continue
 		}
 		unique := ""
 		if index.Unique {
 			unique = "UNIQUE "
 		}
-		text := fmt.Sprintf("CREATE %sINDEX %s ON %s USING %s (%s)", unique, name, g.table, orWord(index.Type, "btree"), parts)
+		text := fmt.Sprintf("CREATE %sINDEX %s ON %s USING %s %s", unique, name, g.table, orWord(index.Type, "btree"), parts)
 		if index.Filter.State == m.DefPresent {
 			text += " WHERE " + index.Filter.Text
 		}
@@ -132,10 +136,16 @@ func (g *tableWriter) indexes(indexes []m.Index) {
 	}
 }
 
-// parts writes an index's parts; ok is false when one could not be read.
+// parts writes an index's parts in brackets, and after them the columns that
+// are only stored with it (INCLUDE): those are no part of what a unique index
+// or a key keeps unique. ok is false when a part could not be read.
 func (g *tableWriter) parts(index m.Index) (string, bool) {
-	var parts []string
+	var parts, included []string
 	for _, part := range index.Parts {
+		if part.Included {
+			included = append(included, QuoteIdent(part.Text))
+			continue
+		}
 		var text string
 		switch part.Kind {
 		case m.PartColumn:
@@ -154,7 +164,11 @@ func (g *tableWriter) parts(index m.Index) (string, bool) {
 		}
 		parts = append(parts, text)
 	}
-	return strings.Join(parts, ", "), true
+	text := "(" + strings.Join(parts, ", ") + ")"
+	if len(included) > 0 {
+		text += " INCLUDE (" + strings.Join(included, ", ") + ")"
+	}
+	return text, true
 }
 
 func (g *tableWriter) checks(checks []m.Check) {

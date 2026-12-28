@@ -19,6 +19,7 @@ type shape struct {
 	checks      []namedCheck
 	foreignKeys []foreignKey
 	indexes     []m.Index // indexes of their own, created again after
+	options     []string  // WITHOUT ROWID and STRICT, written after the columns
 }
 
 type shapeColumn struct {
@@ -58,12 +59,23 @@ func (w *writer) shapeOf() shape {
 		}
 		s.columns = append(s.columns, each)
 	}
+	// The adapter says both as properties of the table (its decode_detail.go).
+	for _, property := range detail.Properties {
+		switch {
+		case property.Name == "table type" && property.Value == "WITHOUT ROWID":
+			s.options = append(s.options, "WITHOUT ROWID")
+		case property.Name == "STRICT":
+			s.options = append(s.options, "STRICT")
+		}
+	}
 	for _, index := range detail.Indexes {
 		columns := change.KeyColumns(index)
 		switch {
 		case index.PrimaryKey:
 			s.primary, s.primaryName = columns, index.Name
-			if strings.HasPrefix(index.Name, "sqlite_autoindex_") {
+			// SQLite's own name of the index, and the adapter's words for a
+			// rowid alias, are no names a constraint was given.
+			if strings.HasPrefix(index.Name, "sqlite_autoindex_") || index.Type == "ROWID" {
 				s.primaryName = ""
 			}
 		case index.UniqueConstraint || strings.HasPrefix(index.Name, "sqlite_autoindex_"):
@@ -88,7 +100,11 @@ func (w *writer) shapeOf() shape {
 			w.Warn(fmt.Sprintf("Foreign key %s points at a table Troth cannot name, so the new table does not have it.", edge.Name))
 			continue
 		}
-		s.foreignKeys = append(s.foreignKeys, foreignKey{name: edge.Name, columns: edge.From.Columns, refColumns: edge.To.Columns,
+		name := edge.Name
+		if strings.HasPrefix(name, "(") {
+			name = "" // the adapter's description of a key without a name
+		}
+		s.foreignKeys = append(s.foreignKeys, foreignKey{name: name, columns: edge.From.Columns, refColumns: edge.To.Columns,
 			refTable: edge.To.Name, onDelete: edge.OnDelete, onUpdate: edge.OnUpdate})
 	}
 	return s
@@ -325,7 +341,11 @@ func (s shape) createTable(table string) string {
 		}
 		lines = append(lines, text)
 	}
-	return fmt.Sprintf("CREATE TABLE %s (\n%s\n);", table, strings.Join(lines, ",\n"))
+	options := ""
+	if len(s.options) > 0 {
+		options = " " + strings.Join(s.options, ", ")
+	}
+	return fmt.Sprintf("CREATE TABLE %s (\n%s\n)%s;", table, strings.Join(lines, ",\n"), options)
 }
 
 // indexStatement writes an index again from its parts.

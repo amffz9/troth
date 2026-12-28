@@ -37,14 +37,17 @@ const serverUUIDSQL = `SELECT CAST(@@server_uuid AS CHAR) AS server_uuid`
 //   - the server stops a statement at the call's own limit (MySQL
 //     max_execution_time, milliseconds, SELECT only; MariaDB
 //     max_statement_time, seconds, every statement);
-//   - the session's transactions are read-only: the catalog never writes.
+//   - the session's transactions are read-only: the catalog never writes;
+//   - they are REPEATABLE READ, whatever the server's own level is: at any
+//     other level MySQL starts no consistent snapshot (startSnapshotSQL) and
+//     only warns, so the sections of one read would see different moments.
 func catalogSettingsSQL(mariaDB bool, lockSeconds int, callTimeout time.Duration) string {
 	limit := fmt.Sprintf("max_execution_time = %d", callTimeout.Milliseconds())
 	if mariaDB {
 		limit = fmt.Sprintf("max_statement_time = %d", int(callTimeout.Seconds()))
 	}
 	return fmt.Sprintf("SET SESSION sql_mode = '', SESSION lock_wait_timeout = %d, SESSION innodb_lock_wait_timeout = %d, SESSION %s;\n"+
-		"SET SESSION TRANSACTION READ ONLY", lockSeconds, lockSeconds, limit)
+		"SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY", lockSeconds, lockSeconds, limit)
 }
 
 // startSnapshotSQL begins a read on MySQL (read.go).
