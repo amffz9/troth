@@ -1,6 +1,6 @@
 # Standalone SQL editing for VS Code and JetBrains
 
-**Recommendation** — ship offline SQL editing first. Keep connections, credentials and approvals in Troth Desktop through milestone 4. Decide separately whether the extension should eventually connect on its own.
+**Recommendation** — ship offline SQL editing first. Keep connections, credentials and approvals in Troth Desktop through milestone 4. Decide separately whether the extension should eventually connect on its own. Milestones 1–4 are built; see [where they stand](#where-milestones-14-stand) and [the decision](#decision-after-milestone-4-independent-connections).
 
 | Milestone | What users gain | Requires Desktop |
 |---|---|---|
@@ -79,9 +79,41 @@ The [Desktop editor picker](../frontend/src/editorsettings.tsx) already stores a
 
 Only report unknown names on current, complete coverage for the relevant scope. Suppress uncertain results for unresolved aliases and dynamic SQL. Recheck document version, binding revision and catalog generations before publishing. Run the [two-database Orders example](editor-plugins.md#the-experience) and [editor scenarios](editor-plugins.md#experiment-and-release-gates). Revoke a grant mid-request and verify only lexical colors remain.
 
-## Decision after milestone 4
+## Where milestones 1–4 stand
 
-Test the connection flow with new and returning users. Record where setup stalls, how many app switches it takes and whether requiring Desktop prevents adoption. Decide whether to keep Desktop as the only connection owner or fund independent connections. The latter requires a new approval boundary and a plan for credentials, concurrent windows and per-platform support. No earlier milestone requires this decision.
+Built and tested, not yet released (the released version is 0.5.1; plugin builds are 0.2.0):
+
+| Milestone | State | What was left out |
+|---|---|---|
+| 1. Highlighting | Done in both editors, from text alone. | |
+| 2. Bundled helper | Done. `troth-editor` is 4.1–4.8 MB per platform, six platforms in each plugin; the VS Code package is 11 MB. | Signing of the helper on macOS and Windows. |
+| 3. Local completion | Done: keywords, types and each engine's built-in functions with no database. | |
+| 4a. Connect a folder | Done: **Connect Folder…** starts Troth, files the request, and Troth comes forward at the approval, where a closed connection can be opened and a new one added. | Install guidance when Troth is not installed at all; a status text that counts further databases. |
+| 4b. Many databases | Search, **Tick all shown** and **Clear all shown** in the approval. | Changing an approved folder's databases in place (today: remove the folder and connect again, see [decisions](decisions.md#editors)); saved groups; pasting a list. |
+| 4c. Colours and warnings | Tables and columns the database has are coloured; names it lacks are warned of, only where the names are fully known. | Quick fixes; colours for aliases, parameters and functions. |
+
+The link reconnects by itself: the helper looks for Troth every second and offers everything from the start, so neither editor is restarted when Troth comes or goes.
+
+## Decision after milestone 4: independent connections
+
+**Recommendation: do not build them now. Keep Troth Desktop as the only owner of connections, passwords and approvals.** This is a recommendation from building milestones 1–4 and from tests on one Windows machine. It has not been tried with new users, which the question below still needs.
+
+What the work showed:
+
+- **The reason for asking has mostly gone.** The complaint was that the plugins did nothing until Desktop ran and a folder was approved. Now colour, keywords and functions work on install with nothing else present, and a database's names take one action in the editor and one approval in Troth, with Troth started and brought forward for the user. Run once with the real programs on Windows: the helper started Troth from the place Troth had recorded, the link came up, and the request arrived as waiting.
+- **The cost is large and lands in the worst places.** The helper is 4 MB because it has no drivers, no passwords and no window. Independent connections need the four drivers and the core in it (the desktop program is 36 MB), times six platforms in each plugin, and connection forms, a password store and an approval screen written twice more, in VS Code's and JetBrains' own UI, each with its own tests. That is items B1–B5 and C1–C6 below: a second and third product surface.
+- **It weakens the one rule that makes the plugins safe to install.** Today a plugin holds no password, opens no database, and a repository cannot make it do either; only the desktop window approves. Independent mode moves approval into the editor, next to project files and other extensions. The boundary can be drawn again there, but it has to be designed, reviewed and kept for every later feature.
+- **Two owners of the same state.** Profiles, passwords and grants would live in Desktop and in the editor, with importing, switching and "which one answered" to explain. Every such question is one users do not have today.
+
+What would change the recommendation:
+
+1. People who want names but will not install Desktop at all, for example on a machine where they may install editor extensions but not programs. Ask for this in the plugin listings and count the answers.
+2. Remote development (SSH, containers, native WSL) where the editor's side cannot reach a Desktop on the user's machine. Solve that first as a question of where the helper runs; it may need a forwarded link rather than its own connections.
+3. Setup still stalling after 4a. Watch a few new users connect a folder: count app switches and where they stop.
+
+If one of these holds, start with the smallest proof in the optional project below (one SQLite file, one server login, no saved password) before anything else.
+
+**Better uses of the same effort, in this order:** change an approved folder's databases in place and save groups of databases (the rest of 4b); install guidance and a download link when Troth is missing; quick fixes for the warnings; a metadata tree in the editor fed by approved names only (item D2, which needs no independent connection).
 
 ## Later editor improvements
 
