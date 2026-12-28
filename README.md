@@ -83,6 +83,10 @@ SQLite connection is a file: give its whole path, or choose it with
 **Browse…**. It has no address, login, password or certificate. Troth opens
 the file and never creates one.
 
+SQL Server means SQL Server 2012 and later, and Azure SQL Managed Instance.
+Azure SQL Database is not supported yet: it has no `USE` and lacks a catalog
+view that Troth knows a database by, and Troth says so when it meets one.
+
 For SQL Server on Windows, select **Windows authentication** to connect with
 your current Windows account. The server must grant that account access.
 Saving this choice removes the previous SQL password for that connection.

@@ -3,7 +3,9 @@ package mssql
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 
 	"troth/internal/model"
 )
@@ -43,9 +45,27 @@ func (c *conn) Server(ctx context.Context) (model.ServerInfo, []model.DatabaseEv
 		return nil
 	})
 	if err != nil {
-		return model.ServerInfo{}, nil, err
+		return model.ServerInfo{}, nil, explainAzure(err)
 	}
 	return info, databases, nil
+}
+
+// recoveryStatusView holds a database's GUID, which Troth knows a database
+// by. Azure SQL Database does not have it.
+const recoveryStatusView = "sys.database_recovery_status"
+
+// explainAzure says what is wrong when the server does not know
+// recoveryStatusView (error 208), in place of the server's bare "Invalid
+// object name". Any other error is returned as it is.
+func explainAzure(err error) error {
+	var refused *model.Error
+	if !errors.As(err, &refused) || refused.Code != 208 || !strings.Contains(refused.Message, recoveryStatusView) {
+		return err
+	}
+	explained := *refused
+	explained.Message = "This server has no " + recoveryStatusView + ", as Azure SQL Database does not. " +
+		"Troth cannot read Azure SQL Database yet; SQL Server and Azure SQL Managed Instance it can. (" + refused.Message + ")"
+	return &explained
 }
 
 // decodeServerInfo reads serverInfoSQL's single row.
