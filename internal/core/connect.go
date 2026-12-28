@@ -284,6 +284,14 @@ func (c *Core) serverUnit(ctx context.Context, profile *profileState, session ui
 		return false
 	}
 	profile.serverFinished = seq
+	if err != nil && profile.transport == api.Connected && serverRefusedOnlyTheRead(err) {
+		// The server answered, with an error about this one read. That says
+		// nothing against the connection, whose databases stay as they are.
+		profile.listProblem = "The server's list of databases could not be read again: " + errorMessage(err)
+		c.emitLocked(profile.settings.ID, "", nil)
+		c.mu.Unlock()
+		return true
+	}
 	if err != nil {
 		toClose := c.loseConnectionLocked(profile, err)
 		c.mu.Unlock()
@@ -304,6 +312,24 @@ func (c *Core) serverUnit(ctx context.Context, profile *profileState, session ui
 	c.updateRegistryLocked(profile, observations, info.ServerName)
 	c.emitLocked(profile.settings.ID, "", nil)
 	return true
+}
+
+// serverRefusedOnlyTheRead reports an error that the server itself gave for
+// the read of its list: it has a number or a code of the engine, or is one of
+// the kinds that only an answering server causes. A deadline, a cancelled
+// call and a changed certificate are not among them.
+func serverRefusedOnlyTheRead(err error) bool {
+	var modelErr *m.Error
+	if !errors.As(err, &modelErr) {
+		return false
+	}
+	switch modelErr.Kind {
+	case m.ErrLockTimeout, m.ErrInvalidRead, m.ErrNotFound:
+		return true
+	case m.ErrOther:
+		return modelErr.Code != 0 || modelErr.State != ""
+	}
+	return false
 }
 
 // acceptServerInfoLocked records what the server said about itself and

@@ -515,3 +515,29 @@ func TestFileConnectionsNeedOnlyAWholePath(t *testing.T) {
 		t.Error("an engine nobody knows was accepted")
 	}
 }
+
+// A server that refuses only the re-read of its list still answers: the
+// connection and its databases stay, and the refusal is shown. A server that
+// does not answer at all is a lost connection as before.
+func TestRefusedServerListKeepsTheConnection(t *testing.T) {
+	f := newFixture(t, writable)
+	f.loadNames(f.profileID, f.billingID)
+	f.catalog.FailNext("server", &m.Error{Kind: m.ErrOther, Code: 229, Message: "The SELECT permission was denied."})
+
+	view := f.refresh(f.profileID)
+
+	if view.Transport != api.Connected || len(view.Databases) != 2 || !strings.Contains(view.Message, "permission was denied") {
+		t.Fatalf("the connection is kept and the refusal shown: %s, %d databases, %q", view.Transport, len(view.Databases), view.Message)
+	}
+	if names := f.loadNames(f.profileID, f.billingID); names.Database.Names.Mark.Kind != api.MarkRead {
+		t.Fatalf("a database still reads: %+v", names.Database.Names)
+	}
+	if view := f.refresh(f.profileID); strings.Contains(view.Message, "permission was denied") {
+		t.Fatalf("a list that reads again clears the refusal: %q", view.Message)
+	}
+
+	f.catalog.FailNext("server", &m.Error{Kind: m.ErrUnreachable, Message: "connection refused"})
+	if view := f.refresh(f.profileID); view.Transport == api.Connected {
+		t.Fatalf("a server that does not answer is a lost connection: %s", view.Transport)
+	}
+}
