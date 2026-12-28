@@ -219,6 +219,23 @@ describe("The list of actions", { skip }, () => {
     await page.press("Escape");
   });
 
+  it("puts the name that begins with the text first, and goes round with the arrow keys", async () => {
+    await page.press("F1");
+    await page.waitFor(`document.activeElement?.id === 'palette-input'`, 2000, "the list of actions");
+    await page.type("settings");
+    const selected = `document.querySelector('#palette-list [aria-selected=true]')?.title`;
+    // Every connection has "Connection settings…"; the program's own "Settings" is what was typed.
+    await page.waitFor(`${selected}?.startsWith('Settings, Troth')`, 2000, "Settings first");
+    const last = await page.eval(
+      `[...document.querySelectorAll('#palette-list [role=option]')].at(-1).title`,
+    );
+    await page.press("ArrowUp");
+    assert.equal(await page.eval(selected), last, "up from the first entry is the last one");
+    await page.press("ArrowDown");
+    assert.match(await page.eval(selected), /^Settings, Troth/);
+    await page.press("Escape");
+  });
+
   it("leads to the search when no action has the name", async () => {
     await page.press("F1");
     await page.waitFor(`document.activeElement?.id === 'palette-input'`, 2000, "the list of actions");

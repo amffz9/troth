@@ -42,7 +42,7 @@ export function PaletteBox(props: {
 
   const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: PAGE, PageUp: -PAGE };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key in steps) setChosen(Math.max(0, Math.min(last, selected + steps[event.key])));
+    if (event.key in steps) setChosen(stepped(selected, steps[event.key], last));
     else if (event.key === "Enter") onPick(selected, event.ctrlKey || event.metaKey);
     else if (event.key === "Escape") closePalette();
     else return;
@@ -103,6 +103,16 @@ export function PaletteBox(props: {
       </div>
     </div>
   );
+}
+
+/**
+ * The entry that a key leads to. An arrow key goes round: down from the last
+ * entry is the first one. A page key stops at the end it runs into.
+ */
+function stepped(from: number, step: number, last: number): number {
+  const to = from + step;
+  if (Math.abs(step) === 1 && last >= 0) return to > last ? 0 : to < 0 ? last : to;
+  return Math.max(0, Math.min(last, to));
 }
 
 function Entry(props: {

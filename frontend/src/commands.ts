@@ -75,13 +75,6 @@ function commandsOf(menu: Menu, where = placeOf(menu)): Command[] {
   });
 }
 
-const placeOf = ({ head }: Menu) => [head?.title, head?.place].filter(Boolean).join(", ");
+export { matching } from "./commandmatch";
 
-/** The commands in which every typed word occurs, in the order they were given. */
-export function matching(all: Command[], query: string): Command[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return all.filter(({ label, where }) => {
-    const text = `${label} ${where}`.toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-}
+const placeOf = ({ head }: Menu) => [head?.title, head?.place].filter(Boolean).join(", ");

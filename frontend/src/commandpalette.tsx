@@ -29,6 +29,7 @@ export function CommandPalette(props: { palette: OpenPalette }) {
   const foot = () => {
     if (shown.length < found.length)
       return `${shown.length} of ${found.length} shown. Type more to find one.`;
+    if (shown.length && query.trim()) return "The names that fit best come first.";
     if (shown.length) return "What has the focus comes first.";
     return (
       <>
