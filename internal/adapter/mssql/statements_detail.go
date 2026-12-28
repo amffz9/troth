@@ -243,7 +243,7 @@ ORDER BY c.object_id, c.column_id`
 // detailIndexesSQL returns the indexes with their options. The heap
 // (index 0) is not an index; its storage is in detailStorageSQL.
 // Hypothetical indexes are tuning artefacts, not indexes a user created.
-// The bounding box is float: style 3 converts it without losing a digit.
+// The bounding box is float: style 3 converts it without losing a digit, where the server has it.
 func detailIndexesSQL(features map[string]bool) string {
 	hashJoin := ""
 	if features[featureHashIndexes] {
@@ -251,6 +251,14 @@ func detailIndexesSQL(features map[string]bool) string {
 	}
 	optional := func(feature, expression, nullType string) string {
 		return optionalColumnSQL(features, feature, expression, nullType)
+	}
+	// Style 3 came with SQL Server 2016; style 2, with 16 digits, is the most an older one gives.
+	box := func(edge string) string {
+		style := "2"
+		if features[featureTemporalTables] {
+			style = "3"
+		}
+		return "CONVERT(nvarchar(40), sp.bounding_box_" + edge + ", " + style + ") AS box_" + edge
 	}
 	return `SELECT
   CAST(i.object_id AS int) AS owner_id,
@@ -279,10 +287,10 @@ func detailIndexesSQL(features map[string]bool) string {
   CAST(px.name AS nvarchar(128)) AS xml_primary_index,
   ` + optional(featureHashIndexes, "CAST(hi.bucket_count AS int)", "int") + ` AS bucket_count,
   CAST(sp.tessellation_scheme AS nvarchar(60)) AS tessellation_scheme,
-  CONVERT(nvarchar(40), sp.bounding_box_xmin, 3) AS box_xmin,
-  CONVERT(nvarchar(40), sp.bounding_box_ymin, 3) AS box_ymin,
-  CONVERT(nvarchar(40), sp.bounding_box_xmax, 3) AS box_xmax,
-  CONVERT(nvarchar(40), sp.bounding_box_ymax, 3) AS box_ymax,
+  ` + box("xmin") + `,
+  ` + box("ymin") + `,
+  ` + box("xmax") + `,
+  ` + box("ymax") + `,
   CAST(sp.level_1_grid_desc + N', ' + sp.level_2_grid_desc + N', ' + sp.level_3_grid_desc + N', ' + sp.level_4_grid_desc AS nvarchar(260)) AS grids,
   CAST(sp.cells_per_object AS int) AS cells_per_object
 FROM sys.indexes AS i

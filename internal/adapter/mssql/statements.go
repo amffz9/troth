@@ -59,7 +59,8 @@ SET TEXTSIZE 2147483647;
 // read at the head and the tail of every batch (§5.1). database_guid can be
 // NULL (§3.2). Coverage is full only for sysadmin members or a session whose
 // user is dbo, database principal 1 (§4.2); db_owner membership does not
-// count.
+// count. The database is found by its name: on Azure SQL Database DB_ID() need
+// not be the database_id that sys.databases lists.
 const stampSQL = `SELECT
   CAST(DB_NAME() AS nvarchar(128)) AS database_name,
   CONVERT(nchar(36), r.database_guid) AS database_guid,
@@ -70,8 +71,8 @@ const stampSQL = `SELECT
   CAST(@@SPID AS int) AS session_id,
   CAST(CASE WHEN IS_SRVROLEMEMBER('sysadmin') = 1 OR DATABASE_PRINCIPAL_ID() = 1 THEN 1 ELSE 0 END AS bit) AS full_coverage
 FROM (SELECT 1 AS one) AS x
-LEFT JOIN sys.databases AS d ON d.database_id = DB_ID()
-LEFT JOIN sys.database_recovery_status AS r ON r.database_id = DB_ID()`
+LEFT JOIN sys.databases AS d ON d.name = DB_NAME()
+LEFT JOIN sys.database_recovery_status AS r ON r.database_id = d.database_id`
 
 // ---------------------------------------------------------------- server
 
