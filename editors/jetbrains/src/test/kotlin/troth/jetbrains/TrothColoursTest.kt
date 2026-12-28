@@ -1,6 +1,8 @@
 package troth.jetbrains
 
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
+import com.intellij.openapi.fileTypes.PlainTextFileType
+import com.intellij.testFramework.LightVirtualFile
 import troth.jetbrains.highlight.TrothColours
 
 /**
@@ -34,6 +36,19 @@ class TrothColoursTest : TrothPlatformTestBase() {
         com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
         assertEquals(emptyList<String>(), coloured())
         assertFalse(stubLines().toString(), stubLines().any { it.startsWith("textDocument/semanticTokens") })
+    }
+
+    /**
+     * An IDE without SQL support shows a .sql file as plain text. Left to
+     * itself Troth colours it then. The tests run with SQL support on, so
+     * this asks about a file that is given the plain text type by hand.
+     */
+    fun testAPlainTextSqlFileIsTrothsToColour() {
+        val plain = LightVirtualFile("report.sql", PlainTextFileType.INSTANCE, "SELECT 1")
+        assertEquals(TrothSettings.COLOUR_AUTO, TrothSettings.get().colour)
+        assertTrue(TrothColours.wanted(project, plain))
+        settings { colour = TrothSettings.COLOUR_NEVER }
+        assertFalse(TrothColours.wanted(project, plain))
     }
 
     /**
