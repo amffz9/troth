@@ -34,24 +34,21 @@ export function matching<T extends Named>(all: T[], query: string): T[] {
   if (words.length === 0) return all;
   const fits = new Map<T, Fit>();
   const bestOf = new Map<string, Fit>();
-  for (const one of all) {
+  const placeOf = new Map<string, number>(); // where each thing first stands in the list
+  all.forEach((one, i) => {
+    if (!placeOf.has(one.where)) placeOf.set(one.where, i);
     const fit = fitOf(one, words);
-    if (fit === Fit.None) continue;
+    if (fit === Fit.None) return;
     fits.set(one, fit);
     bestOf.set(one.where, Math.min(fit, bestOf.get(one.where) ?? Fit.None));
-  }
+  });
   // Array.sort is stable: what is equal keeps the order it was given in.
   return [...fits.keys()].sort(
     (a, b) =>
-      bestOf.get(a.where)! - bestOf.get(b.where)! || placeOrder(all, a, b) || fits.get(a)! - fits.get(b)!,
+      bestOf.get(a.where)! - bestOf.get(b.where)! ||
+      placeOf.get(a.where)! - placeOf.get(b.where)! || // the actions of one thing stay together
+      fits.get(a)! - fits.get(b)!,
   );
-}
-
-/** Keeps the actions of one thing together where two things fit equally well. */
-function placeOrder<T extends Named>(all: T[], a: T, b: T): number {
-  if (a.where === b.where) return 0;
-  const first = (where: string) => all.findIndex((one) => one.where === where);
-  return first(a.where) - first(b.where);
 }
 
 function fitOf({ label, where }: Named, words: string[]): Fit {
