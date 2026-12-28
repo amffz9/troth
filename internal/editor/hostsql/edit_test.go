@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import (
 	"strings"
@@ -39,7 +39,7 @@ func TestEdit(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src, at := cursor(t, tc.src)
-			f, ok := At(src, at)
+			f, ok := PHP.At(src, at)
 			if !ok {
 				t.Fatal("no fragment")
 			}
@@ -59,7 +59,7 @@ func TestEdit(t *testing.T) {
 				t.Errorf("text = %q, want %q", e.Text, tc.text)
 			}
 			changed := apply(src, e)
-			again, ok := At(changed, e.From)
+			again, ok := PHP.At(changed, e.From)
 			if !ok || again.SQL != tc.want {
 				t.Errorf("after edit %q, want %q\nsource: %q", again.SQL, tc.want, changed)
 			}
@@ -89,7 +89,7 @@ func TestEditRefused(t *testing.T) {
 				s = strings.Replace(s, "FROM", mark+"FROM", 1)
 			}
 			src, at := cursor(t, s)
-			f, ok := At(src, at)
+			f, ok := PHP.At(src, at)
 			if !ok {
 				t.Fatal("no fragment")
 			}
@@ -124,7 +124,7 @@ func TestEditRefused(t *testing.T) {
 // caught by reading the edited source again.
 func TestEditVerificationCatchesJoin(t *testing.T) {
 	src := `<?php $a = "cost $";`
-	f, _ := At(src, strings.Index(src, "cost"))
+	f, _ := PHP.At(src, strings.Index(src, "cost"))
 	if _, err := f.Edit(len(f.SQL), len(f.SQL), "x"); err == nil {
 		t.Error("`$` followed by x became a variable but the edit was accepted")
 	}
@@ -134,7 +134,7 @@ func TestEditVerificationCatchesJoin(t *testing.T) {
 }
 
 func TestEditOutOfRange(t *testing.T) {
-	f, _ := At(`<?php $a = 'abc';`, 12)
+	f, _ := PHP.At(`<?php $a = 'abc';`, 12)
 	for _, r := range [][2]int{{-1, 0}, {2, 1}, {0, 4}} {
 		if _, err := f.Edit(r[0], r[1], "x"); err == nil {
 			t.Errorf("accepted %v", r)

@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"troth/internal/editor/phpsql"
+	"troth/internal/editor/hostsql"
 )
 
 // language is how a document is read.
@@ -14,24 +14,31 @@ type language int
 const (
 	langNone language = iota
 	langSQL           // the whole text is SQL
-	langPHP           // SQL is found in strings
+	langHost          // SQL is found in the strings of a program (hostOf)
 )
 
 func languageOf(doc *document) language {
 	switch strings.ToLower(doc.lang) {
 	case "sql", "tsql", "mssql":
 		return langSQL
-	case "php":
-		return langPHP
 	}
-	switch strings.ToLower(path.Ext(doc.uri)) {
-	case ".sql":
+	host := hostOf(doc)
+	switch {
+	case host != nil && host.ID == strings.ToLower(doc.lang):
+		return langHost
+	case strings.ToLower(path.Ext(doc.uri)) == ".sql":
 		return langSQL
-	case ".php", ".phtml", ".inc":
-		return langPHP
+	case host != nil:
+		return langHost
 	}
 	return langNone
 }
+
+// hostOf is the programming language of a document, or nil.
+func hostOf(doc *document) *hostsql.Language { return hostsql.LanguageOf(doc.lang, doc.uri) }
+
+// whatTrothReads is said of a document of any other kind.
+const whatTrothReads = "Troth reads SQL files, and SQL in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go."
 
 // Confidence of the SQL at the cursor, after design/editor-plugins.md "PHP
 // extraction".
@@ -61,8 +68,8 @@ type extraction struct {
 	sql  string // the SQL completion reads; for a builder, with the chain's tables around the fragment
 	at   int    // the cursor, in bytes of sql
 	conf confidence
-	// For PHP: the fragment, and where its SQL starts in sql.
-	frag   *phpsql.Fragment
+	// For a string in a program: the fragment, and where its SQL starts in sql.
+	frag   *hostsql.Fragment
 	prefix int
 	// dynamic is set when a hole may stand for a name or a clause, or a
 	// builder chain may be missing a table: bare column names are then
@@ -72,23 +79,23 @@ type extraction struct {
 }
 
 // extract finds the SQL at a byte offset of the document.
-func extract(doc *document, off int, builders []phpsql.Builder) extraction {
+func extract(doc *document, off int, builders []hostsql.Builder) extraction {
 	switch languageOf(doc) {
 	case langSQL:
 		return extraction{sql: doc.text, at: off, conf: marked}
-	case langPHP:
-		return extractPHP(doc.text, off, builders)
+	case langHost:
+		return extractString(hostOf(doc), doc.text, off, builders)
 	}
-	return extraction{reason: "Troth reads SQL files and SQL in PHP strings only."}
+	return extraction{reason: whatTrothReads}
 }
 
-func extractPHP(src string, off int, builders []phpsql.Builder) extraction {
+func extractString(host *hostsql.Language, src string, off int, builders []hostsql.Builder) extraction {
 	if len(builders) > 0 {
-		if ctx, ok := phpsql.BuilderAt(src, off, builders); ok {
+		if ctx, ok := host.BuilderAt(src, off, builders); ok {
 			return fromBuilder(ctx, off)
 		}
 	}
-	frag, ok := phpsql.At(src, off)
+	frag, ok := host.At(src, off)
 	if !ok {
 		return extraction{reason: "The cursor is not in a string."}
 	}
@@ -100,7 +107,7 @@ func extractPHP(src string, off int, builders []phpsql.Builder) extraction {
 	switch {
 	case isMarked(src, frag):
 		ex.conf = marked
-	case phpsql.Classify(frag.SQL) == phpsql.Statement:
+	case hostsql.Classify(frag.SQL) == hostsql.Statement:
 		ex.conf = statement
 	default:
 		ex.reason = "This string does not read as a whole SQL statement, so Troth stays silent. Mark it as SQL to get suggestions."
@@ -109,9 +116,9 @@ func extractPHP(src string, off int, builders []phpsql.Builder) extraction {
 }
 
 // hasDynamicName reports a hole that may be a name or a clause.
-func hasDynamicName(f phpsql.Fragment) bool {
+func hasDynamicName(f hostsql.Fragment) bool {
 	for _, h := range f.Holes {
-		if h.Kind != phpsql.HoleValue {
+		if h.Kind != hostsql.HoleValue {
 			return true
 		}
 	}
@@ -121,7 +128,7 @@ func hasDynamicName(f phpsql.Fragment) bool {
 // fromBuilder puts a builder fragment into a statement with the tables its
 // chain names, so that aliases resolve. Nothing else is assumed: a chain
 // without a table gives no columns.
-func fromBuilder(ctx phpsql.BuilderContext, off int) extraction {
+func fromBuilder(ctx hostsql.BuilderContext, off int) extraction {
 	frag := ctx.Fragment
 	at, ok := frag.ToSQL(off)
 	if !ok {
@@ -130,16 +137,16 @@ func fromBuilder(ctx phpsql.BuilderContext, off int) extraction {
 	var prefix, suffix string
 	tables := tableList(ctx.Tables)
 	switch ctx.Kind {
-	case phpsql.BuilderRaw:
+	case hostsql.BuilderRaw:
 		return extraction{sql: frag.SQL, at: at, conf: marked, frag: &frag, dynamic: hasDynamicName(frag)}
-	case phpsql.BuilderTable:
+	case hostsql.BuilderTable:
 		prefix = "SELECT * FROM "
-	case phpsql.BuilderColumns:
+	case hostsql.BuilderColumns:
 		prefix = "SELECT "
 		if tables != "" {
 			suffix = " FROM " + tables
 		}
-	case phpsql.BuilderCondition:
+	case hostsql.BuilderCondition:
 		if tables == "" {
 			return extraction{reason: "The builder chain names no table, so there is nothing to suggest."}
 		}
@@ -149,7 +156,7 @@ func fromBuilder(ctx phpsql.BuilderContext, off int) extraction {
 		dynamic: hasDynamicName(frag) || !ctx.Complete}
 }
 
-func tableList(tables []phpsql.Table) string {
+func tableList(tables []hostsql.Table) string {
 	var parts []string
 	for _, t := range tables {
 		var name []string
@@ -167,46 +174,37 @@ func tableList(tables []phpsql.Table) string {
 
 func bracket(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
 
-// Markers that make a PHP string SQL, as PhpStorm writes them: a heredoc or
-// nowdoc labelled SQL, /** @lang SQL */ or /* sql */ right before the string,
-// or // language=SQL on the line above it.
+// Markers that make a string SQL, as JetBrains IDEs, Visual Studio and VS Code
+// know them: a heredoc or nowdoc labelled SQL; /** @lang SQL */, /* sql */ or
+// /*language=SQL*/ right before the string, or sql`...`; // language=SQL or
+// // lang=sql on the line above it; or @Language("SQL") before it or above.
 var (
 	heredocMarker = regexp.MustCompile(`(?i)<<<[ \t]*["']?sql["']?[ \t]*$`)
-	commentMarker = regexp.MustCompile(`(?i)/\*\*?\s*(@lang(uage)?\s*=?\s*sql|sql)\s*\*/\s*$`)
-	lineMarker    = regexp.MustCompile(`(?i)^\s*(//|#)\s*language\s*=\s*sql\s*$`)
+	commentMarker = regexp.MustCompile(`(?i)/\*\*?\s*(@?lang(uage)?\s*=?\s*sql|sql)\s*\*/\s*$`)
+	templateTag   = regexp.MustCompile("(?i)(^|[^\\w.$])sql$")
+	annotation    = regexp.MustCompile(`(?i)@(\w+\.)*Language\(\s*(value\s*=\s*)?"\w*sql"`)
+	lineMarker    = regexp.MustCompile(`(?i)^\s*(//|#)\s*lang(uage)?\s*=\s*sql\s*$`)
 )
 
-func isMarked(src string, f phpsql.Fragment) bool {
+func isMarked(src string, f hostsql.Fragment) bool {
 	if len(f.Pieces) == 0 {
 		return false
 	}
 	for _, p := range f.Pieces {
-		if p.Form == phpsql.Heredoc || p.Form == phpsql.Nowdoc {
+		if p.Form == hostsql.Heredoc || p.Form == hostsql.Nowdoc {
 			if heredocMarker.MatchString(previousLine(src, p.SrcFrom)) {
 				return true
 			}
 		}
 	}
-	first := f.Pieces[0]
-	open := first.SrcFrom
-	switch first.Form {
-	case phpsql.Single, phpsql.Double:
-		open-- // the quote
-	case phpsql.Heredoc, phpsql.Nowdoc:
-		open = startOfLine(src, first.SrcFrom)
-		open = startOfLine(src, max(open-1, 0))
-		if i := strings.LastIndex(src[open:first.SrcFrom], "<<<"); i >= 0 {
-			open += i
-		}
-	}
-	if open < 0 || open > len(src) {
-		return false
-	}
+	open := f.Pieces[0].Literal
 	line := startOfLine(src, open)
-	if commentMarker.MatchString(src[line:open]) {
+	before, above := src[line:open], previousLine(src, line)
+	if src[open] == '`' && templateTag.MatchString(before) {
 		return true
 	}
-	return line > 0 && lineMarker.MatchString(previousLine(src, line))
+	return commentMarker.MatchString(before) || annotation.MatchString(before) ||
+		lineMarker.MatchString(above) || annotation.MatchString(above)
 }
 
 func startOfLine(src string, at int) int {

@@ -71,7 +71,7 @@ $part = /** @lang SQL */ 'WHERE x = 1';
 }
 
 func TestHighlightOtherFiles(t *testing.T) {
-	if got := Highlight("go", "file:///a.go", "SELECT 1"); got != nil {
+	if got := Highlight("ruby", "file:///a.rb", "'SELECT 1 FROM t'"); got != nil {
 		t.Errorf("a file Troth does not read was coloured: %v", got)
 	}
 }

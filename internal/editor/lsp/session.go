@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"troth/internal/editor/phpsql"
+	"troth/internal/editor/hostsql"
 	"troth/internal/editor/scope"
 )
 
@@ -57,7 +57,7 @@ type session struct {
 	docs        map[string]*document
 	rules       map[string]*seenRules // by root key
 	opts        Options
-	builders    []phpsql.Builder
+	builders    []hostsql.Builder
 	epoch       uint64 // advances when folders, rules or options change
 	inflight    map[string]context.CancelFunc
 	cancelled   map[string]bool
@@ -449,13 +449,13 @@ func (sess *session) setOptionsLocked(opts Options) {
 		if !ok || b.Method == "" || b.Argument < 0 {
 			continue
 		}
-		sess.builders = append(sess.builders, phpsql.Builder{Method: b.Method, SQLArgument: b.Argument, Kind: kind})
+		sess.builders = append(sess.builders, hostsql.Builder{Method: b.Method, SQLArgument: b.Argument, Kind: kind})
 	}
 }
 
-var builderKinds = map[string]phpsql.BuilderKind{
-	"table": phpsql.BuilderTable, "columns": phpsql.BuilderColumns,
-	"condition": phpsql.BuilderCondition, "raw": phpsql.BuilderRaw,
+var builderKinds = map[string]hostsql.BuilderKind{
+	"table": hostsql.BuilderTable, "columns": hostsql.BuilderColumns,
+	"condition": hostsql.BuilderCondition, "raw": hostsql.BuilderRaw,
 }
 
 // snapshot is what a request works with, taken when it arrives.
@@ -467,7 +467,7 @@ type snapshot struct {
 	roots    []*root
 	rules    map[string]*seenRules
 	opts     Options
-	builders []phpsql.Builder
+	builders []hostsql.Builder
 	enc      Encoding
 	client   string
 }
@@ -478,7 +478,7 @@ func (sess *session) snapshot(uri string) snapshot {
 	defer sess.mu.Unlock()
 	snap := snapshot{uri: uri, doc: sess.docs[uri], epoch: sess.epoch, revision: revision,
 		roots: append([]*root(nil), sess.roots...), rules: map[string]*seenRules{}, opts: sess.opts,
-		builders: append([]phpsql.Builder(nil), sess.builders...), enc: sess.enc, client: sess.client}
+		builders: append([]hostsql.Builder(nil), sess.builders...), enc: sess.enc, client: sess.client}
 	for k, v := range sess.rules {
 		snap.rules[k] = v
 	}

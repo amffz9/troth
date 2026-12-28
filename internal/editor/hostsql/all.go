@@ -1,10 +1,10 @@
-package phpsql
+package hostsql
 
 // Fragments returns every fragment of a source, in source order: one for
 // each string or chain of strings, as At finds it for a cursor inside. It
 // is what colours a whole file, where At serves one cursor.
-func Fragments(source string) []Fragment {
-	p := lex(source)
+func (lang *Language) Fragments(source string) []Fragment {
+	p := lang.lex(source)
 	var fragments []Fragment
 	covered := -1 // the end of the last fragment's pieces in the source
 	for i, t := range p.toks {

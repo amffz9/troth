@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import (
 	"strings"
@@ -20,7 +20,7 @@ func cursor(t *testing.T, s string) (string, int) {
 func extract(t *testing.T, s string) Fragment {
 	t.Helper()
 	src, at := cursor(t, s)
-	f, ok := At(src, at)
+	f, ok := PHP.At(src, at)
 	if !ok {
 		t.Fatalf("no fragment in %q", s)
 	}
@@ -70,7 +70,7 @@ func TestOutsideLiterals(t *testing.T) {
 		`<?php $a = 1<|>;`,
 	} {
 		src, at := cursor(t, s)
-		if f, ok := At(src, at); ok {
+		if f, ok := PHP.At(src, at); ok {
 			t.Errorf("%q: found %q", s, f.SQL)
 		}
 	}
@@ -79,7 +79,7 @@ func TestOutsideLiterals(t *testing.T) {
 	if f.SQL != "SELECT 1" {
 		t.Errorf("attribute: %q", f.SQL)
 	}
-	if _, ok := At("x", 5); ok {
+	if _, ok := PHP.At("x", 5); ok {
 		t.Error("offset past the end")
 	}
 }
@@ -244,12 +244,12 @@ func TestClassify(t *testing.T) {
 func TestCRLF(t *testing.T) {
 	src := "<?php\r\n$a = 'SELECT *'\r\n  . ' FROM t';\r\n$b = <<<SQL\r\n  SELECT 1\r\n  FROM t\r\n  SQL;\r\n"
 	at := strings.Index(src, "FROM t';")
-	f, ok := At(src, at)
+	f, ok := PHP.At(src, at)
 	if !ok || f.SQL != "SELECT * FROM t" {
 		t.Fatalf("concat: %q", f.SQL)
 	}
 	at = strings.Index(src, "SELECT 1")
-	f, ok = At(src, at)
+	f, ok = PHP.At(src, at)
 	if !ok || f.SQL != "SELECT 1\r\nFROM t" {
 		t.Fatalf("heredoc: %q", f.SQL)
 	}
@@ -262,7 +262,7 @@ func TestCRLF(t *testing.T) {
 func TestMultiByte(t *testing.T) {
 	src := "<?php // 😀 ünï\n$x = \"é😀\"; $a = 'SELECT ü😀 ' . \"é\\u{1F600}\" . ' FROM t';"
 	at := strings.Index(src, "FROM")
-	f, ok := At(src, at)
+	f, ok := PHP.At(src, at)
 	if !ok {
 		t.Fatal("no fragment")
 	}
@@ -278,7 +278,7 @@ func TestMultiByte(t *testing.T) {
 		t.Errorf("ToSource = %d %v, want %d", got, ok, at)
 	}
 	// The cursor in the first, unrelated literal gives that literal alone.
-	f, ok = At(src, strings.Index(src, "é😀\"")+1)
+	f, ok = PHP.At(src, strings.Index(src, "é😀\"")+1)
 	if !ok || f.SQL != "é😀" {
 		t.Errorf("unrelated = %q", f.SQL)
 	}
@@ -287,7 +287,7 @@ func TestMultiByte(t *testing.T) {
 
 func TestMaps(t *testing.T) {
 	src := "<?php $a = \"SELECT\\t*\\u{e9} $x FROM \\x41\";"
-	f, ok := At(src, strings.Index(src, "FROM"))
+	f, ok := PHP.At(src, strings.Index(src, "FROM"))
 	if !ok {
 		t.Fatal("no fragment")
 	}
@@ -329,7 +329,7 @@ func roundTrip(t *testing.T, f Fragment) {
 
 func firstFragment(src string) (Fragment, bool) {
 	for at := 0; at <= len(src); at++ {
-		if f, ok := At(src, at); ok {
+		if f, ok := PHP.At(src, at); ok {
 			return f, true
 		}
 	}
@@ -387,7 +387,7 @@ func TestRoundTripRandom(t *testing.T) {
 			src = "<?php $a = <<<'EOT'\n" + body + "\nEOT;"
 		}
 		for at := 0; at <= len(src); at++ {
-			f, ok := At(src, at)
+			f, ok := PHP.At(src, at)
 			if !ok {
 				continue
 			}
@@ -424,8 +424,8 @@ func TestNoPanicOnJunk(t *testing.T) {
 		}
 		src := b.String()
 		for at := 0; at <= len(src); at++ {
-			BuilderAt(src, at, []Builder{{Method: "where", Kind: BuilderCondition}, {Method: "table", Kind: BuilderTable}})
-			f, ok := At(src, at)
+			PHP.BuilderAt(src, at, []Builder{{Method: "where", Kind: BuilderCondition}, {Method: "table", Kind: BuilderTable}})
+			f, ok := PHP.At(src, at)
 			if !ok {
 				continue
 			}

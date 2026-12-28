@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import "strings"
 
@@ -29,8 +29,10 @@ func (f Form) String() string {
 // literal is one string as written. Its parts alternate between decoded text
 // and interpolations.
 type literal struct {
-	form          Form
-	from, to      int // the content in the source, without delimiters
+	form          Form   // PHP
+	quote         *quote // the other languages
+	start         int    // where the literal starts, with its quote and what stands before it
+	from, to      int    // the content in the source, without delimiters
 	open          bool
 	indent, label string // heredoc and nowdoc
 	parts         []part
@@ -113,6 +115,7 @@ func (l *lexer) addString(start, contentEnd int, closed bool, lit *literal) int 
 	if closed {
 		end++
 	}
+	lit.start = start
 	l.add(token{kind: tkString, start: start, end: end, lit: lit})
 	return end
 }
@@ -185,7 +188,7 @@ func (l *lexer) heredoc(i int) (int, bool) {
 				}
 			}
 			parts, _, _ := parseBody(src, body, to, form, indent)
-			lit := &literal{form: form, from: body, to: to, indent: indent, label: label, parts: parts}
+			lit := &literal{form: form, start: i, from: body, to: to, indent: indent, label: label, parts: parts}
 			end := q + len(label)
 			l.add(token{kind: tkString, start: i, end: end, lit: lit})
 			return end, true
@@ -197,7 +200,7 @@ func (l *lexer) heredoc(i int) (int, bool) {
 		ls += nl + 1
 	}
 	parts, _, _ := parseBody(src, body, len(src), form, "")
-	lit := &literal{form: form, from: body, to: len(src), open: true, label: label, parts: parts}
+	lit := &literal{form: form, start: i, from: body, to: len(src), open: true, label: label, parts: parts}
 	l.add(token{kind: tkString, start: i, end: len(src), lit: lit})
 	return len(src), true
 }
@@ -259,18 +262,7 @@ loop:
 		}
 	}
 	d.raw(src, run, i)
-	parts = append(parts, d.part(partFrom, i))
-
-	// Keep an empty text at either end, as a place to put the cursor, but not
-	// between two interpolations.
-	kept := parts[:0]
-	for n, p := range parts {
-		if !p.dyn && p.from == p.to && n != 0 && n != len(parts)-1 {
-			continue
-		}
-		kept = append(kept, p)
-	}
-	return kept, i, closed
+	return withoutEmpty(append(parts, d.part(partFrom, i))), i, closed
 }
 
 // decodeEscape reads the backslash sequence at i. When it is not an escape the

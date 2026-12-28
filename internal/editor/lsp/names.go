@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"troth/internal/complete"
-	"troth/internal/editor/phpsql"
+	"troth/internal/editor/hostsql"
 )
 
 // With a database approved for a file, Troth knows which of its names are
@@ -22,8 +22,8 @@ type named struct {
 }
 
 // namesIn finds the names in the SQL of a document: all of a SQL file, and
-// in a PHP file the strings that are coloured as SQL (colorPHP). A name that
-// a PHP expression stands in for is nobody's, and a string in which such an
+// in a program the strings that are coloured as SQL (colorStrings). A name that
+// an expression stands in for is nobody's, and a string in which such an
 // expression may be a table or a clause gets no warnings at all.
 func namesIn(doc *document, catalog complete.Catalog) []named {
 	var names []named
@@ -32,15 +32,15 @@ func namesIn(doc *document, catalog complete.Catalog) []named {
 		for _, use := range complete.Uses(doc.text, catalog) {
 			names = append(names, named{from: use.From, to: use.To, kind: use.Kind, problem: use.Problem})
 		}
-	case langPHP:
-		for _, fragment := range phpsql.Fragments(doc.text) {
-			if !isMarked(doc.text, fragment) && phpsql.Classify(fragment.SQL) != phpsql.Statement {
+	case langHost:
+		for _, fragment := range hostOf(doc).Fragments(doc.text) {
+			if !isMarked(doc.text, fragment) && hostsql.Classify(fragment.SQL) != hostsql.Statement {
 				continue
 			}
 			for _, use := range complete.Uses(fragment.SQL, catalog) {
 				spans := fragment.SourceSpans(use.From, use.To)
 				isHole := strings.Contains(fragment.SQL[use.From:use.To], holeName)
-				unsure := use.Kind == complete.UseUnknown && hasDynamicName(fragment)
+				unsure := use.Kind == complete.UseUnknown && (hasDynamicName(fragment) || fragment.Partial)
 				if isHole || unsure || len(spans) != 1 {
 					continue
 				}

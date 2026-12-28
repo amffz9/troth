@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"troth/internal/api"
-	"troth/internal/editor/phpsql"
+	"troth/internal/editor/hostsql"
 	m "troth/internal/model"
 )
 
@@ -203,7 +203,7 @@ func TestPHPFormsEscaping(t *testing.T) {
 			for _, item := range []CompletionItem{obrien, cost} {
 				edited := applyEdit(source, *item.TextEdit)
 				at := Offset(edited, item.TextEdit.Range.Start, UTF16) + len(item.TextEdit.NewText)
-				frag, ok := phpsql.At(edited, at)
+				frag, ok := hostsql.PHP.At(edited, at)
 				if !ok || !strings.Contains(frag.SQL, "SELECT o."+unescapedInsert(item)+" FROM dbo.Odd o") {
 					t.Fatalf("read again: %q (ok %v)", frag.SQL, ok)
 				}

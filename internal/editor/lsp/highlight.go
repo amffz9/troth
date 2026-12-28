@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"troth/internal/editor/phpsql"
+	"troth/internal/editor/hostsql"
 	"troth/internal/sqltext"
 )
 
@@ -35,7 +35,7 @@ type colored struct {
 	class    tokenClass
 }
 
-// Highlight colours the SQL of a document: all of a SQL file, and in a PHP
+// Highlight colours the SQL of a document: all of a SQL file, and in a program
 // file the strings that are SQL. It reads the text and nothing else, so it
 // needs no database, no binding and no running Troth: the proxy answers with
 // it too. Names of tables and columns are left as they are; a file with a
@@ -45,19 +45,19 @@ func Highlight(languageID, uri, text string) []colored {
 	switch languageOf(doc) {
 	case langSQL:
 		return colorSQL(text, guessDialect(text))
-	case langPHP:
-		return colorPHP(text)
+	case langHost:
+		return colorStrings(hostOf(doc), text)
 	}
 	return nil
 }
 
-// colorPHP colours the strings that are SQL: those marked as SQL and those
-// that read as a whole statement (phpsql.Classify). Other strings are left
+// colorStrings colours the strings that are SQL: those marked as SQL and those
+// that read as a whole statement (hostsql.Classify). Other strings are left
 // alone, so ordinary text is never coloured as SQL.
-func colorPHP(source string) []colored {
+func colorStrings(host *hostsql.Language, source string) []colored {
 	var out []colored
-	for _, fragment := range phpsql.Fragments(source) {
-		isSQL := isMarked(source, fragment) || phpsql.Classify(fragment.SQL) == phpsql.Statement
+	for _, fragment := range host.Fragments(source) {
+		isSQL := isMarked(source, fragment) || hostsql.Classify(fragment.SQL) == hostsql.Statement
 		if !isSQL {
 			continue
 		}

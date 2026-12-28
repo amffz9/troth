@@ -18,7 +18,7 @@ type State string
 const (
 	StateBound        State = "bound"         // names are given
 	StateNotRunning   State = "not-running"   // only from the proxy: Troth is not running
-	StateUnsupported  State = "unsupported"   // not a file on disk, or not SQL or PHP
+	StateUnsupported  State = "unsupported"   // not a file on disk, or nothing Troth reads
 	StateUnmapped     State = "unmapped"      // the folder cannot be placed (WSL distribution unknown, network path)
 	StateNoRoot       State = "no-root"       // the file is in none of the editor's workspace folders
 	StateUnbound      State = "unbound"       // the folder is not approved in Troth

@@ -234,7 +234,7 @@ to release them immediately.
 ## Editors
 
 The VS Code extension in `editors/vscode` (and other plugins that speak
-`internal/editor/README.md`) gets names for SQL files and SQL in PHP strings
+`internal/editor/README.md`) gets names for SQL files and SQL in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go
 from the database a folder is bound to. Nothing is run for an editor, and
 nothing an editor sends approves anything. When an editor asks to use a
 folder, or a database for one file, a strip above the page says so wherever

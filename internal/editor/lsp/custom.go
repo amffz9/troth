@@ -7,7 +7,6 @@ import (
 
 	"troth/internal/api"
 	"troth/internal/complete"
-	"troth/internal/editor/phpsql"
 	"troth/internal/editor/scope"
 	m "troth/internal/model"
 	"troth/internal/sqltext"
@@ -37,7 +36,7 @@ type StatusResult struct {
 	Root      string       `json:"root,omitempty"`
 	RootLabel string       `json:"rootLabel,omitempty"`
 	File      string       `json:"file,omitempty"`
-	Language  string       `json:"language,omitempty"` // sql | php
+	Language  string       `json:"language,omitempty"` // sql, or the program's: php, java, kotlin, csharp, javascript, typescript, python, go
 	Target    *TargetView  `json:"target,omitempty"`
 	Catalog   *CatalogView `json:"catalog,omitempty"`
 	Request   string       `json:"request,omitempty"` // the pending request, in StatePending
@@ -59,8 +58,8 @@ func (sess *session) statusOf(snap snapshot) (StatusResult, binding, api.EditorC
 	switch languageOf(snap.doc) {
 	case langSQL:
 		res.Language = "sql"
-	case langPHP:
-		res.Language = "php"
+	case langHost:
+		res.Language = hostOf(snap.doc).ID
 	}
 	b := sess.bind(snap, snap.uri)
 	var info api.EditorCatalogInfo
@@ -69,7 +68,7 @@ func (sess *session) statusOf(snap snapshot) (StatusResult, binding, api.EditorC
 		catalog, info = sess.catalogFor(&b)
 	}
 	if res.Language == "" && b.bound() {
-		b.state, b.reason = StateUnsupported, "Troth reads SQL files and SQL in PHP strings only."
+		b.state, b.reason = StateUnsupported, whatTrothReads
 	}
 	res.State, res.Reason, res.Action = b.state, b.reason, actions[b.state]
 	if b.root != nil {
@@ -360,8 +359,8 @@ func (sess *session) previewStatement(ctx context.Context, snap snapshot, params
 		}
 		res.Text, res.Complete = text[from:to], true
 		res.Range = &Range{Start: PositionAt(text, from, snap.enc), End: PositionAt(text, to, snap.enc)}
-	case langPHP:
-		frag, ok := phpsql.At(text, from)
+	case langHost:
+		frag, ok := hostOf(snap.doc).At(text, from)
 		if !ok {
 			return nil, &ResponseError{Code: CodeRefused, Message: "The cursor is not in a string."}
 		}
@@ -376,13 +375,13 @@ func (sess *session) previewStatement(ctx context.Context, snap snapshot, params
 		res.Text = frag.SQL[a:z]
 		res.Complete = frag.Complete && len(frag.Holes) == 0
 		if len(frag.Holes) > 0 {
-			res.Reasons = append(res.Reasons, "It has dynamic parts, shown as placeholders; their values are known only when the PHP runs.")
+			res.Reasons = append(res.Reasons, "It has dynamic parts, shown as placeholders; their values are known only when the program runs.")
 		}
 		if !frag.Complete && len(frag.Holes) == 0 {
 			res.Reasons = append(res.Reasons, "Troth could not read the whole string with certainty.")
 		}
 	default:
-		return nil, &ResponseError{Code: CodeRefused, Message: "Troth reads SQL files and SQL in PHP strings only."}
+		return nil, &ResponseError{Code: CodeRefused, Message: whatTrothReads}
 	}
 	res.Reasons = append(res.Reasons, "Editors cannot run statements in this version of Troth.")
 	sess.beforeAnswer("troth/previewStatement")

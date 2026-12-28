@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import "strings"
 
@@ -6,12 +6,14 @@ import "strings"
 // string or heredoc with interpolations has one piece for each stretch between
 // them.
 type Piece struct {
-	Form           Form
+	Form           Form // of a PHP string
+	Literal        int  // where the string literal starts in the source, with its quote
 	SrcFrom, SrcTo int  // the run in the source, as written
 	From, To       int  // the same text in Fragment.SQL
 	Open           bool // the literal has no closing delimiter
 	segs           []seg
 	indent, label  string
+	quote          *quote
 }
 
 // Fragment is the SQL found at a cursor.
@@ -21,17 +23,22 @@ type Fragment struct {
 	Pieces   []Piece
 	Complete bool // false when anything dynamic or uncertain was involved
 
-	src string
-	at  int // where the cursor was, to extract again after an edit
+	// Partial is set when other code may add to the text or read it in its
+	// own way, so that a name that seems wrong may be right.
+	Partial bool
+
+	lang *Language
+	src  string
+	at   int // where the cursor was, to extract again after an edit
 }
 
 // At finds the fragment whose literals contain offset. It joins operands
-// connected by ".", and straight-line appends to one variable.
-func At(source string, offset int) (Fragment, bool) {
+// joined into one string, and straight-line appends to one variable.
+func (lang *Language) At(source string, offset int) (Fragment, bool) {
 	if offset < 0 || offset > len(source) {
 		return Fragment{}, false
 	}
-	p := lex(source)
+	p := lang.lex(source)
 	s := p.stringAt(offset)
 	if s < 0 {
 		return Fragment{}, false
@@ -64,12 +71,13 @@ func (p *lexed) fragment(s, at int) Fragment {
 		start = s
 		spans, end, ok = p.operands(s)
 	}
-	complete := ok
+	complete, partial := ok, p.partOfMore(s)
 
 	var items []item
 	if cur, isStmt := p.assignment(start, end); isStmt {
 		stmts, whole := p.group(cur)
 		complete = complete && whole
+		partial = partial || !whole
 		for _, st := range stmts {
 			sp, _, ok := p.operands(st.start)
 			complete = complete && ok
@@ -79,12 +87,14 @@ func (p *lexed) fragment(s, at int) Fragment {
 		complete = complete && p.clean(start, end)
 		items = p.items(spans)
 	}
-	return build(p.src, at, items, complete)
+	f := build(p.src, at, items, complete)
+	f.lang, f.Partial = p.lang, partial
+	return f
 }
 
 func covers(spans []span, tok int) bool {
 	for _, sp := range spans {
-		if sp.first == tok && sp.last == tok {
+		if sp.lit == tok {
 			return true
 		}
 	}
@@ -94,11 +104,11 @@ func covers(spans []span, tok int) bool {
 func (p *lexed) items(spans []span) []item {
 	var items []item
 	for _, sp := range spans {
-		t := p.toks[sp.first]
-		if sp.first != sp.last || t.kind != tkString {
-			items = append(items, item{hole: true, from: t.start, to: p.toks[sp.last].end})
+		if sp.lit < 0 {
+			items = append(items, item{hole: true, from: p.toks[sp.first].start, to: p.toks[sp.last].end})
 			continue
 		}
+		t := p.toks[sp.lit]
 		for _, pt := range t.lit.parts {
 			if pt.dyn {
 				items = append(items, item{hole: true, from: pt.from, to: pt.to})
@@ -148,7 +158,7 @@ func build(src string, at int, items []item, complete bool) Fragment {
 			complete = false
 			continue
 		}
-		pc := Piece{Form: it.lit.form, SrcFrom: it.part.from, SrcTo: it.part.to, From: sql.Len(),
+		pc := Piece{Form: it.lit.form, quote: it.lit.quote, Literal: it.lit.start, SrcFrom: it.part.from, SrcTo: it.part.to, From: sql.Len(),
 			Open: it.lit.open, indent: it.lit.indent, label: it.lit.label}
 		pc.To = pc.From + len(it.part.text)
 		pc.segs = make([]seg, len(it.part.segs))

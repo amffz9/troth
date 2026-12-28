@@ -17,6 +17,14 @@ type SemanticTokensLegend struct {
 type SemanticTokensOptions struct {
 	Legend SemanticTokensLegend `json:"legend"`
 	Full   bool                 `json:"full"`
+	// DocumentSelector keeps an editor that shows one server's colours per
+	// file (VS Code) from taking Troth's for all the colours of a program.
+	DocumentSelector []DocumentFilter `json:"documentSelector"`
+}
+
+type DocumentFilter struct {
+	Language string `json:"language"`
+	Scheme   string `json:"scheme"`
 }
 
 type SemanticTokensParams struct {
@@ -31,9 +39,11 @@ type SemanticTokens struct {
 const TokensMethod = "textDocument/semanticTokens/full"
 
 // TokensOptions is what initialize says about colouring. The proxy says
-// the same while Troth is not running.
+// the same while Troth is not running. Tokens of the other languages are
+// answered too, for a plugin that asks by itself and shows them on top.
 func TokensOptions() *SemanticTokensOptions {
-	return &SemanticTokensOptions{Legend: SemanticTokensLegend{TokenTypes: tokenTypes, TokenModifiers: []string{}}, Full: true}
+	return &SemanticTokensOptions{Legend: SemanticTokensLegend{TokenTypes: tokenTypes, TokenModifiers: []string{}}, Full: true,
+		DocumentSelector: []DocumentFilter{{Language: "sql", Scheme: "file"}, {Language: "php", Scheme: "file"}}}
 }
 
 // TokensOf colours a document and writes the result as LSP wants it.

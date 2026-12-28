@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import "strings"
 

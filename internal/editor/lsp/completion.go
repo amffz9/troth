@@ -15,7 +15,7 @@ import (
 // applying it to a copy of the file and reading the string again.
 const maxEditedItems = 120
 
-// holeName is what phpsql puts where a dynamic name stands. It is never a
+// holeName is what hostsql puts where a dynamic name stands. It is never a
 // name to offer.
 const holeName = "__hole__"
 
@@ -33,7 +33,9 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 	}
 	b := sess.bind(snap, snap.uri)
 	if !b.bound() {
-		if b.state == StateUnbound && b.root != nil {
+		// Asked for only where SQL is written, not for every key in a program.
+		wantsNames := extract(snap.doc, Offset(snap.doc.text, p.Position, snap.enc), snap.builders).conf != silent
+		if wantsNames && b.state == StateUnbound && b.root != nil {
 			sess.srv.ask(b.root.id, snap.client, "")
 		}
 		// No database gives this file names: the text alone still does.
@@ -64,7 +66,7 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 // database: the keywords, data types and functions of the engine the text
 // looks written for (guessDialect), by where the cursor stands. It is the
 // answer for a folder no database is approved for, and the proxy's while
-// Troth is not running. In PHP it answers in marked SQL only, as keywords
+// Troth is not running. In a string it answers in marked SQL only, as keywords
 // do everywhere (offerable).
 func CompletionWithoutNames(languageID, uri, text string, at Position, enc Encoding) CompletionList {
 	doc := &document{uri: uri, lang: languageID, text: text}
@@ -145,7 +147,7 @@ func isWordByte(c byte) bool {
 	return c == '_' || c == '@' || c == '#' || c == '$' || (c >= '0' && c <= '9') || (c|0x20 >= 'a' && c|0x20 <= 'z') || c >= 0x80
 }
 
-// editFor makes the text edit of one item. In PHP it goes through
+// editFor makes the text edit of one item. In a string it goes through
 // Fragment.Edit, which escapes the insertion for the literal's quoting form,
 // applies it to a copy and reads the string again; it is then checked once
 // more that the edit stays inside one literal.

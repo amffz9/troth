@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import "testing"
 
@@ -8,7 +8,7 @@ $a = "SELECT Id FROM Orders WHERE Id = $id";
 echo 'hello';
 $b = 'SELECT 1 ' . 'FROM Lines';
 `
-	fragments := Fragments(src)
+	fragments := PHP.Fragments(src)
 	var texts []string
 	for _, f := range fragments {
 		texts = append(texts, f.SQL)
@@ -28,7 +28,7 @@ $b = 'SELECT 1 ' . 'FROM Lines';
 // strings that were joined.
 func TestSourceSpans(t *testing.T) {
 	src := `<?php $b = 'SELECT 1 ' . 'FROM Lines';`
-	f := Fragments(src)[0]
+	f := PHP.Fragments(src)[0]
 	from := len("SELECT 1 ")
 	spans := f.SourceSpans(from, from+len("FROM"))
 	if len(spans) != 1 || src[spans[0].From:spans[0].To] != "FROM" {

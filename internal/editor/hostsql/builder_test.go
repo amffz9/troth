@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import (
 	"reflect"
@@ -48,7 +48,7 @@ func TestBuilderAt(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src, at := cursor(t, tc.src)
-			ctx, ok := BuilderAt(src, at, testBuilders)
+			ctx, ok := PHP.BuilderAt(src, at, testBuilders)
 			if ok != tc.ok {
 				t.Fatalf("ok = %v", ok)
 			}
@@ -63,10 +63,10 @@ func TestBuilderAt(t *testing.T) {
 			}
 		})
 	}
-	if _, ok := BuilderAt("x", 9, testBuilders); ok {
+	if _, ok := PHP.BuilderAt("x", 9, testBuilders); ok {
 		t.Error("offset past the end")
 	}
-	if _, ok := BuilderAt(`<?php $db->query('SELECT 1');`, 20, nil); ok {
+	if _, ok := PHP.BuilderAt(`<?php $db->query('SELECT 1');`, 20, nil); ok {
 		t.Error("no builders configured")
 	}
 }

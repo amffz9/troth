@@ -67,13 +67,13 @@ data types and built-in functions of the engine its text looks written for
 (the guess of Colouring), by where the cursor stands, and never a name.
 Troth answers so for a folder that is not approved, and the proxy does while
 Troth is not running (`lsp.CompletionWithoutNames`). Functions are offered
-where a value stands, from their first letter on. In PHP only marked SQL
+where a value stands, from their first letter on. In a program only marked SQL
 gets them, as it is with keywords when a database is bound.
 
 ## Colouring
 
 `textDocument/semanticTokens/full` colours the SQL of a document: all of a
-`.sql` file, and in PHP the strings that are marked as SQL or read as a whole
+`.sql` file, and in a program the strings that are marked as SQL or read as a whole
 statement. The token types are `keyword`, `string`, `number`, `comment`,
 `operator`, `variable`, `function` and `type`, and with a database `class`
 and `property`; there are no modifiers. A token never crosses a line end.
@@ -151,7 +151,8 @@ completion triggered by `.` (and space only if `spaceTrigger` is set) with
 take SQL unless listed. `spaceTrigger` is read at initialize only.
 
 Languages: `sql` (and `tsql`, `mssql`, any `.sql` file) is SQL throughout;
-`php` (and `.php`, `.phtml`, `.inc`) gives names only inside SQL strings, as
+The languages of `hostsql/language.go` (PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go,
+by languageId or file extension) give names only inside SQL strings; PHP as
 in the design's PHP table. Text is held in memory for the open document only,
 never logged, and dropped on `didClose` or disconnect.
 
@@ -175,7 +176,7 @@ approved for, is "a table in another database".
 `completionItem`: `detail` is `type · origin · freshness`, for example
 `datetime2 · Billing.dbo.Orders`; freshness is omitted when current.
 `data.origin`, `data.freshness` (`current|stale|partial|not-read`),
-`data.type`. Edits in PHP strings are escaped for the string's form and
+`data.type`. Edits in a program's strings are escaped for the string's form and
 withheld when they would change anything but the intended part of one
 literal.
 

@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import "strings"
 
@@ -42,17 +42,17 @@ type BuilderContext struct {
 // BuilderAt reports the builder call whose SQL argument holds offset, and the
 // tables the same chain has established, such as
 // $qb->table('Billing.dbo.Orders o')->where('o.Id = ?').
-func BuilderAt(source string, offset int, builders []Builder) (BuilderContext, bool) {
+func (lang *Language) BuilderAt(source string, offset int, builders []Builder) (BuilderContext, bool) {
 	if offset < 0 || offset > len(source) {
 		return BuilderContext{}, false
 	}
-	p := lex(source)
+	p := lang.lex(source)
 	s := p.stringAt(offset)
 	if s < 0 {
 		return BuilderContext{}, false
 	}
 	open, arg := p.enclosingCall(s)
-	if open < 1 || p.at(open-1).kind != tkIdent || !p.isOp(open-2, "->", "?->", "::") {
+	if open < 1 || p.at(open-1).kind != tkIdent || !p.isMember(open-2) {
 		return BuilderContext{}, false
 	}
 	b, ok := findBuilder(builders, p.at(open-1).text, arg)
@@ -123,7 +123,7 @@ type call struct{ name, open, close int }
 func (p *lexed) chainCalls(open int) []call {
 	cur := call{name: open - 1, open: open, close: p.match[open]}
 	calls := []call{cur}
-	for c := cur; p.isOp(c.name-1, "->", "?->", "::") && p.isOp(c.name-2, ")"); {
+	for c := cur; p.isMember(c.name-1) && p.isOp(c.name-2, ")"); {
 		o := p.match[c.name-2]
 		if o < 1 || p.at(o-1).kind != tkIdent {
 			break
@@ -133,7 +133,7 @@ func (p *lexed) chainCalls(open int) []call {
 	}
 	for c := cur; c.close >= 0; {
 		a := c.close + 1
-		if !p.isOp(a, "->", "?->") || p.at(a+1).kind != tkIdent || !p.isOp(a+2, "(") || p.match[a+2] < 0 {
+		if !p.isMember(a) || p.at(a+1).kind != tkIdent || !p.isOp(a+2, "(") || p.match[a+2] < 0 {
 			break
 		}
 		c = call{name: a + 1, open: a + 2, close: p.match[a+2]}
@@ -173,8 +173,8 @@ func (p *lexed) tableArg(c call, n int) (Table, bool) {
 		return Table{}, false
 	}
 	for _, sp := range spans {
-		if sp.first == sp.last && p.toks[sp.first].kind == tkString {
-			f := p.fragment(sp.first, p.toks[sp.first].lit.from)
+		if sp.lit >= 0 {
+			f := p.fragment(sp.lit, p.toks[sp.lit].lit.from)
 			if !f.Complete || len(f.Holes) > 0 {
 				return Table{}, false
 			}

@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import (
 	"errors"
@@ -20,11 +20,11 @@ type SourceEdit struct {
 // the old SQL with only that span replaced; otherwise the edit is refused.
 func (f Fragment) Edit(sqlFrom, sqlTo int, insert string) (SourceEdit, error) {
 	if sqlFrom < 0 || sqlTo < sqlFrom || sqlTo > len(f.SQL) {
-		return SourceEdit{}, errors.New("phpsql: the span is outside the SQL")
+		return SourceEdit{}, errors.New("hostsql: the span is outside the SQL")
 	}
 	for _, h := range f.Holes {
 		if sqlFrom <= h.To && h.From <= sqlTo {
-			return SourceEdit{}, errors.New("phpsql: the span touches a dynamic value")
+			return SourceEdit{}, errors.New("hostsql: the span touches a dynamic value")
 		}
 	}
 	var piece *Piece
@@ -35,10 +35,10 @@ func (f Fragment) Edit(sqlFrom, sqlTo int, insert string) (SourceEdit, error) {
 		}
 	}
 	if piece == nil {
-		return SourceEdit{}, errors.New("phpsql: the span is not inside one string literal")
+		return SourceEdit{}, errors.New("hostsql: the span is not inside one string literal")
 	}
 	if piece.Open {
-		return SourceEdit{}, errors.New("phpsql: the string literal is not closed")
+		return SourceEdit{}, errors.New("hostsql: the string literal is not closed")
 	}
 	from, ok := piece.toSource(sqlFrom, false)
 	to := from
@@ -46,7 +46,7 @@ func (f Fragment) Edit(sqlFrom, sqlTo int, insert string) (SourceEdit, error) {
 		to, ok = piece.toSource(sqlTo, true)
 	}
 	if !ok {
-		return SourceEdit{}, errors.New("phpsql: the span starts or ends inside an escape sequence")
+		return SourceEdit{}, errors.New("hostsql: the span starts or ends inside an escape sequence")
 	}
 	text, err := escapeFor(*piece, insert)
 	if err != nil {
@@ -61,12 +61,12 @@ func (f Fragment) Edit(sqlFrom, sqlTo int, insert string) (SourceEdit, error) {
 	case at > from:
 		at = from
 	}
-	again, ok := At(changed, at)
+	again, ok := f.lang.At(changed, at)
 	if !ok || len(again.Holes) != len(f.Holes) {
-		return SourceEdit{}, errors.New("phpsql: the edited source no longer reads as the same string")
+		return SourceEdit{}, errors.New("hostsql: the edited source no longer reads as the same string")
 	}
 	if again.normal() != f.replaced(sqlFrom, sqlTo, insert).normal() {
-		return SourceEdit{}, errors.New("phpsql: the edited source would not read back as the intended SQL")
+		return SourceEdit{}, errors.New("hostsql: the edited source would not read back as the intended SQL")
 	}
 	return SourceEdit{From: from, To: to, Text: text}, nil
 }
@@ -100,8 +100,14 @@ func (f Fragment) normal() string {
 	return b.String()
 }
 
-// escapeFor writes text as PHP source for the quoting form of the piece.
+// escapeFor writes text as source for the way the piece is quoted.
 func escapeFor(p Piece, text string) (string, error) {
+	if p.quote != nil {
+		if p.quote.aligned && strings.Contains(text, "\n") {
+			return "", errors.New("hostsql: the new lines would need the string's indentation")
+		}
+		return p.quote.write(text), nil
+	}
 	var out string
 	switch p.Form {
 	case Single:
@@ -117,12 +123,12 @@ func escapeFor(p Piece, text string) (string, error) {
 			}
 			rest := strings.TrimLeft(line, " \t")
 			if strings.HasPrefix(rest, p.label) && (len(rest) == len(p.label) || !namePart(rest[len(p.label)])) {
-				return "", fmt.Errorf("phpsql: the text would end the nowdoc %s", p.label)
+				return "", fmt.Errorf("hostsql: the text would end the nowdoc %s", p.label)
 			}
 		}
 		out = text
 	default:
-		return "", errors.New("phpsql: unknown string form")
+		return "", errors.New("hostsql: unknown string form")
 	}
 	if p.indent != "" {
 		out = strings.ReplaceAll(out, "\n", "\n"+p.indent)

@@ -1,4 +1,4 @@
-package phpsql
+package hostsql
 
 import "strings"
 
@@ -16,6 +16,8 @@ const (
 
 type token struct {
 	kind       tokKind
+	first      bool // nothing but blanks and comments before it on its line
+	inside     int  // the bracket it stands in, or -1
 	start, end int
 	text       string   // identifiers, variables and operators
 	lit        *literal // strings
@@ -24,6 +26,7 @@ type token struct {
 // lexed is the token list of a source, with the matching brackets worked out.
 // Comments and the text outside PHP tags are not tokens.
 type lexed struct {
+	lang  *Language
 	src   string
 	toks  []token
 	match []int // index of the matching bracket, or -1
@@ -36,8 +39,14 @@ type lexer struct {
 	stack []int
 }
 
-func lex(src string) *lexed {
+func (lang *Language) lex(src string) *lexed {
 	l := &lexer{src: src}
+	lang.scan(l)
+	return &lexed{lang: lang, src: src, toks: l.toks, match: l.match}
+}
+
+func scanPHP(l *lexer) {
+	src := l.src
 	for i := 0; i < len(src); {
 		at, n := nextOpenTag(src, i)
 		if at < 0 {
@@ -46,7 +55,6 @@ func lex(src string) *lexed {
 		l.add(token{kind: tkBreak, start: at, end: at + n})
 		i = l.code(at + n)
 	}
-	return &lexed{src: src, toks: l.toks, match: l.match}
 }
 
 // nextOpenTag finds "<?php" or "<?=" and returns its position and length.
@@ -106,7 +114,7 @@ func (l *lexer) code(i int) int {
 			if j, ok := l.heredoc(i); ok {
 				i = j
 			} else {
-				i = l.op(i)
+				i = l.op(i, phpOps)
 			}
 		case c == '$' && i+1 < len(src) && nameStart(src[i+1]):
 			j := i + 1
@@ -123,48 +131,58 @@ func (l *lexer) code(i int) int {
 			l.add(token{kind: tkIdent, start: i, end: j, text: src[i:j]})
 			i = j
 		case isDigit(c):
-			j := i
-			for j < len(src) && (namePart(src[j]) || (src[j] == '.' && j+1 < len(src) && isDigit(src[j+1]))) {
-				j++
-			}
-			l.add(token{kind: tkNumber, start: i, end: j, text: src[i:j]})
-			i = j
+			i = l.number(i)
 		default:
-			i = l.op(i)
+			i = l.op(i, phpOps)
 		}
 	}
 	return i
 }
 
-var ops3 = []string{"===", "!==", "<=>", "**=", "...", "<<=", ">>=", "??=", "?->"}
-var ops2 = []string{"==", "!=", "<>", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", ".=",
+// phpOps are the operators of more than one character, longest first.
+var phpOps = []string{"===", "!==", "<=>", "**=", "...", "<<=", ">>=", "??=", "?->",
+	"==", "!=", "<>", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", ".=",
 	"%=", "->", "=>", "::", "??", "<<", ">>", "|=", "&=", "^=", "**"}
 
-func (l *lexer) op(i int) int {
+// op reads one operator: the first of long that fits, else one character.
+func (l *lexer) op(i int, long []string) int {
 	rest := l.src[i:]
 	n := 1
-	for _, o := range ops3 {
+	for _, o := range long {
 		if strings.HasPrefix(rest, o) {
-			n = 3
+			n = len(o)
 			break
-		}
-	}
-	if n == 1 {
-		for _, o := range ops2 {
-			if strings.HasPrefix(rest, o) {
-				n = 2
-				break
-			}
 		}
 	}
 	l.add(token{kind: tkOp, start: i, end: i + n, text: rest[:n]})
 	return i + n
 }
 
+func (l *lexer) number(i int) int {
+	src, j := l.src, i
+	for j < len(src) && (namePart(src[j]) || (src[j] == '.' && j+1 < len(src) && isDigit(src[j+1]))) {
+		j++
+	}
+	l.add(token{kind: tkNumber, start: i, end: j, text: src[i:j]})
+	return j
+}
+
+// startsLine reports whether a token at i would be the first of its line.
+func (l *lexer) startsLine(i int) bool {
+	if len(l.toks) == 0 {
+		return true
+	}
+	return strings.Contains(l.src[l.toks[len(l.toks)-1].end:i], "\n")
+}
+
 var closerOf = map[string]string{"(": ")", "[": "]", "{": "}"}
 
 func (l *lexer) add(t token) {
 	idx := len(l.toks)
+	t.first, t.inside = l.startsLine(t.start), -1
+	if n := len(l.stack); n > 0 {
+		t.inside = l.stack[n-1]
+	}
 	l.toks = append(l.toks, t)
 	l.match = append(l.match, -1)
 	if t.kind != tkOp {
@@ -237,6 +255,9 @@ func (p *lexed) at(i int) token {
 	}
 	return p.toks[i]
 }
+
+// isMember reports the operator between a value and its member, such as "->".
+func (p *lexed) isMember(i int) bool { return p.isOp(i, p.lang.member...) }
 
 func (p *lexed) isOp(i int, ops ...string) bool {
 	t := p.at(i)
