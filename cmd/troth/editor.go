@@ -6,12 +6,8 @@ package main
 // open. See internal/editor/README.md.
 
 import (
-	"context"
-	"flag"
-	"fmt"
 	"log/slog"
 	"os"
-	"os/signal"
 	"path/filepath"
 
 	"troth/internal/api"
@@ -23,26 +19,8 @@ import (
 
 // runEditor runs the proxy until the editor exits.
 func runEditor(args []string) int {
-	fs := flag.NewFlagSet("troth editor", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	demo := fs.Bool("demo", false, "use the editor link of `troth --demo`")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return 2
-	}
-	// The folders are found, not prepared: the proxy creates nothing. A
-	// missing folder means Troth has never run, and the proxy waits for it.
-	folders, err := defaultFolders("Troth")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "troth editor: the settings folder could not be found:", err)
-		return 1
-	}
-	name := instanceName
-	if *demo {
-		name += "-demo"
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	return link.RunProxy(ctx, os.Stdin, os.Stdout, link.ProxyConfig{Dial: link.Dialer(name, folders.Config, version), Version: version})
+	own, _ := os.Executable() // "" lets the proxy look for the program
+	return link.RunEditor(args, instanceName, version, own, defaultFolders)
 }
 
 // startEditorLink opens the editor link for the running program. Without it

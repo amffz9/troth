@@ -31,6 +31,9 @@ type ProxyConfig struct {
 	// Retry is the pause between attempts while Troth is not running.
 	Retry   time.Duration
 	Version string
+	// Start starts the Troth program when the editor asks (StartMethod);
+	// nil if this proxy cannot.
+	Start func() error
 }
 
 // Dialer connects to the link of the desktop program called name.
@@ -287,6 +290,10 @@ func (p *proxy) fromEditor(in inbound) bool {
 		}
 	case "troth/configure":
 		p.options = msg.Params
+	case StartMethod:
+		// The proxy's own: Troth cannot start itself.
+		_ = p.editor.Reply(msg.ID, p.start())
+		return false
 	}
 	if p.conn != nil {
 		if msg.IsRequest() {
@@ -354,6 +361,20 @@ func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.
 	default:
 		_ = p.editor.ReplyError(id, lsp.CodeNotRunning, "Troth is not running.")
 	}
+}
+
+// start starts the Troth program, unless the proxy is already talking to it.
+func (p *proxy) start() StartResult {
+	switch {
+	case p.conn != nil:
+		return StartResult{Started: true}
+	case p.cfg.Start == nil:
+		return StartResult{Reason: notInstalled}
+	}
+	if err := p.cfg.Start(); err != nil {
+		return StartResult{Reason: err.Error()}
+	}
+	return StartResult{Started: true}
 }
 
 // colour answers the colouring of a document without Troth: it needs the

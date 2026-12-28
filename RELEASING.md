@@ -25,6 +25,7 @@ only when the plugin changes.
 | File | What to change |
 | --- | --- |
 | `cmd/troth/main.go` | `const version` |
+| `cmd/troth-editor/main.go` | `const version`, the same |
 | `frontend/package.json`, `frontend/package-lock.json` | `npm version <number> --no-git-tag-version`, run in `frontend` |
 
 `go test ./cmd/troth -run TestVersionIsWrittenTheSameEverywhere` fails while

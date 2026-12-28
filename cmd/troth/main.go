@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"troth/frontend"
+	"troth/internal/editor/link"
 	"troth/internal/platform"
 	"troth/internal/shell"
 	"troth/internal/update"
@@ -71,6 +72,10 @@ func run(args []string) int {
 		return 0
 	}
 	defer inst.Close()
+	// Editor plugins start Troth from where it ran last (link.FindProgram).
+	if err := link.RecordProgram(folders.Config); err != nil {
+		logger.Warn("Where Troth runs from could not be written down; an editor may not find it.")
+	}
 
 	// A core that fails to start stops the program with a message. It never
 	// falls back to the demo data, which could be taken for the real thing.
