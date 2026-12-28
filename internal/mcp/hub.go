@@ -247,6 +247,9 @@ func (h *Hub) SetMCPEnabled(ctx context.Context, enabled bool) (api.MCPState, er
 	}
 	settle(ending)
 	h.emit("switch")
+	if err != nil && !enabled {
+		return h.MCPState(ctx), fmt.Errorf("MCP is off now, but the permissions file could not be written, so it will be on again when Troth next starts: %w", err)
+	}
 	if err != nil {
 		return h.MCPState(ctx), fmt.Errorf("the MCP permissions file could not be written: %w", err)
 	}
@@ -301,7 +304,7 @@ func (h *Hub) RevokeMCPDatabase(ctx context.Context, profile m.ProfileID, databa
 	settle(h.open())
 	h.emit("approvals")
 	if err != nil {
-		return h.MCPState(ctx), fmt.Errorf("the MCP permissions file could not be written: %w", err)
+		return h.MCPState(ctx), fmt.Errorf("the database is revoked now, but the permissions file could not be written, so it will be approved again when Troth next starts: %w", err)
 	}
 	return h.MCPState(ctx), nil
 }

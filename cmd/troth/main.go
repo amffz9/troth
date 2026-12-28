@@ -86,7 +86,7 @@ func run(args []string) int {
 	defer stopMCP()
 	bridge := shell.NewBridge(core, programInfo(isFake))
 	defer bridge.Close()
-	bridge.Attach(shell.Services{Editors: editors, MCP: mcpHub, Bring: activation.Request})
+	bridge.Attach(shell.Services{Editors: editors, MCP: mcpHub, Bring: activation.Request, Log: logger})
 	if !isFake { // the demo connects to nothing
 		bridge.Attach(shell.Services{Updates: update.Checker{Current: version}})
 	}

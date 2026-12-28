@@ -453,7 +453,8 @@ func decodeStrict(raw json.RawMessage, args any) error {
 func (b *Bridge) Invoke(ctx context.Context, name string, raw json.RawMessage) (reply Reply) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			reply = Reply{Error: "Internal error in " + name + "."}
+			b.logPanic(name, recovered)
+			reply = Reply{Error: "Internal error in " + name + ". Troth's log says where."}
 		}
 	}()
 	run, known := methods[name]

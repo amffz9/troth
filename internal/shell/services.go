@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"log/slog"
 
 	"troth/internal/api"
 	"troth/internal/update"
@@ -24,6 +25,9 @@ type Services struct {
 	// Bring brings the window forward, for an editor that asks Troth to show
 	// something. Nil without a desktop window.
 	Bring func()
+	// Log receives a call that failed inside the program (panic.go). Never
+	// what a server or the user wrote.
+	Log *slog.Logger
 }
 
 // Attach gives the bridge the services and passes their changes to the
@@ -61,6 +65,9 @@ func (b *Bridge) Attach(s Services) {
 	}
 	if s.Bring != nil {
 		b.services.Bring = s.Bring
+	}
+	if s.Log != nil {
+		b.services.Log = s.Log
 	}
 	b.serviceCancels = append(b.serviceCancels, cancels...)
 	b.mu.Unlock()
