@@ -79,11 +79,14 @@ func (c *Core) openDatabase(profile *profileState, session uint64, databaseID m.
 }
 
 // reopenLater tries the databases again that were not open yet. A server that
-// was just started lists a database as online a moment before it lets anybody
-// in, and the user is not to press Retry for that.
+// was just started lists a database as recovering, and then as online a
+// moment before it lets anybody in, and the user is not to press Retry for
+// either. Whether a database still recovers only the server's list says, so
+// that is read again first.
 func (c *Core) reopenLater(profile *profileState, session uint64, limit int, ids []m.DatabaseID) {
 	for _, wait := range c.limits.ReopenAfter {
-		ids = c.notOpenYet(profile, session, ids)
+		var recovering bool
+		ids, recovering = c.notOpenYet(profile, session, ids)
 		if len(ids) == 0 {
 			return
 		}
@@ -92,29 +95,40 @@ func (c *Core) reopenLater(profile *profileState, session uint64, limit int, ids
 		case <-c.root.Done():
 			return
 		}
+		if recovering && !c.serverUnit(c.root, profile, session) {
+			return // the server did not answer: the connection says so
+		}
 		forEachDatabase(limit, ids, func(databaseID m.DatabaseID) { c.openDatabase(profile, session, databaseID) })
 	}
 }
 
-// notOpenYet returns those of the databases that the server lists as online
-// but did not open. None, once the session they were tried in is over.
-func (c *Core) notOpenYet(profile *profileState, session uint64, ids []m.DatabaseID) []m.DatabaseID {
+// stateRecovering is how SQL Server lists a database that it is still
+// bringing up, which ends by itself.
+const stateRecovering = "RECOVERING"
+
+// notOpenYet returns those of the databases that will open by themselves:
+// the ones the server lists as online but did not open, and the ones it
+// lists as recovering, of which it says whether there are any. None, once
+// the session they were tried in is over.
+func (c *Core) notOpenYet(profile *profileState, session uint64, ids []m.DatabaseID) (closed []m.DatabaseID, recovering bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if profile.session != session {
-		return nil
+		return nil, false
 	}
-	var closed []m.DatabaseID
 	for _, databaseID := range ids {
 		database, exists := profile.databases[databaseID]
 		if !exists || database.comparison.identity != api.Matching || database.observed == nil {
 			continue
 		}
-		if database.observed.State == "ONLINE" && database.availability == api.AvailNotReady {
+		switch {
+		case database.observed.State == stateRecovering:
+			closed, recovering = append(closed, databaseID), true
+		case database.observed.State == "ONLINE" && database.availability == api.AvailNotReady:
 			closed = append(closed, databaseID)
 		}
 	}
-	return closed
+	return closed, recovering
 }
 
 // loadAfterConnecting reads the names of a database, unless current ones are

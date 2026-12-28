@@ -180,3 +180,30 @@ func TestADatabaseThatStaysClosed(t *testing.T) {
 		t.Errorf("%d tries, want the first and one after each wait", tries)
 	}
 }
+
+// A server that was just started lists a database as recovering. That ends
+// by itself, and only the server's list says when: it is read again, and the
+// database opens without anybody pressing anything.
+func TestADatabaseThatWasRecovering(t *testing.T) {
+	e := newHarness(t)
+	e.core.loadsNames = true
+	e.core.limits.ReopenAfter = []time.Duration{20 * time.Millisecond, 20 * time.Millisecond}
+	server := e.server("srv")
+	late := server.AddDB("Late", "g1", "c1")
+	profileID := e.profile("p", server)
+	e.connect(profileID)
+	lateID := e.databaseID(profileID, "Late")
+	e.loadNames(profileID, lateID) // it is known, as a database that was open before the restart
+
+	late.SetState("RECOVERING")
+	e.core.limits.ReopenAfter = []time.Duration{20 * time.Millisecond, 20 * time.Millisecond}
+	e.refresh(profileID)
+	if view := e.databaseView(profileID, lateID); view.Availability == api.AvailOnline {
+		t.Fatalf("a recovering database is not open: %+v", view)
+	}
+	late.SetState("ONLINE")
+
+	waitUntil(t, "the database is open again", func() bool {
+		return e.databaseView(profileID, lateID).Availability == api.AvailOnline
+	})
+}
