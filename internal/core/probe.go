@@ -38,7 +38,12 @@ func (c *Core) probe(ctx context.Context, profile *profileState, session uint64,
 	if err != nil {
 		err = c.normalise(callCtx, err)
 	}
+	// Cut short by this side: nothing was learned about the database.
+	abandoned := err != nil && errors.Is(ctx.Err(), context.Canceled)
 	cancel()
+	if abandoned {
+		return false
+	}
 
 	c.mu.Lock()
 	// Like gate rule 2: a probe that started earlier than one that already
