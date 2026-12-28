@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -108,7 +109,15 @@ func (p Profile) RefreshesOnFocus(name string) bool {
 
 // LoadsAutomatically applies to initial catalog reads and refresh on focus.
 func (p Profile) LoadsAutomatically(name string) bool {
-	return !p.OnlyLoadNamed || slices.Contains(p.NamedDatabases, name)
+	return !p.OnlyLoadNamed || NamesDatabase(p.NamedDatabases, name)
+}
+
+// NamesDatabase reports whether a list typed by hand names a database. The
+// capitals of a typed name need not be the server's: a server that tells
+// names apart by them opens only the one that was typed, and Troth then goes
+// by the name the database gives itself.
+func NamesDatabase(typed []string, name string) bool {
+	return slices.ContainsFunc(typed, func(one string) bool { return strings.EqualFold(one, name) })
 }
 
 // Coverage says whether the login provably sees every object.

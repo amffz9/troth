@@ -144,7 +144,8 @@ func (c *Core) settleEntriesLocked(profile *profileState, paired map[m.DatabaseI
 // none yet; its evidence is read by a probe.
 func addNamedEntries(profile *profileState) {
 	for _, name := range profile.settings.NamedDatabases {
-		hasEntry := findEntry(profile, func(entry *databaseState) bool { return entry.name == name }) != nil
+		// An entry may bear the server's spelling of the name (probeEvidence).
+		hasEntry := findEntry(profile, func(entry *databaseState) bool { return strings.EqualFold(entry.name, name) }) != nil
 		if hasEntry {
 			continue
 		}

@@ -541,3 +541,32 @@ func TestRefusedServerListKeepsTheConnection(t *testing.T) {
 		t.Fatalf("a server that does not answer is a lost connection: %s", view.Transport)
 	}
 }
+
+// A database the login cannot list, typed by hand in other capitals than the
+// server's: the server opens it all the same, and the entry takes the name
+// the database gives itself, or no read from it would ever be accepted.
+func TestTypedNameTakesTheServersSpelling(t *testing.T) {
+	e := newHarness(t)
+	server := e.server("typed")
+	server.AddDB("Billing", "6f1d0000-0000-0000-0000-000000000001", "2026-12-01T10:00:00.000")
+	ledger := server.AddDB("Ledger", "02bc0000-0000-0000-0000-000000000002", "2026-12-01T10:00:00.000")
+	ledger.SetListed(false)
+	id := e.profile("typed", server)
+	settings := e.connectionView(id).Profile
+	settings.NamedDatabases = []string{"ledger"}
+	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: settings}); err != nil {
+		t.Fatal(err)
+	}
+
+	e.connect(id)
+	e.refresh(id) // a second look at the list must not add the typed name again
+
+	view := e.connectionView(id)
+	if len(view.Databases) != 2 {
+		t.Fatalf("want Billing and Ledger, got %+v", view.Databases)
+	}
+	ledgerID := e.databaseID(id, "Ledger")
+	if names := e.loadNames(id, ledgerID); names.Database.Names.Mark.Kind != api.MarkRead {
+		t.Fatalf("the typed database reads: %+v", names.Database)
+	}
+}

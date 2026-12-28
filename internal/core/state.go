@@ -1,7 +1,6 @@
 package core
 
 import (
-	"slices"
 	"sync"
 	"time"
 
@@ -112,7 +111,7 @@ func (profile *profileState) tagOf(database *databaseState) string {
 
 // names reports whether the user named this database in the settings.
 func (profile *profileState) names(databaseName string) bool {
-	return slices.Contains(profile.settings.NamedDatabases, databaseName)
+	return m.NamesDatabase(profile.settings.NamedDatabases, databaseName)
 }
 
 func (database *databaseState) ref(profileID m.ProfileID) m.DatabaseRef {

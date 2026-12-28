@@ -172,6 +172,13 @@ func (c *Core) probeEvidence(ctx context.Context, profile *profileState, session
 	if evidence.ServerName == "" && profile.server != nil {
 		evidence.ServerName = profile.server.ServerName
 	}
+	// The server opened the database under the typed name, and the database
+	// gives its name in other capitals. Its own spelling is the one every
+	// later read is checked against (checkStamp), so the entry takes it.
+	spelledOtherwise := evidence.Name != database.name && strings.EqualFold(evidence.Name, database.name)
+	if spelledOtherwise && findEntry(profile, func(entry *databaseState) bool { return entry.name == evidence.Name }) == nil {
+		database.name = evidence.Name
+	}
 	database.observed = &evidence
 	c.recomputeIdentityLocked(profile, database)
 	c.rememberLocked(profile)

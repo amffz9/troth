@@ -2,6 +2,7 @@ package fake
 
 import (
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,9 +52,16 @@ func (s *Server) AddDB(name, guid, created string) *DB {
 	return database
 }
 
+// dbByName finds a database as SQL Server does by default: by its name as
+// written, or else without regard to capitals.
 func (s *Server) dbByName(name string) *DB {
 	for _, database := range s.dbs {
 		if database.name == name {
+			return database
+		}
+	}
+	for _, database := range s.dbs {
+		if strings.EqualFold(database.name, name) {
 			return database
 		}
 	}
