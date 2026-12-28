@@ -80,11 +80,14 @@ func serverSections(serverFeatures) []section {
 // only when somebody added them after the database was made: oids below
 // 16384 (FirstNormalObjectId) are assigned while the cluster is initialised.
 const (
-	inUserSchema    = `(n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(toast_)?temp_')`
-	inSystemSchema  = `n.nspname IN ('pg_catalog', 'information_schema')`
-	listedRelation  = `c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S') AND (` + inUserSchema + ` OR c.oid >= 16384 AND ` + inSystemSchema + `)`
-	listedRoutine   = `p.prokind IN ('f', 'p', 'w') AND (` + inUserSchema + ` OR p.oid >= 16384 AND ` + inSystemSchema + `)`
-	listedTrigger   = `(NOT t.tgisinternal OR t.tgparentid <> 0)` // a partition's copy of its parent's trigger is listed; triggers made for keys are not
+	inUserSchema   = `(n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(toast_)?temp_')`
+	inSystemSchema = `n.nspname IN ('pg_catalog', 'information_schema')`
+	listedRelation = `c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S') AND (` + inUserSchema + ` OR c.oid >= 16384 AND ` + inSystemSchema + `)`
+	listedRoutine  = `p.prokind IN ('f', 'p', 'w') AND (` + inUserSchema + ` OR p.oid >= 16384 AND ` + inSystemSchema + `)`
+	// A partition's copy of its parent's trigger is listed. Triggers that
+	// PostgreSQL makes for foreign keys are not, and since version 15 those
+	// of a partition have a parent too, so they are told by their constraint.
+	listedTrigger   = `(NOT t.tgisinternal OR t.tgparentid <> 0 AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS made_for WHERE made_for.oid = t.tgconstraint AND made_for.contype = 'f'))`
 	notInternalCopy = `NOT EXISTS (SELECT 1 FROM pg_constraint AS parent WHERE parent.oid = k.conparentid AND parent.conrelid = k.conrelid)`
 	// A foreign key that refers to a partitioned table has a copy on the same
 	// table for every partition it refers to; only the original is listed.

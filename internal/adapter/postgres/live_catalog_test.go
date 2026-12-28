@@ -52,6 +52,9 @@ var structureSQL = []string{
 	`CREATE SEQUENCE sales.ticket START 10 INCREMENT 2`,
 	`CREATE TABLE sales.events (id bigint, at date NOT NULL) PARTITION BY RANGE (at)`,
 	`CREATE TABLE sales.events_2024 PARTITION OF sales.events FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')`,
+	`CREATE TABLE sales.visits (id bigint, customer_id int REFERENCES sales.customers, note text, at date NOT NULL) PARTITION BY RANGE (at)`,
+	`CREATE TABLE sales.visits_2024 PARTITION OF sales.visits FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')`,
+	`CREATE TRIGGER visits_touch BEFORE INSERT ON sales.visits FOR EACH ROW EXECUTE FUNCTION sales.touch()`,
 	`CREATE TABLE "Mixed Case"."Odd Table" ("Odd Column" int)`,
 	`CREATE POLICY customers_all ON sales.customers USING (true)`,
 }
@@ -241,6 +244,12 @@ func TestLiveStructure(t *testing.T) {
 		detail = readDetail(t, conn, database, partition.Key)
 		mustHaveProperty(t, detail.Properties, "Partition bound", "FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')")
 		mustHaveProperty(t, detail.Properties, "Partition of", "sales.events")
+		// A partition shows its copy of the parent's trigger, and none of
+		// the triggers PostgreSQL makes for the parent's foreign key.
+		detail = readDetail(t, conn, database, mustFind(t, names, model.ClassTable, "sales", "visits_2024").Key)
+		if len(detail.Triggers) != 1 || detail.Triggers[0].Name != "visits_touch" {
+			t.Errorf("triggers of a partition: %+v", detail.Triggers)
+		}
 		detail = readDetail(t, conn, database, matview.Key)
 		mustHaveProperty(t, detail.Properties, "Kind", "materialized view")
 		detail = readDetail(t, conn, database, sequence.Key)
