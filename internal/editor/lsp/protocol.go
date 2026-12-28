@@ -84,6 +84,16 @@ type ClientCapabilities struct {
 			DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
 		} `json:"definition"`
 	} `json:"textDocument"`
+	// Workspace says which lists the editor asks for again when told that
+	// they changed.
+	Workspace struct {
+		SemanticTokens struct {
+			RefreshSupport bool `json:"refreshSupport,omitempty"`
+		} `json:"semanticTokens"`
+		Diagnostics struct {
+			RefreshSupport bool `json:"refreshSupport,omitempty"`
+		} `json:"diagnostics"`
+	} `json:"workspace"`
 }
 
 type InitializeParams struct {
@@ -132,6 +142,7 @@ type ServerCapabilities struct {
 	DefinitionProvider bool                    `json:"definitionProvider,omitempty"`
 	// SemanticTokensProvider is Troth's colouring of SQL (tokens.go).
 	SemanticTokensProvider *SemanticTokensOptions `json:"semanticTokensProvider,omitempty"`
+	DiagnosticProvider     *DiagnosticOptions     `json:"diagnosticProvider,omitempty"`
 	Workspace              *struct {
 		WorkspaceFolders struct {
 			Supported           bool `json:"supported"`

@@ -312,6 +312,7 @@ func Capabilities(enc Encoding, opts Options) ServerCapabilities {
 		HoverProvider:          true,
 		DefinitionProvider:     true,
 		SemanticTokensProvider: TokensOptions(),
+		DiagnosticProvider:     &DiagnosticOptions{Identifier: "troth"},
 	}
 	caps.Workspace = &struct {
 		WorkspaceFolders struct {
@@ -513,6 +514,7 @@ func init() {
 		"completionItem/resolve":  (*session).resolveItem,
 		"textDocument/hover":      (*session).hover,
 		"textDocument/definition": (*session).definition,
+		DiagnosticMethod:          (*session).diagnostic,
 		TokensMethod:              (*session).semanticTokens,
 		"troth/status":            (*session).status,
 		"troth/explainTarget":     (*session).explainTarget,

@@ -75,13 +75,42 @@ gets them, as it is with keywords when a database is bound.
 `textDocument/semanticTokens/full` colours the SQL of a document: all of a
 `.sql` file, and in PHP the strings that are marked as SQL or read as a whole
 statement. The token types are `keyword`, `string`, `number`, `comment`,
-`operator`, `variable`, `function` and `type`; there are no modifiers. A token
-never crosses a line end. Names of tables and columns are not coloured.
+`operator`, `variable`, `function` and `type`, and with a database `class`
+and `property`; there are no modifiers. A token never crosses a line end.
 
-The colours come from the text alone. They need no approved folder, no
+These colours come from the text alone. They need no approved folder, no
 database and no running Troth: the proxy gives the same answer while Troth is
 away. The engine is guessed from the text (backticks: MySQL; `::` or `$$`:
 PostgreSQL; else SQL Server).
+
+A file that a database is approved for gets its names coloured on top: a
+table, view or synonym the database has is a `class`, with its schema and
+database where they are written, and a column of a table the statement reads
+is a `property`. A name the database does not have keeps no colour.
+
+## Warnings
+
+`textDocument/diagnostic` (LSP 3.17, pull) answers `{"kind": "full", "items":
+[...]}` with the names of a document that its database does not have, each a
+warning with source `Troth`: a table or view after FROM, JOIN, INTO or
+UPDATE, and a column written behind the name or alias of a table whose
+columns are known. A file without an approved database, and every file
+while Troth is not running, has none.
+
+Troth warns only where it is certain (`complete.Uses`): everything of the
+database was read and is current, the login sees all of it, no `USE` stands
+above, and the text does not create the name itself. A bare name that fits
+no column is left alone, since it can be an alias, a variable or a function,
+and so are a table variable, a temporary table and what `WITH` defines. In
+PHP, a string in which an expression may stand for a table or a clause gets
+no warnings.
+
+When an approval, a database or a rule file changes, and when Troth comes
+or goes, the proxy sends `workspace/semanticTokens/refresh` and
+`workspace/diagnostic/refresh` to an editor whose capabilities say it asks
+again (`workspace.semanticTokens.refreshSupport`,
+`workspace.diagnostics.refreshSupport`). Other editors ask again on
+`troth/statusChanged`.
 
 ## The link and the hello
 

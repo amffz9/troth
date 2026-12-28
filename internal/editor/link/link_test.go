@@ -414,3 +414,49 @@ func TestLinkOverPlatformPipe(t *testing.T) {
 		t.Fatalf("over the pipe: %v", got)
 	}
 }
+
+// An editor that asks again when told is told whenever colours and warnings
+// may have changed: Troth came, and an approval was given.
+func TestProxyAsksTheEditorToRefresh(t *testing.T) {
+	tr := newTroth(t)
+	e, _ := startProxy(t, ProxyConfig{Dial: tr.dial, Retry: 20 * time.Millisecond})
+	params := initParams(false)
+	params["capabilities"].(map[string]any)["workspace"] = map[string]any{
+		"semanticTokens": map[string]bool{"refreshSupport": true}, "diagnostics": map[string]bool{"refreshSupport": true}}
+	var init lsp.InitializeResult
+	e.call("initialize", params, &init)
+	if init.Capabilities.DiagnosticProvider == nil {
+		t.Fatal("the proxy's own initialize offers no warnings")
+	}
+	e.notify("initialized", map[string]any{})
+	uri := root + "/q.sql"
+	e.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "languageId": "sql", "version": 1, "text": "SELECT * FROM dbo.Gone"}})
+	var report lsp.DocumentDiagnosticReport
+	e.call(lsp.DiagnosticMethod, lsp.DocumentDiagnosticParams{TextDocument: lsp.TextDocumentIdentifier{URI: uri}}, &report)
+	if report.Kind != "full" || len(report.Items) != 0 {
+		t.Fatalf("warnings while Troth is away: %+v", report)
+	}
+
+	asked := func(method string) int {
+		n := 0
+		for _, m := range e.seen {
+			if m.Method == method {
+				n++
+			}
+		}
+		return n
+	}
+	tr.up.Store(true)
+	e.until("tokens refresh", func(m lsp.Message) bool { return m.Method == "workspace/semanticTokens/refresh" })
+	e.until("warnings refresh", func(m lsp.Message) bool { return m.Method == "workspace/diagnostic/refresh" })
+	before := asked("workspace/diagnostic/refresh")
+
+	var res struct {
+		Request string `json:"request"`
+	}
+	e.call("troth/requestBinding", map[string]any{"rootUri": root}, &res)
+	if _, err := tr.srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.until("refresh after the approval", func(lsp.Message) bool { return asked("workspace/diagnostic/refresh") > before })
+}

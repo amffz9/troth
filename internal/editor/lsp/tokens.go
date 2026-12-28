@@ -49,7 +49,8 @@ func (sess *session) semanticTokens(_ context.Context, snap snapshot, params jso
 	if snap.doc == nil {
 		return SemanticTokens{Data: []uint32{}}, nil
 	}
-	return TokensOf(snap.doc.lang, snap.doc.uri, snap.doc.text, snap.enc), nil
+	colors := withNames(Highlight(snap.doc.lang, snap.doc.uri, snap.doc.text), sess.names(snap))
+	return SemanticTokens{Data: encodeTokens(snap.doc.text, colors, snap.enc)}, nil
 }
 
 // encodeTokens writes coloured stretches, which are in order and do not

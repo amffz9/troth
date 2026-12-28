@@ -21,11 +21,13 @@ const (
 	classVariable
 	classFunction
 	classType
+	classTable  // a table or view the database has; only with a database
+	classColumn // a column of such a table
 )
 
 // tokenTypes are the names LSP gives the classes; editors have colours for
 // each of them.
-var tokenTypes = []string{"keyword", "string", "number", "comment", "operator", "variable", "function", "type"}
+var tokenTypes = []string{"keyword", "string", "number", "comment", "operator", "variable", "function", "type", "class", "property"}
 
 // colored is a stretch of a document, in bytes, and its class.
 type colored struct {
@@ -36,7 +38,8 @@ type colored struct {
 // Highlight colours the SQL of a document: all of a SQL file, and in a PHP
 // file the strings that are SQL. It reads the text and nothing else, so it
 // needs no database, no binding and no running Troth: the proxy answers with
-// it too. Names of tables and columns are left as they are.
+// it too. Names of tables and columns are left as they are; a file with a
+// database gets them coloured on top (withNames).
 func Highlight(languageID, uri, text string) []colored {
 	doc := &document{uri: uri, lang: languageID, text: text}
 	switch languageOf(doc) {

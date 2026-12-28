@@ -9,6 +9,7 @@ $sql = 'SELECT o.OrderDate FROM Orders AS o';
 Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. Suggestions appear automatically in `.sql` files and inside PHP strings. If another SQL extension supplies suggestions in `.sql` files, turn off `troth.suggestions.sql` and run **Troth: Complete here** to ask Troth alone.
 
 - **Explore your schema.** Hover over a name for details or use **Go to Definition** to inspect a table’s columns and keys.
+- **See what the database knows.** In a bound folder, tables and columns that exist are coloured as such, and a table or column the database does not have gets a warning before you run anything.
 - **Work across databases.** Choose a default for a folder and override it for individual files.
 - **Check a query.** Preview the statement at the cursor in Troth Desktop without running it.
 

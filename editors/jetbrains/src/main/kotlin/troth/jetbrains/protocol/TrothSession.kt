@@ -159,6 +159,9 @@ class TrothSession(
     /** The colours of the SQL in a document, to read with [SemanticTokens] and [tokenTypes]. */
     fun semanticTokens(uri: String): JsonRpc.Request = rpc.request("textDocument/semanticTokens/full", mapOf("textDocument" to mapOf("uri" to uri)))
 
+    /** `textDocument/diagnostic`: the names of the document that its database does not have ([Diagnostics]). */
+    fun diagnostics(uri: String): JsonRpc.Request = rpc.request("textDocument/diagnostic", mapOf("textDocument" to mapOf("uri" to uri)))
+
     fun hover(uri: String, p: Position): JsonRpc.Request = rpc.request("textDocument/hover", at(uri, p))
 
     fun definition(uri: String, p: Position): JsonRpc.Request = rpc.request("textDocument/definition", at(uri, p))

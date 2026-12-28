@@ -358,6 +358,8 @@ func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.
 		_ = p.editor.Reply(id, nil)
 	case lsp.TokensMethod:
 		_ = p.editor.Reply(id, p.colour(params))
+	case lsp.DiagnosticMethod:
+		_ = p.editor.Reply(id, lsp.NoDiagnostics())
 	case "troth/status":
 		_ = p.editor.Reply(id, lsp.StatusResult{State: lsp.StateNotRunning, Reason: "Troth is not running.", Action: "start-troth"})
 	case "troth/configure":
@@ -432,6 +434,32 @@ func (p *proxy) fromServer(in inbound) {
 		}
 	}
 	_ = p.editor.WriteRaw(in.raw)
+	if msg.Method == "troth/statusChanged" {
+		p.refresh() // an approval, a database read again, a rule file
+	}
+}
+
+// refresh tells the editor that the colours and warnings of its documents
+// may have changed: they depend on the database a file has, and on whether
+// Troth runs. Only an editor that asks again on being told is told.
+func (p *proxy) refresh() {
+	if !p.initialized {
+		return // no request may reach the editor before its initialized
+	}
+	asks := p.caps.Workspace
+	for _, list := range []struct {
+		method string
+		asked  bool
+	}{
+		{"workspace/semanticTokens/refresh", asks.SemanticTokens.RefreshSupport},
+		{"workspace/diagnostic/refresh", asks.Diagnostics.RefreshSupport},
+	} {
+		if list.asked {
+			id, rawID := p.ownID()
+			p.ownIDs[lsp.IDString(rawID)] = true
+			_ = p.editor.Request(id, list.method, nil)
+		}
+	}
 }
 
 // lost ends the connection to Troth. Requests it had are answered as if Troth
@@ -447,6 +475,7 @@ func (p *proxy) lost() {
 	p.pending = map[string]string{}
 	if p.initDone {
 		_ = p.editor.Notify("troth/statusChanged", map[string]string{"reason": "link", "state": "not-running"})
+		p.refresh()
 	}
 }
 
@@ -473,6 +502,7 @@ func (p *proxy) connect() bool {
 		return false
 	}
 	_ = p.editor.Notify("troth/statusChanged", map[string]string{"reason": "link", "state": "running"})
+	p.refresh()
 	return true
 }
 

@@ -94,6 +94,8 @@ class TrothColours(private val project: Project, parent: Disposable) {
 
         /** The IDE's colour for each of Troth's token types (internal/editor/lsp/highlight.go). */
         private val KEYS: Map<String, TextAttributesKey> = mapOf(
+            "class" to Colors.CLASS_NAME, // a table or view the database has
+            "property" to Colors.INSTANCE_FIELD, // a column of one
             "keyword" to Colors.KEYWORD,
             "string" to Colors.STRING,
             "number" to Colors.NUMBER,

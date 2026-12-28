@@ -1,5 +1,6 @@
 package troth.jetbrains
 
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationInfo
@@ -221,7 +222,15 @@ class TrothProjectService(private val project: Project) : Disposable {
             }
         }
         if (state == "not-running") statuses.clear()
-        if (s === session) refreshAll()
+        if (s === session) {
+            refreshAll()
+            // An approval, a database read again, Troth coming or going: the
+            // names Troth colours and warns of may be others now.
+            ApplicationManager.getApplication().invokeLater({
+                colourOpen()
+                DaemonCodeAnalyzer.getInstance(project).restart()
+            }, project.disposed)
+        }
     }
 
     private fun onClosed() {
@@ -481,6 +490,9 @@ class TrothProjectService(private val project: Project) : Disposable {
     }
 
     /** Makes sure Troth has the document of [file], and returns its URI. */
+    /** The address Troth knows an open file by, or null if Troth does not have it. */
+    fun uriIfOpen(file: VirtualFile): String? = TrothFiles.uri(file).takeIf { open.containsKey(it) }
+
     fun ensureOpen(file: VirtualFile): String? {
         if (!TrothFiles.isTrothFile(file)) return null
         val uri = TrothFiles.uri(file)

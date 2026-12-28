@@ -35,6 +35,7 @@
     <postStartupActivity implementation="troth.jetbrains.TrothStartup"/>
     <notificationGroup id="Troth" displayType="BALLOON"/>
 
+    <externalAnnotator language="" implementationClass="troth.jetbrains.highlight.TrothAnnotator"/>
     <completion.contributor language="any" order="first" implementationClass="troth.jetbrains.completion.TrothCompletionContributor"/>
     <typedHandler implementation="troth.jetbrains.completion.TrothTypedHandler"/>
     <gotoDeclarationHandler implementation="troth.jetbrains.navigation.TrothGotoDeclarationHandler"/>

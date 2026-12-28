@@ -219,6 +219,25 @@ test('SQL file: Troth suggests automatically, and answers when asked directly', 
   for (const c of ARCHIVE_ORDERS) assert.ok(!res.some((i: { label: string }) => i.label === c), 'Archive column offered: ' + c);
 });
 
+test('bound folder: tables and columns are coloured as such, and a name the database lacks is warned of', async (_api, _u, bound) => {
+  const editor = await open(sql(bound));
+  const end = editor.document.lineAt(editor.document.lineCount - 1).range.end;
+  await editor.edit((b) => b.insert(end, '\nSELECT x.CustomerId, x.Nope FROM dbo.Orders AS x JOIN dbo.Gone g ON 1 = 1;'));
+  const got = await until('names coloured', async () => {
+    const c = await colours(editor.document);
+    return c.includes('dbo.Orders:class') ? c : undefined;
+  });
+  assert.ok(got.includes('CustomerId:property'), got.join(' '));
+  assert.ok(!got.some((c) => c.startsWith('Nope:') || c.startsWith('dbo.Gone:')), got.join(' '));
+  const warnings = await until('warnings', () => {
+    const d = vscode.languages.getDiagnostics(editor.document.uri).filter((one) => one.source === 'Troth');
+    return d.length >= 2 ? d : undefined;
+  });
+  assert.deepEqual(warnings.map((d) => d.message).sort(), ['Nope is not a column of dbo.Orders.', 'dbo.Gone is not among the tables and views Troth read in Billing.']);
+  assert.ok(warnings.every((d) => d.severity === vscode.DiagnosticSeverity.Warning));
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+});
+
 test('go to definition opens a read-only troth: document with the object text', async (api, _u, bound) => {
   const editor = await open(php(bound));
   const pos = afterDot(editor.document, 'Billing.dbo.Ord');

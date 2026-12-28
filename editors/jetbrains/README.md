@@ -9,6 +9,7 @@ $sql = 'SELECT o.OrderDate FROM Orders AS o';
 In PhpStorm, replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. Suggestions work inside single and double quotes, heredoc and nowdoc. You can also use Troth in `.sql` files in IDEs without PHP support.
 
 - **Explore your schema.** Hover over a name for details or use **Go to Declaration** to inspect its definition.
+- **See what the database knows.** In a bound folder, a table or column the database does not have gets a warning before you run anything. Where Troth colours SQL, tables and columns that exist are coloured as such.
 - **Work across databases.** Choose a default for a folder and override it for individual files.
 - **Check a query.** Preview the statement at the caret in Troth Desktop without running it.
 

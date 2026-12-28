@@ -31,6 +31,9 @@ private lateinit var log: PrintStream
 private var completionDelay = 0L
 
 const val STUB_COLUMN = "TrothStubColumn"
+
+/** A name the stub warns of, wherever it stands. */
+const val STUB_WRONG = "TrothStubWrong"
 const val STUB_DOLLAR = "Total\$"
 val STUB_TOKEN_TYPES = listOf("string", "keyword")
 const val STUB_OBJECT = "troth://object/p1/d1/dbo/Orders"
@@ -124,6 +127,7 @@ private fun request0(method: String, params: Any?, at: Pair<String, Position>?):
         )
         "shutdown" -> null
         "textDocument/semanticTokens/full" -> mapOf("data" to keywordTokens(docs[params.obj().child("textDocument").str("uri")] ?: ""))
+        "textDocument/diagnostic" -> mapOf("kind" to "full", "items" to wrongNames(docs[params.obj().child("textDocument").str("uri")] ?: ""))
         "textDocument/completion" -> completion(at)
         "completionItem/resolve" -> params
         "textDocument/hover" -> if (wordAt(at) == STUB_COLUMN) {
@@ -140,6 +144,12 @@ private fun request0(method: String, params: Any?, at: Pair<String, Position>?):
         else -> throw ResponseError(ResponseError.METHOD_NOT_FOUND, "stub does not offer $method")
     }
 }
+
+/** The stub's warnings: every [STUB_WRONG] is a name the database does not have. */
+private fun wrongNames(text: String): List<Map<String, Any?>> = Regex(STUB_WRONG).findAll(text).map { match ->
+    val range = Range(Positions.positionAt(text, match.range.first), Positions.positionAt(text, match.range.last + 1))
+    mapOf("range" to range.toJson(), "severity" to 2, "source" to "Troth", "message" to "$STUB_WRONG is not a column of dbo.Orders.")
+}.toList()
 
 /**
  * The stub's colouring: every SELECT and FROM is a keyword, as the five
