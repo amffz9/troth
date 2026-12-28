@@ -227,3 +227,27 @@ test("pages held out of sight are fetched again after a row changes", { skip }, 
     `window.__wire.calls.filter(c => c.method === 'queryRows').slice(${before}).some(c => c.args.rows.from === ${last})`,
   );
 });
+test("a value the program refuses stays in its field", { skip }, async (t) => {
+  const { page, wire } = await windowFor(t);
+  await expandBilling(page);
+  await page.rowKey("Customers", null, { exact: true });
+  await page.press("Enter", ["Alt"]);
+  await page.waitFor("document.querySelector('.run-end') && document.querySelector('#marked-cell')");
+  await page.eval("document.getElementById('result-grid').focus()");
+  await page.press("Home", ["Ctrl"]);
+  await page.press("ArrowRight");
+  const before = await page.text("#marked-cell");
+  await wire.fail("editRow");
+  await page.press("F2");
+  await page.waitFor("document.activeElement.id==='cell-field'");
+  await page.type("refused@example.org");
+  await page.press("Enter");
+  await page.waitFor("window.__wire.calls.some(c => c.method === 'editRow')");
+  // The field opens again with what was typed, so it can be corrected and not typed anew.
+  await page.waitFor(
+    "document.activeElement.id==='cell-field' && document.activeElement.value==='refused@example.org'",
+  );
+  await page.press("Escape");
+  await page.waitFor("document.activeElement.id!=='cell-field'");
+  assert.equal(await page.text("#marked-cell"), before);
+});
