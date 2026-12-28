@@ -334,7 +334,7 @@ func bind(t *testing.T, srv *Server, c *testClient, rootURI string, target api.E
 	if res.State != StatePending || res.Request == "" {
 		t.Fatalf("request binding: %+v", res)
 	}
-	if _, err := srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), target); err != nil {
+	if _, err := srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), target, nil); err != nil {
 		t.Fatal(err)
 	}
 }

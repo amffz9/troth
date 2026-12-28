@@ -22,7 +22,7 @@ func (r *recorder) EditorRequests(context.Context) []api.EditorRequest {
 	return []api.EditorRequest{{Root: "EditorRequests"}}
 }
 
-func (r *recorder) ApproveEditorRequest(_ context.Context, id api.EditorRequestID, target api.EditorTarget) (api.EditorGrant, error) {
+func (r *recorder) ApproveEditorRequest(_ context.Context, id api.EditorRequestID, target api.EditorTarget, _ *string) (api.EditorGrant, error) {
 	return api.EditorGrant{Root: "ApproveEditorRequest"}, r.note("ApproveEditorRequest", id, target.Profile, target.Database, target.Also)
 }
 

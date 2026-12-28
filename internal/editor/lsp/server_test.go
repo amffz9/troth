@@ -42,7 +42,7 @@ func TestPendingRequestsBoundedAndExpiring(t *testing.T) {
 	if len(reqs) != maxRequests || reqs[0].Root == "local:/work/p0" {
 		t.Fatalf("not bounded: %d requests, first %s", len(reqs), reqs[0].Root)
 	}
-	if _, err := srv.ApproveEditorRequest(ctx, first, billing); err == nil {
+	if _, err := srv.ApproveEditorRequest(ctx, first, billing, nil); err == nil {
 		t.Fatal("an evicted request was approved")
 	}
 	mu.Lock()
@@ -57,7 +57,7 @@ func TestPendingRequestsBoundedAndExpiring(t *testing.T) {
 	}
 	// A target Troth does not have is refused.
 	id = srv.ask(rootN(98), "Zed", "")
-	if _, err := srv.ApproveEditorRequest(ctx, id, api.EditorTarget{Profile: "p1", Database: "nope"}); err == nil {
+	if _, err := srv.ApproveEditorRequest(ctx, id, api.EditorTarget{Profile: "p1", Database: "nope"}, nil); err == nil {
 		t.Fatal("approved for a database Troth does not have")
 	}
 }
@@ -75,7 +75,7 @@ func TestGrantsPersistAndNotify(t *testing.T) {
 	cancel := srv.SubscribeEditors(func(e api.EditorEvent) { events <- e })
 	root, _ := scope.ParseRootIdentity("local:/work/shop")
 	id := srv.ask(root, "Zed", "")
-	if _, err := srv.ApproveEditorRequest(ctx, id, api.EditorTarget{Profile: "p1", Database: "b1", Also: []m.DatabaseID{"a1"}}); err != nil {
+	if _, err := srv.ApproveEditorRequest(ctx, id, api.EditorTarget{Profile: "p1", Database: "b1", Also: []m.DatabaseID{"a1"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := srv.SetEditorAlias(ctx, "local:/work/shop", "billing", &billing); err != nil {

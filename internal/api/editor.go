@@ -22,8 +22,12 @@ type Editors interface {
 	// the user. Requests are few (at most 16) and expire after 15 minutes.
 	EditorRequests(ctx context.Context) []EditorRequest
 	// ApproveEditorRequest grants a requested root with its default target.
-	// The rules the editor sent with it count as reviewed.
-	ApproveEditorRequest(ctx context.Context, id EditorRequestID, target EditorTarget) (EditorGrant, error)
+	// The rules the editor sent with it count as reviewed. shownRules is the
+	// fingerprint of the rule file the user was shown with the request
+	// (EditorRequest.Rules), or "" when none was shown; the approval is
+	// refused if the editor has since sent another one. Nil is for a caller
+	// that shows the user no rules, such as the demo's own approvals.
+	ApproveEditorRequest(ctx context.Context, id EditorRequestID, target EditorTarget, shownRules *string) (EditorGrant, error)
 	// DismissEditorRequest drops a request without granting anything.
 	DismissEditorRequest(ctx context.Context, id EditorRequestID) error
 	// RevokeEditorGrant ends a grant. Editors lose its names at once, and

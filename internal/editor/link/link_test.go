@@ -302,7 +302,7 @@ func TestProxyBeforeDesktop(t *testing.T) {
 	if res.Request == "" {
 		t.Fatal("no request")
 	}
-	if _, err := tr.srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}); err != nil {
+	if _, err := tr.srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// The document Troth got is the one the editor has now.
@@ -391,7 +391,7 @@ func TestLinkOverPlatformPipe(t *testing.T) {
 		// The test process may run where /work/shop is not a valid root.
 		t.Skipf("no request for %s", root)
 	}
-	if _, err := srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}); err != nil {
+	if _, err := srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	uri := root + "/q.sql"

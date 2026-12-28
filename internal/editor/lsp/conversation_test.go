@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -50,7 +51,7 @@ func TestSQLFileConversation(t *testing.T) {
 	if st := c.status(uri); st.State != StatePending || st.Action != "wait" || st.Request != string(reqs[0].ID) {
 		t.Fatalf("status while pending: %+v", st)
 	}
-	if _, err := srv.ApproveEditorRequest(ctx, reqs[0].ID, billing); err != nil {
+	if _, err := srv.ApproveEditorRequest(ctx, reqs[0].ID, billing, nil); err != nil {
 		t.Fatal(err)
 	}
 	if st := c.status(uri); st.State != StateRulesUnknown {
@@ -672,5 +673,44 @@ func TestDisconnectDropsSession(t *testing.T) {
 	defer srv.mu.Unlock()
 	if len(srv.sessions) != 0 {
 		t.Fatal("the session is still registered")
+	}
+}
+
+// An approval names the rule file the user was shown. If the editor has sent
+// another one since, nothing is granted until the user has seen that one.
+func TestApprovalNamesTheRulesThatWereShown(t *testing.T) {
+	ctx := context.Background()
+	srv := newTestServer(t, shopStub(), false)
+	c := connectClient(t, srv, Origin{})
+	c.initialize([]string{shopRoot}, nil)
+	c.rules(shopRoot, strp("[[rule]]\npath = \"src/**/*.php\"\ntarget = \"billing\"\n"))
+	var res bindingResult
+	c.result("troth/requestBinding", map[string]any{"rootUri": shopRoot}, &res)
+	id := api.EditorRequestID(res.Request)
+	shownRules := func() string {
+		requests := srv.EditorRequests(ctx)
+		if len(requests) != 1 || requests[0].Rules == nil {
+			t.Fatalf("one request with its rules: %+v", requests)
+		}
+		return requests[0].Rules.Fingerprint
+	}
+	shown := shownRules()
+
+	c.rules(shopRoot, strp("[[rule]]\npath = \"**/*.sql\"\ntarget = \"archive\"\n"))
+	for deadline := time.Now().Add(5 * time.Second); shownRules() == shown; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the second rule file did not arrive")
+		}
+	}
+
+	if _, err := srv.ApproveEditorRequest(ctx, id, billing, &shown); !errors.Is(err, errRulesChangedSinceShown) {
+		t.Fatalf("rules the user has not seen were approved: %v", err)
+	}
+	if len(srv.EditorGrants(ctx)) != 0 {
+		t.Fatal("the refused approval granted the folder")
+	}
+	now := shownRules()
+	if grant, err := srv.ApproveEditorRequest(ctx, id, billing, &now); err != nil || grant.Rules.Fingerprint != now {
+		t.Fatalf("the rules now shown are approved: %+v %v", grant.Rules, err)
 	}
 }

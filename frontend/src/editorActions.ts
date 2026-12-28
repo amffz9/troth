@@ -58,6 +58,8 @@ export async function approveRequest(request: EditorRequest, target: EditorTarge
   const approved = await change("Approving the folder", "approveEditorRequest", {
     request: request.id,
     target,
+    // The rule file this window showed; another one sent since is not approved unseen.
+    rules: request.rules?.fingerprint ?? "",
   });
   if (approved)
     say(

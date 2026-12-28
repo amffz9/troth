@@ -384,7 +384,10 @@ func (s *Server) checkTargetExists(t api.EditorTarget) error {
 	return nil
 }
 
-func (s *Server) ApproveEditorRequest(ctx context.Context, id api.EditorRequestID, target api.EditorTarget) (api.EditorGrant, error) {
+// errRulesChangedSinceShown refuses an approval of rules the user has not seen.
+var errRulesChangedSinceShown = errors.New("the editor has sent another rule file since this request was shown; look at the rules and approve again")
+
+func (s *Server) ApproveEditorRequest(ctx context.Context, id api.EditorRequestID, target api.EditorTarget, shownRules *string) (api.EditorGrant, error) {
 	if err := s.checkTargetExists(target); err != nil {
 		return api.EditorGrant{}, err
 	}
@@ -411,8 +414,14 @@ func (s *Server) ApproveEditorRequest(ctx context.Context, id api.EditorRequestI
 		rootID, _ := scope.ParseRootIdentity(r.Root)
 		g = &grant{root: r.Root, id: rootID, client: r.Client, approved: s.cfg.Now(), target: cloneTarget(target),
 			aliases: map[string]api.EditorTarget{}, overrides: map[string]api.EditorTarget{}}
+		sent := "" // the fingerprint EditorRequests shows for the root now
 		if seen := s.seen[r.Root]; seen != nil && seen.problem == "" {
 			g.rules = slices.Clone(seen.rules)
+			sent = seen.print
+		}
+		if shownRules != nil && *shownRules != sent {
+			s.mu.Unlock()
+			return api.EditorGrant{}, errRulesChangedSinceShown
 		}
 		g.print = scope.Fingerprint(g.rules)
 	}

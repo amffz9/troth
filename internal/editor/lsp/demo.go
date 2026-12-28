@@ -26,7 +26,7 @@ func (s *Server) SeedDemo(profile m.ProfileID, billing, archive m.DatabaseID) er
 		if err != nil {
 			return err
 		}
-		if _, err := s.ApproveEditorRequest(ctx, id, billingTarget); err != nil {
+		if _, err := s.ApproveEditorRequest(ctx, id, billingTarget, nil); err != nil {
 			return err
 		}
 		if _, err := s.SetEditorAlias(ctx, site, "billing", &billingTarget); err != nil {

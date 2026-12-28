@@ -30,6 +30,9 @@ type (
 	approveEditorArgs struct {
 		Request api.EditorRequestID `json:"request"`
 		Target  *api.EditorTarget   `json:"target"`
+		// Rules is the fingerprint of the rule file shown with the request,
+		// "" when none was shown. The window always sends it.
+		Rules *string `json:"rules"`
 	}
 	editorRootArgs struct {
 		Root string `json:"root"`
@@ -62,7 +65,7 @@ func init() {
 		if args.Target == nil {
 			return nil, errors.New("choose a database for the folder")
 		}
-		return e.ApproveEditorRequest(ctx, args.Request, *args.Target)
+		return e.ApproveEditorRequest(ctx, args.Request, *args.Target, args.Rules)
 	})
 	methods["dismissEditorRequest"] = withEditors(func(ctx context.Context, e api.Editors, args editorRequestArgs) (any, error) {
 		return nil, e.DismissEditorRequest(ctx, args.Request)

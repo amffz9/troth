@@ -30,7 +30,7 @@ func TestRequestBindingForOneFile(t *testing.T) {
 	if len(requests) != 1 || requests[0].File != "reports/daily.sql" || requests[0].Root != "local:/work/shop" {
 		t.Fatalf("the request is not about the file: %+v", requests)
 	}
-	grant, err := srv.ApproveEditorRequest(ctx, api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "a1"})
+	grant, err := srv.ApproveEditorRequest(ctx, api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "a1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestRequestBindingForOneFile(t *testing.T) {
 	if res.State != StatePending {
 		t.Fatalf("file request in an approved folder: %+v", res)
 	}
-	grant, err = srv.ApproveEditorRequest(ctx, api.EditorRequestID(res.Request), billing)
+	grant, err = srv.ApproveEditorRequest(ctx, api.EditorRequestID(res.Request), billing, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
