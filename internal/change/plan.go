@@ -81,6 +81,10 @@ type Current struct {
 	ForeignKeys  []m.Edge        // that begin at the table
 	ReferencedBy []m.Edge        // that point at the table
 	Coverage     m.Coverage      // whether the login sees every object
+	// ServerVersion is the server's version as it gives it, such as
+	// "8.4.3" or "11.4.2-MariaDB"; empty when it is not known. A dialect
+	// reads it where versions of an engine want different statements.
+	ServerVersion string
 }
 
 // Features are the choices an engine offers in the forms.

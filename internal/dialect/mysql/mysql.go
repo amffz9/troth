@@ -49,7 +49,7 @@ func (Changes) Operations() []change.Support {
 		direct(change.AddForeignKey, ""),
 		direct(change.DropForeignKey, "DROP FOREIGN KEY; the index behind it stays."),
 		direct(change.AddCheck, "MySQL 8.0.16 or MariaDB 10.2 and later enforce it."),
-		direct(change.DropCheck, "DROP CONSTRAINT: MySQL 8.0.19 or MariaDB and later."),
+		direct(change.DropCheck, "DROP CHECK on MySQL, DROP CONSTRAINT on MariaDB."),
 		direct(change.CreateIndex, "No included columns, no filter."),
 		direct(change.DropIndex, ""),
 	}
@@ -99,6 +99,19 @@ func (d Changes) Plan(c change.Change, at change.Current) (change.Plan, []change
 type writer struct {
 	plain.Writer
 	table, shown, name string
+}
+
+// dropCheck writes the statement that deletes a check. MySQL has DROP CHECK
+// since it has checks (8.0.16) and DROP CONSTRAINT only since 8.0.19;
+// MariaDB has DROP CONSTRAINT and no DROP CHECK. A server whose version is
+// not known gets DROP CONSTRAINT, which both have in their current versions.
+func (w *writer) dropCheck(name string) string {
+	version := strings.ToLower(w.At.ServerVersion)
+	word := "CONSTRAINT"
+	if version != "" && !strings.Contains(version, "mariadb") {
+		word = "CHECK"
+	}
+	return fmt.Sprintf("ALTER TABLE %s DROP %s %s;", w.table, word, quote.Name(name))
 }
 
 // add adds a statement that MySQL keeps by itself.
@@ -165,7 +178,7 @@ func (w *writer) write() {
 		name := plain.NewName(c.AddCheck.Name, "ck", w.At, w.name, nil, maxName)
 		w.add("Add the check "+name, fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s CHECK (%s);", w.table, quote.Name(name), c.AddCheck.Expression))
 		w.Warn(fmt.Sprintf("If a row of %s does not meet %s, the change fails. MySQL before 8.0.16 accepts the check and ignores it.", w.shown, c.AddCheck.Expression))
-		w.Undo("It deletes the check again.", fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s;", w.table, quote.Name(name)))
+		w.Undo("It deletes the check again.", w.dropCheck(name))
 	case change.CreateIndex:
 		w.createIndex(*c.CreateIndex)
 	case change.DropPrimaryKey:
@@ -177,7 +190,7 @@ func (w *writer) write() {
 		w.add("Delete the foreign key "+c.Drop.Name, fmt.Sprintf("ALTER TABLE %s DROP FOREIGN KEY %s;", w.table, quote.Name(c.Drop.Name)))
 		w.Warn("The index that MySQL made for the key stays. Delete it as an index if it is not wanted.")
 	case change.DropCheck:
-		w.add("Delete the check "+c.Drop.Name, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s;", w.table, quote.Name(c.Drop.Name)))
+		w.add("Delete the check "+c.Drop.Name, w.dropCheck(c.Drop.Name))
 	case change.DropIndex:
 		w.add("Delete the index "+c.Drop.Name, fmt.Sprintf("DROP INDEX %s ON %s;", quote.Name(c.Drop.Name), w.table))
 		w.Warn("MySQL refuses to delete an index that a foreign key needs.")

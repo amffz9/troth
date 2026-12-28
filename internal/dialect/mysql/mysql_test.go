@@ -79,3 +79,22 @@ func TestQuotesNames(t *testing.T) {
 	plan := ct.Plan(t, Changes{}, change.Change{Kind: change.AddColumn, Table: ct.Table(), AddColumn: &change.Column{Name: "a`b", Type: "int", Nullable: true}}, orders())
 	ct.Has(t, "quoted", plan.Script, "`a``b`")
 }
+
+// A check is deleted with the statement the server's version has: DROP CHECK
+// on MySQL, also before 8.0.19, and DROP CONSTRAINT on MariaDB, which has no
+// DROP CHECK.
+func TestDropCheckByServer(t *testing.T) {
+	for version, want := range map[string]string{
+		"8.0.17":              "DROP CHECK `ck_total`;",
+		"8.4.3":               "DROP CHECK `ck_total`;",
+		"11.4.2-MariaDB":      "DROP CONSTRAINT `ck_total`;",
+		"10.6.18-MariaDB-log": "DROP CONSTRAINT `ck_total`;",
+		"":                    "DROP CONSTRAINT `ck_total`;",
+	} {
+		w := &writer{}
+		w.At.ServerVersion, w.table = version, "`Orders`"
+		if got := w.dropCheck("ck_total"); !strings.HasSuffix(got, want) {
+			t.Errorf("version %q: %s", version, got)
+		}
+	}
+}

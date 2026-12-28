@@ -20,6 +20,17 @@ import (
 
 var _ api.Changes = (*Core)(nil)
 
+// serverVersion returns the version the connection's server gave of itself,
+// or "" when none is known.
+func (c *Core) serverVersion(profileID m.ProfileID) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if profile := c.profiles[profileID]; profile != nil && profile.server != nil {
+		return profile.server.Version
+	}
+	return ""
+}
+
 // changePlace finds the dialect of a database's engine, and the database in
 // words. Its Refused is filled in by the caller, outside c.mu.
 func (c *Core) changePlace(profileID m.ProfileID, databaseID m.DatabaseID) (change.Dialect, query.ChangePlace, *m.NamesAndEdges, m.Coverage, error) {
@@ -63,7 +74,7 @@ func (c *Core) PlanChange(ctx context.Context, profileID m.ProfileID, databaseID
 	if err != nil {
 		return api.PlanView{}, err
 	}
-	at := change.Current{Database: place.Database, Coverage: coverage}
+	at := change.Current{Database: place.Database, Coverage: coverage, ServerVersion: c.serverVersion(profileID)}
 	readAt := ""
 	if wanted.Kind != change.CreateTable && wanted.Table != nil {
 		if wanted.Table.DB != databaseID {
