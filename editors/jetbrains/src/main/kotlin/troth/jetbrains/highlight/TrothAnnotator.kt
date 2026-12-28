@@ -29,7 +29,7 @@ class TrothAnnotator : ExternalAnnotator<TrothAnnotator.Asked, List<TrothWarning
 
     override fun collectInformation(file: PsiFile, editor: Editor, hasErrors: Boolean): Asked? {
         val project = file.project
-        // A PHP file is read once, as a whole: not once more for each language in it.
+        // A file is read once, as a whole: not once more for each language in it.
         val isWholeFile = file.viewProvider.getPsi(file.viewProvider.baseLanguage) === file
         if (!isWholeFile || InjectedLanguageManager.getInstance(project).isInjectedFragment(file)) return null
         val service = TrothProjectService.get(project)

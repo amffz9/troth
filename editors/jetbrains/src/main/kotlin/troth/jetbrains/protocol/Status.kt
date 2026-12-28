@@ -102,9 +102,18 @@ object StatusText {
         return if (word == null) "Troth" else "Troth · $word"
     }
 
+    private val nothingSetUp = setOf("unbound", "no-target", "not-running", "unsupported", "no-root", "unmapped",
+        TrothStatus.STARTING, TrothStatus.NOT_FOUND, TrothStatus.STOPPED, TrothStatus.DISCONNECTED)
+
+    /**
+     * Whether the status bar stays empty: most program files have no SQL, so
+     * one in a folder that is not connected says nothing about it.
+     */
+    fun isQuiet(isCode: Boolean, s: TrothStatus): Boolean = isCode && s.state in nothingSetUp
+
     /** One sentence saying what the user can do, shown first in the popup. */
     fun advice(s: TrothStatus?): String {
-        if (s == null) return "Open a SQL file or a PHP file."
+        if (s == null) return "Open a file with SQL in it."
         return when (s.state) {
             "bound" -> {
                 val t = s.target

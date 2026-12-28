@@ -85,7 +85,7 @@ object TrothNotify {
     }
 }
 
-/** The base of Troth's actions: they work on the selected SQL or PHP file. */
+/** The base of Troth's actions: they work on the selected file. */
 abstract class TrothAction : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
 

@@ -7,6 +7,7 @@ import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileTypes.PlainTextLanguage
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
@@ -23,7 +24,15 @@ object TrothFiles {
     private val sqlExtensions = setOf("sql")
     private val phpExtensions = setOf("php", "phtml", "inc")
 
-    /** `sql`, `php`, or null for a file Troth does not read. */
+    /** The other languages whose strings may hold SQL, by file extension. */
+    private val codeExtensions = mapOf(
+        "java" to "java", "kt" to "kotlin", "kts" to "kotlin", "cs" to "csharp", "csx" to "csharp",
+        "js" to "javascript", "mjs" to "javascript", "cjs" to "javascript", "jsx" to "javascript",
+        "ts" to "typescript", "mts" to "typescript", "cts" to "typescript", "tsx" to "typescript",
+        "py" to "python", "pyi" to "python", "go" to "go",
+    )
+
+    /** `sql`, `php`, `java` and so on, or null for a file Troth does not read. */
     fun languageOf(file: VirtualFile?): String? {
         if (file == null || file.isDirectory) return null
         val ext = file.extension?.lowercase()
@@ -31,9 +40,12 @@ object TrothFiles {
         return when {
             ext in sqlExtensions || type == "sql" -> SQL
             ext in phpExtensions || type == "php" -> PHP
-            else -> null
+            else -> codeExtensions[ext]
         }
     }
+
+    /** Whether [language] is a program's in which SQL is the exception, unlike a SQL or PHP file. */
+    fun isCode(language: String?): Boolean = language != null && language != SQL && language != PHP
 
     /** Only files on disk have a place Troth can bind. */
     fun isTrothFile(file: VirtualFile?): Boolean = file != null && file.isInLocalFileSystem && languageOf(file) != null
@@ -49,7 +61,7 @@ object TrothFiles {
 
 /**
  * Where a request is about, in the file on disk: an injected fragment (SQL
- * the IDE injected into a PHP string, for example) is mapped to its host, so
+ * the IDE injected into a string, for example) is mapped to its host, so
  * Troth always sees the whole file, as it does from VS Code.
  */
 class HostContext(
@@ -63,10 +75,11 @@ class HostContext(
 ) {
     val uri: String get() = TrothFiles.uri(file)
 
-    /** For PHP: inside a string literal, outside one, or null when no PHP support says. */
+    /** In a program: inside a string literal, outside one, or null when the IDE cannot say. */
     fun inString(): Boolean? {
-        if (language != TrothFiles.PHP) return true
+        if (language == TrothFiles.SQL) return true
         val psi = psiFile ?: return null
+        if (language != TrothFiles.PHP) return TrothStrings.isString(psi, offset)
         val locators = TrothStringLocator.EP_NAME.extensionList
         if (locators.isEmpty()) return null
         return locators.any { it.stringAt(psi, offset) != null }
@@ -104,6 +117,25 @@ class HostContext(
 
         fun hostDocument(document: Document): Document = (document as? DocumentWindow)?.delegate ?: document
     }
+}
+
+/**
+ * Whether the IDE reads a place in a program as part of a string, told by the
+ * name its parser gives the element there: every language support names its
+ * string elements so, and none of them has to be compiled against.
+ */
+object TrothStrings {
+    private val stringWords = listOf("string", "text_block", "quote", "template", "escape")
+
+    /** Null where the IDE has no parser for the file, or hides what it reads (C# in Rider). */
+    fun isString(file: PsiFile, offset: Int): Boolean? {
+        val language = file.language
+        if (language == PlainTextLanguage.INSTANCE || language.id == "textmate" || TrothFiles.languageOf(file.virtualFile) == "csharp") return null
+        val element = file.findElementAt(offset) ?: return false
+        return isStringElement(element.node?.elementType?.toString() ?: return null)
+    }
+
+    fun isStringElement(name: String): Boolean = stringWords.any { name.contains(it, ignoreCase = true) }
 }
 
 /**

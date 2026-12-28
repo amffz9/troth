@@ -27,7 +27,7 @@ class TrothStatusWidgetFactory : StatusBarWidgetFactory {
 }
 
 /**
- * "Troth · Billing ▾" for the selected SQL or PHP file, from `troth/status`
+ * "Troth · Billing ▾" for the selected file, from `troth/status`
  * and `troth/statusChanged`. Clicking it opens Troth's actions.
  */
 class TrothStatusWidget(private val project: Project) : StatusBarWidget, StatusBarWidget.MultipleTextValuesPresentation {
@@ -51,7 +51,9 @@ class TrothStatusWidget(private val project: Project) : StatusBarWidget, StatusB
     override fun getSelectedValue(): String? {
         val file = selectedFile()
         if (!TrothFiles.isTrothFile(file)) return null // hidden for files Troth does not read
-        return text(TrothProjectService.get(project).statusOf(file))
+        val status = TrothProjectService.get(project).statusOf(file)
+        if (StatusText.isQuiet(TrothFiles.isCode(TrothFiles.languageOf(file)), status)) return null
+        return text(status)
     }
 
     override fun getTooltipText(): String? {

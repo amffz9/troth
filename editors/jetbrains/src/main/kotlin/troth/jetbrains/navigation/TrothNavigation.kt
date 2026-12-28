@@ -112,7 +112,7 @@ class TrothObjectNotificationProvider : EditorNotificationProvider {
     }
 }
 
-/** Troth's hover in SQL files and PHP strings, in the documentation popup. */
+/** Troth's hover in SQL files and a program's strings, in the documentation popup. */
 class TrothDocumentationTargetProvider : DocumentationTargetProvider {
     override fun documentationTargets(file: PsiFile, offset: Int): List<DocumentationTarget> {
         val project = file.project

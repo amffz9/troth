@@ -23,7 +23,7 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
         /** Use `troth editor --demo`, the link of `troth --demo`. */
         var demo: Boolean = false
 
-        /** Automatic suggestions from Troth inside PHP strings. */
+        /** Automatic suggestions from Troth inside the strings of a program; the name is from when that was PHP only. */
         var autoPhp: Boolean = true
 
         /** Automatic suggestions from Troth in SQL files also where the IDE has SQL support of its own; without that support they are always Troth's. */

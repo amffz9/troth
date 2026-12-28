@@ -33,7 +33,8 @@ class TrothConfigurable : BoundConfigurable("Troth") {
         }
         group("Automatic suggestions") {
             row {
-                checkBox("In PHP strings").bindSelected(edited::autoPhp)
+                checkBox("In the strings of a program").bindSelected(edited::autoPhp)
+                    .comment("PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go.")
             }
             row {
                 checkBox("In SQL files").bindSelected(edited::autoSql)
@@ -48,10 +49,10 @@ class TrothConfigurable : BoundConfigurable("Troth") {
             row("Colour SQL with Troth:") {
                 comboBox(listOf(TrothSettings.COLOUR_AUTO, TrothSettings.COLOUR_ALWAYS, TrothSettings.COLOUR_NEVER), SimpleListCellRenderer.create("") { colourLabels[it] ?: it })
                     .bindItem(edited::colour.toNullableProperty())
-                    .comment("Keywords, text, numbers and comments in SQL files and in SQL inside PHP strings. Needs no database.")
+                    .comment("Keywords, text, numbers and comments in SQL files and in SQL inside a program's strings. Needs no database.")
             }
         }
-        group("PHP query builders") {
+        group("Query builders") {
             row {
                 textArea().bindText(edited::builders).rows(4).align(AlignX.FILL)
                     .comment("Methods that take SQL, one per line as method:argument:kind, for example where:0:condition. Kinds: table, columns, condition, raw. No method is assumed to take SQL unless listed.")

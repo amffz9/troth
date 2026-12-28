@@ -3,7 +3,8 @@
   <name>Troth</name>
   <vendor>Troth</vendor>
   <description><![CDATA[
-    <p>Complete table and column names as you write SQL, even inside PHP strings.
+    <p>Complete table and column names as you write SQL, even inside the strings
+    of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go.
     Troth uses the database you choose for your project or file.</p>
     <ul>
       <li><b>Find the right column.</b> Type <code>o.</code> in a query that uses
@@ -14,11 +15,10 @@
       without running it.</li>
     </ul>
     <p><b>SQL colours work right after installing</b>, where the IDE does not colour SQL itself:
-    in SQL files and inside PHP strings, with no database.</p>
-    <p><b>Names need Troth Desktop.</b> Start the app, choose <b>Tools &gt; Troth &gt; Bind Folder</b>
-    in your IDE, then approve the database in Desktop. Credentials stay in Desktop.</p>
-    <p>Works with or without Database Tools. Use <b>Troth: Complete Here</b> in SQL files.
-    PHP support enables automatic suggestions inside PHP strings.</p>
+    in SQL files and inside the strings of a program, with no database.</p>
+    <p><b>Names need Troth Desktop.</b> Choose <b>Tools &gt; Troth &gt; Connect Folder</b>
+    in your IDE, then approve the database in Desktop, which starts by itself. Credentials stay in Desktop.</p>
+    <p>Works with or without Database Tools. <b>Troth: Complete Here</b> asks Troth alone.</p>
   ]]></description>
 
   <depends>com.intellij.modules.platform</depends>

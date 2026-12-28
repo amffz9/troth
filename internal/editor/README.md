@@ -101,9 +101,9 @@ Troth warns only where it is certain (`complete.Uses`): everything of the
 database was read and is current, the login sees all of it, no `USE` stands
 above, and the text does not create the name itself. A bare name that fits
 no column is left alone, since it can be an alias, a variable or a function,
-and so are a table variable, a temporary table and what `WITH` defines. In
-PHP, a string in which an expression may stand for a table or a clause gets
-no warnings.
+and so are a table variable, a temporary table and what `WITH` defines. A
+string in which an expression may stand for a table or a clause, or whose text
+other code may add to (`hostsql.Fragment.Partial`), gets no warnings.
 
 When an approval, a database or a rule file changes, and when Troth comes
 or goes, the proxy sends `workspace/semanticTokens/refresh` and
@@ -151,7 +151,7 @@ completion triggered by `.` (and space only if `spaceTrigger` is set) with
 take SQL unless listed. `spaceTrigger` is read at initialize only.
 
 Languages: `sql` (and `tsql`, `mssql`, any `.sql` file) is SQL throughout;
-The languages of `hostsql/language.go` (PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go,
+the languages of `hostsql/language.go` (PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go,
 by languageId or file extension) give names only inside SQL strings; PHP as
 in the design's PHP table. Text is held in memory for the open document only,
 never logged, and dropped on `didClose` or disconnect.

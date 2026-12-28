@@ -12,10 +12,10 @@ import troth.jetbrains.TrothSettings
 import troth.jetbrains.highlight.TrothColours
 
 /**
- * Adds Troth's names to the IDE's completion in PHP strings and SQL files,
+ * Adds Troth's names to the IDE's completion in a program's strings and SQL files,
  * when the user has automatic Troth suggestions on for that kind of file
  * (Settings | Tools | Troth). Registered for every language, so it also
- * runs in SQL that the IDE injected into a PHP string; the request is about
+ * runs in SQL that the IDE injected into a string; the request is about
  * the host file, so Troth extracts the SQL itself. Nothing else is stopped
  * or disabled.
  */
@@ -45,14 +45,14 @@ class TrothCompletionContributor : CompletionContributor() {
         }
 
         /**
-         * Automatic suggestions are on in PHP strings. In SQL files they are
+         * Automatic suggestions are on in the strings of a program. In SQL files they are
          * the IDE's where it has SQL support of its own, unless the setting
          * gives them to Troth; where it has none, they are Troth's.
          */
         fun automatic(language: String?, inString: Boolean?, autoSql: Boolean, autoPhp: Boolean, ideHasSql: Boolean): Boolean = when (language) {
             TrothFiles.SQL -> autoSql || !ideHasSql
-            TrothFiles.PHP -> autoPhp && inString != false
-            else -> false
+            null -> false
+            else -> autoPhp && inString != false
         }
     }
 }

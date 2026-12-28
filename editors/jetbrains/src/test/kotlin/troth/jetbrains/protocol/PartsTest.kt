@@ -131,6 +131,9 @@ class StatusTextTest {
     @Test
     fun adviceFollowsTheReadmeTable() {
         assertEquals("Approve this folder in Troth.", StatusText.advice(s("pending")))
+        assertTrue(StatusText.isQuiet(true, s("unbound")))
+        assertFalse(StatusText.isQuiet(true, s("pending")))
+        assertFalse(StatusText.isQuiet(false, s("unbound")))
         assertTrue(StatusText.advice(s("unbound")).contains("Connect Folder"))
         assertTrue(StatusText.advice(s("not-running")).startsWith("Troth is not running"))
         assertTrue(StatusText.advice(s("rules-invalid", reason = "line 3: bad")).endsWith("line 3: bad"))

@@ -28,7 +28,7 @@ import troth.jetbrains.protocol.TrothSession
 
 /**
  * Colours the SQL of open documents with what Troth says of them: keywords,
- * text, numbers, comments, in a SQL file and in SQL inside PHP strings.
+ * text, numbers, comments, in a SQL file and in SQL inside a program's strings.
  *
  * Troth reads the text only, so this works in a folder nobody has approved
  * and while Troth's window is closed. The colours are the IDE's own for
@@ -114,7 +114,7 @@ class TrothColours(private val project: Project, parent: Disposable) {
         /**
          * Whether Troth colours this file, by the setting. Left to itself it
          * does where the IDE does not: a SQL file the IDE shows as plain
-         * text, and PHP when the IDE's database support, which colours SQL
+         * text, and a program when the IDE's database support, which colours SQL
          * in strings, is off.
          */
         fun wanted(project: Project, file: VirtualFile): Boolean = when (TrothSettings.get().colour) {
@@ -122,8 +122,8 @@ class TrothColours(private val project: Project, parent: Disposable) {
             TrothSettings.COLOUR_NEVER -> false
             else -> when (TrothFiles.languageOf(file)) {
                 TrothFiles.SQL -> isPlainText(file)
-                TrothFiles.PHP -> !ideHasSqlSupport()
-                else -> false
+                null -> false
+                else -> !ideHasSqlSupport()
             }
         }
 

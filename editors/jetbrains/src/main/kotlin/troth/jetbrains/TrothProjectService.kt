@@ -65,7 +65,7 @@ fun interface TrothStatusListener {
 }
 
 /**
- * One `troth editor` process per project. It holds the open SQL and PHP
+ * One `troth editor` process per project. It holds the open SQL and program
  * documents in sync from the editor's in-memory text (unsaved text counts),
  * sends each folder's `.troth/scope.toml`, and answers the plugin's
  * questions. Document text is never logged; only the process sees it.
@@ -558,7 +558,7 @@ class TrothProjectService(private val project: Project) : Disposable {
     /** The status of [file] as last heard, or the link's own state. */
     fun statusOf(file: VirtualFile?): TrothStatus {
         if (disconnected) return TrothStatus.local(TrothStatus.DISCONNECTED, "")
-        if (file == null || !TrothFiles.isTrothFile(file)) return TrothStatus.local(TrothStatus.NO_FILE, "Troth reads SQL files and SQL in PHP strings only.")
+        if (file == null || !TrothFiles.isTrothFile(file)) return TrothStatus.local(TrothStatus.NO_FILE, "Troth reads SQL files, and SQL in the strings of a program.")
         val local = linkStatus
         if (!isReady) return local
         return statuses[TrothFiles.uri(file)] ?: if (local.state == "running") TrothStatus.local(TrothStatus.STARTING, "") else local

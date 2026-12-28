@@ -1,6 +1,6 @@
 # Troth for JetBrains IDEs
 
-**Complete table and column names as you write SQL, even inside PHP strings.** Troth uses the database you choose for your project or file.
+**Complete table and column names as you write SQL, even inside the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go.** Troth uses the database you choose for your project or file.
 
 ~~~php
 $sql = 'SELECT o.OrderDate FROM Orders AS o';
@@ -13,7 +13,7 @@ In PhpStorm, replace `o.OrderDate` with `o.` to see columns from `Orders` in you
 - **Work across databases.** Choose a default for a folder and override it for individual files.
 - **Check a query.** Preview the statement at the caret in Troth Desktop without running it.
 
-- **See SQL as SQL.** Where the IDE does not colour SQL itself (Database Tools off, or an IDE without it), Troth colours keywords, text, numbers and comments in `.sql` files and in SQL inside PHP strings, right after installing: no database, no Troth Desktop. **Settings › Tools › Troth › Colours** turns it on everywhere or off.
+- **See SQL as SQL.** Where the IDE does not colour SQL itself (Database Tools off, or an IDE without it), Troth colours keywords, text, numbers and comments in `.sql` files and in SQL inside the strings of a program, right after installing: no database, no Troth Desktop. **Settings › Tools › Troth › Colours** turns it on everywhere or off.
 
 - **Keywords and functions without a database.** SQL keywords, data types and the built-in functions of SQL Server, PostgreSQL, MySQL or SQLite are suggested by where the caret stands, also right after installing.
 
@@ -28,9 +28,17 @@ The plugin sends open document text to Troth locally. It never logs that text, w
 
 The plugin carries `troth-editor`, the small part of Troth it talks through, for Windows, macOS and Linux (x64 and ARM). To talk through another program, set the path in **Settings › Tools › Troth** to a `troth-editor` or to Troth itself. Project files are never read for this: a repository cannot choose the program that runs.
 
+## SQL in your code
+
+SQL is found in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go: every way the language quotes a string, strings joined with its operator or built up with `+=`, and values put into them (`${id}`, `{id}`, `%s`).
+
+A string that reads as a whole statement is recognised by itself. To say that any other string is SQL, mark it: `/* sql */` or `/* language=SQL */` before it, `// language=SQL` (`# language=SQL` in Python) on the line above, `@Language("SQL")` in Java and Kotlin, or an sql template tag in JavaScript.
+
+Troth does not warn about names in text passed to `append` and the like, or in `@Query` and `createQuery`, because it cannot see the whole statement or it may be another query language.
+
 ## Connect a folder
 
-1. Open a `.sql` or `.php` file. The status bar shows `Troth · not connected ▾`.
+1. Open a `.sql` or `.php` file. (In other program files the status item appears once the folder is connected.) The status bar shows `Troth · not connected ▾`.
 2. Click it and choose **Connect Folder…** (or **Tools › Troth › Connect Folder…**). Troth starts if it is not running and comes forward at your request.
 3. Troth shows the request in **Settings › Editors**: choose the connection and database for the folder, tick further databases whose names it may use (a connection with many has a search), and press **Approve**. Nothing is approved from the IDE.
 4. The status bar becomes, for example, `Troth · Billing ▾`.
@@ -41,7 +49,7 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 
 ## Completion
 
-- **In PHP strings** Troth's names are offered automatically (setting *Suggest automatically in PHP strings*, on by default). Outside strings Troth is not asked.
+- **In the strings of a program** Troth's names are offered automatically (setting *In the strings of a program*, on by default). Outside strings Troth is not asked.
 - **In `.sql` files** automatic suggestions are Troth's where the IDE has no SQL support of its own (Database Tools off, or an IDE without it). Where it has, they stay the IDE's: turn on *Suggest automatically in .sql files*, or use **Troth: Complete Here**, which asks Troth alone.
 - Each name shows its type, and on the right where it comes from (`Billing.dbo.Orders`) and how current it is. A name picked in a double-quoted or heredoc string has `$` escaped.
 
@@ -81,7 +89,7 @@ In **Tools › Troth**, in Find Action and in the status bar popup:
 **Settings › Tools › Troth** (application level, stored in `troth.xml`, not shared through settings sync):
 
 - Path to `troth` or `troth-editor` (empty: the plugin's own `troth-editor`, then an installed Troth); *Use the demo Troth* for trying it out.
-- Suggest automatically in PHP strings / in `.sql` files; also suggest after a space.
+- Suggest automatically in the strings of a program / in `.sql` files; also suggest after a space.
 - Query builder methods (`method:argument:kind`, one per line) and whether to offer full three-part names.
 
 ## Building
