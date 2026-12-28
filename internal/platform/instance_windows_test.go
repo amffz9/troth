@@ -99,3 +99,25 @@ func TestD4StalledCopyDoesNotBlockClosing(t *testing.T) {
 	}
 	next.Close()
 }
+
+// The pipe of this user's own first copy passes the check that a later copy
+// makes before it leaves the field to it.
+func TestOwnPipeIsMadeByThisUser(t *testing.T) {
+	name, _, _ := firstCopy(t)
+	path, _, err := pipeName(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path16, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe, err := windows.CreateFile(path16, windows.GENERIC_WRITE|windows.READ_CONTROL, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(pipe)
+	if err := madeByThisUser(pipe); err != nil {
+		t.Errorf("the first copy's own pipe was refused: %v", err)
+	}
+}

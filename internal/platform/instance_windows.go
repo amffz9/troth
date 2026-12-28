@@ -175,14 +175,45 @@ func (s *pipeServer) close() error {
 	return windows.CloseHandle(s.pipe)
 }
 
+// errForeignPipe says that the slot is held by something that is not Troth
+// run by this user.
+var errForeignPipe = errors.New("another program, not started by you, holds the name by which Troth finds its running copy; Troth does not start beside it")
+
+// madeByThisUser makes sure of who made the pipe before Troth takes it for
+// its own first copy and ends. The pipe's name can be made by anyone who
+// knows the user's SID. Its owner cannot be set to another user without
+// rights that already allow anything: it is this user, or the administrators
+// or the system, as whom an elevated copy of Troth makes it.
+func madeByThisUser(pipe windows.Handle) error {
+	descriptor, err := windows.GetSecurityInfo(pipe, windows.SE_KERNEL_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	owner, _, err := descriptor.Owner()
+	if err != nil {
+		return err
+	}
+	user, err := currentUserSID()
+	if err != nil {
+		return err
+	}
+	if owner.Equals(user) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) || owner.IsWellKnown(windows.WinLocalSystemSid) {
+		return nil
+	}
+	return errForeignPipe
+}
+
 // signalFirst asks the first copy to come forward. It keeps trying for a
 // while, because the pipe serves one copy at a time.
 func signalFirst(path16 *uint16) error {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		pipe, err := windows.CreateFile(path16, windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+		pipe, err := windows.CreateFile(path16, windows.GENERIC_WRITE|windows.READ_CONTROL, 0, nil, windows.OPEN_EXISTING, 0, 0)
 		if err == nil {
 			defer windows.CloseHandle(pipe)
+			if err := madeByThisUser(pipe); err != nil {
+				return err
+			}
 			var written uint32
 			return windows.WriteFile(pipe, []byte(activateMessage), &written, nil)
 		}
