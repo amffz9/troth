@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,33 @@ func TestFunctionThatWrites(t *testing.T) {
 	}
 	if !told {
 		t.Errorf("the user is not told: %+v", view.Run.Messages)
+	}
+}
+
+// The text ran, but the server could not be asked whether it wrote. What it
+// may have written is rolled back, and the user is told so.
+func TestFunctionWhoseWritingIsNotKnown(t *testing.T) {
+	w, _, id := salesWorld(t)
+	w.set(func() {
+		w.kind, w.wrote = m.EnginePostgres, true
+		w.before = func(_ context.Context, text string) error {
+			if text == "wrote?" {
+				return &m.Error{Kind: m.ErrDeadline, Message: "no answer"}
+			}
+			return nil
+		}
+	})
+	view := w.run(id, "SELECT archive_old_orders()")
+
+	if sent := w.sentCopy(); !slices.Contains(sent, "rollback") || slices.Contains(sent, "commit") {
+		t.Errorf("sent %q, want a rollback and no commit", sent)
+	}
+	told := false
+	for _, message := range view.Run.Messages {
+		told = told || strings.Contains(message.Text, "could not find out whether this text changed data")
+	}
+	if !told || view.Transaction.Open {
+		t.Errorf("told %v, transaction open %v: %+v", told, view.Transaction.Open, view.Run.Messages)
 	}
 }
 

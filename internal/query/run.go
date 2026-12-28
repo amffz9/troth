@@ -394,7 +394,7 @@ func (e *Engine) settle(ctx context.Context, tab *tab, on *run, session *openSes
 	err := runErr
 	if !isLost(runErr) {
 		askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleWithin)
-		e.endProbe(askCtx, tab, on, session)
+		e.endProbe(askCtx, tab, on, session, runErr != nil)
 		place, err = session.Place(askCtx)
 		cancel()
 	}

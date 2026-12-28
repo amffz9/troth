@@ -74,7 +74,8 @@ func (e *Engine) beginProbe(ctx context.Context, session *openSession, on *run) 
 // endProbe ends the transaction that beginProbe opened, unless it wrote:
 // then it becomes the tab's open transaction. It runs before the session is
 // asked for its place, which so shows the transaction only if it stays.
-func (e *Engine) endProbe(ctx context.Context, tab *tab, on *run, session *openSession) {
+// runFailed says that the text itself ended with an error.
+func (e *Engine) endProbe(ctx context.Context, tab *tab, on *run, session *openSession, runFailed bool) {
 	e.mu.Lock()
 	// A later batch of the run can have opened the user's transaction on top
 	// of this one. Then it is theirs to end.
@@ -91,6 +92,13 @@ func (e *Engine) endProbe(ctx context.Context, tab *tab, on *run, session *openS
 		// A transaction that failed or was stopped cannot be asked, and
 		// keeps nothing whatever is sent next. Place finds out what is left.
 		_ = session.Rollback(ctx)
+		if !runFailed {
+			// The text ran, and only the question after it failed. What it
+			// may have written is gone, and the user has to know that.
+			e.mu.Lock()
+			on.add(api.RunMessage{Text: "Troth could not find out whether this text changed data, so it rolled back the transaction it had sent the text in. If a function it calls writes, nothing of that was kept: run it again."})
+			e.mu.Unlock()
+		}
 	case !wrote:
 		_ = session.Commit(ctx) // keeps what a SET in the text set
 	default:
