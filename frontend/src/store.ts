@@ -14,6 +14,7 @@ import type {
   DetailsView,
   EngineInfo,
   Info,
+  UpdateStatus,
   NamesView,
   ObjectKey,
   ObjectView,
@@ -184,6 +185,8 @@ export interface Place {
 
 export interface State {
   info: Info | null;
+  /** The last check for a newer version, and whether one is under way. See updates.ts. */
+  update: { status?: UpdateStatus; checking: boolean; problem?: string };
   conns: ConnectionView[];
   /** The engines a connection can have, as the program lists them; empty until asked. */
   engines: EngineInfo[];
@@ -239,6 +242,7 @@ export interface State {
 
 export const state: State = {
   info: null,
+  update: { checking: false },
   conns: [],
   engines: [],
   started: false,

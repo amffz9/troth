@@ -376,6 +376,20 @@ export interface Info {
   platform: { os: string; arch: string; modifier: "Ctrl" | "Cmd" };
   demo: boolean;
   version: string;
+  /** The commit the program was built from and when it was made; absent in a build from outside git. */
+  commit?: string;
+  commitTime?: string;
+  /** The build held changes that were not committed. */
+  modified?: boolean;
+  goVersion?: string;
+}
+
+/** What a check for a newer version found (internal/update). */
+export interface UpdateStatus {
+  current: string;
+  latest: string;
+  newer: boolean;
+  page: string;
 }
 
 // ---- queries (internal/api/query.go) ------------------------------------------

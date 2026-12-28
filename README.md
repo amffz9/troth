@@ -46,6 +46,11 @@ The window uses the system web view. On Windows that is WebView2, which comes
 with Windows 11 and current Windows 10. Pages are served inside the process
 through the web view, so Troth opens no network port.
 
+Once a day Troth asks GitHub for the list of its releases and says when a
+newer one exists. It sends nothing about your connections or databases and
+installs nothing. Turn it off in Settings, About, which also shows the version
+and the commit a copy was built from. With `--demo` Troth never checks.
+
 ## Run
 
 ```

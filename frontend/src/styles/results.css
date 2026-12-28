@@ -1,6 +1,9 @@
 /* What came back from a query (queryoutput.tsx, resultgrid.tsx) */
 
 .query-output {
+  container: results / size;
+  overflow: auto;
+  scrollbar-width: thin;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -114,55 +117,293 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.result-actions,
+.inspector-head,
+.value-title,
 .grid-tools,
-.value-view {
-  flex: none;
-  overflow: auto;
-  padding: 5px 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--nav);
-  font: var(--t-small);
-}
-.grid-tools {
+.grid-search,
+.result-scope {
   display: flex;
   align-items: center;
   gap: 6px;
-  white-space: nowrap;
 }
-.grid-tools input {
-  min-width: 12em;
+.result-actions {
+  gap: 2px;
+  padding-right: 8px;
+  border-right: 1px solid var(--line);
 }
-.value-view {
-  max-height: 35%;
-}
-.value-view pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: var(--t-code);
-  margin: 0;
-}
-.result-grid thead th:first-child {
-  padding: 0 3px;
-  text-align: center;
-}
-.result-grid th button {
+.result-actions button,
+.row-inspector button,
+.inspect-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 24px;
-  vertical-align: middle;
+  gap: 6px;
   border: 0;
-  padding: 2px 4px;
+  padding: 5px 7px;
   background: transparent;
-  color: inherit;
+  color: var(--ink);
+  font: var(--t-small);
   cursor: pointer;
+}
+.result-actions button:hover,
+.row-inspector button:hover,
+.inspect-close:hover {
+  background: var(--sel-off);
+}
+.result-actions button[aria-pressed="true"],
+.row-inspector button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--sel);
+}
+.row-inspector button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.result-workspace {
+  flex: 1;
+  min-height: calc(var(--result-head) + 2 * var(--result-height));
+  display: flex;
+  min-width: 0;
+  border-block: 1px solid var(--hair);
+}
+.grid-tools,
+.result-scope {
+  flex: none;
+  padding: 5px 12px;
+  font: var(--t-small);
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--hair);
+}
+.grid-tools {
+  background: var(--nav);
+}
+.grid-tools [role="status"] {
+  color: var(--muted);
+}
+.grid-search,
+.grid-tools select {
+  border: 1px solid var(--line);
+  background: var(--page);
+  color: var(--ink);
+  min-height: 30px;
+  padding: 0 8px;
+}
+.grid-search {
+  flex: 1;
+  min-width: 110px;
+  max-width: 32em;
+  color: var(--muted);
+}
+.grid-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.grid-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: var(--t-body);
+}
+.grid-tools select {
+  max-width: 12em;
   font: inherit;
 }
-.result-grid th button[aria-pressed="true"],
-.result-grid th button:hover {
+.inspect-close,
+.result-scope .link:first-of-type {
+  margin-left: auto;
+}
+.result-scope {
   color: var(--accent);
+  background: var(--sel);
+  gap: 12px;
+}
+.result-scope > span {
+  min-width: 4em;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.result-grid thead th:first-child {
+  text-align: right;
+}
+.result-grid thead th:not(:first-child) {
+  padding: 0;
+}
+.column-sort {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  text-align: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 21px 0 12px;
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  font: inherit;
+}
+.column-sort:focus-visible {
+  outline-offset: -2px;
+}
+.column-sort:hover,
+.result-grid th[aria-sort],
+.result-grid tbody th.current-row {
+  color: var(--accent);
+  background: var(--sel);
+}
+.sort-sign {
+  position: absolute;
+  right: 7px;
+  opacity: 0;
+}
+.column-sort:hover .sort-sign,
+.column-sort:focus-visible .sort-sign,
+[aria-sort] .sort-sign {
+  opacity: 1;
+}
+.row-inspector {
+  display: flex;
+  flex-direction: column;
+  width: clamp(260px, 31%, 440px);
+  max-width: 50%;
+  border-left: 1px solid var(--line);
   background: var(--page);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.inspector-head {
+  padding: 0 8px 0 12px;
+  min-height: var(--result-head);
+  background: var(--nav);
+  font: var(--t-strong);
+}
+.inspector-head button,
+.value-title button {
+  padding: 4px;
+}
+.value-title strong,
+.value-title small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.value-title small {
+  color: var(--muted);
+  font: var(--t-small);
+}
+.value-title button {
+  margin-left: auto;
+}
+.value-view {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.value-view pre {
+  margin: 6px 0;
+  font: var(--t-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24vh;
+  overflow: auto;
+  user-select: text;
+}
+.row-fields {
+  display: flex;
+  flex-direction: column;
+}
+.row-fields button {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  text-align: left;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--hair);
+}
+.row-fields button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-fields button > span:last-child {
+  font: var(--t-code);
+  white-space: pre;
+}
+.row-fields button[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+@container results (max-width: 800px) {
+  .result-tabs {
+    gap: 4px;
+  }
+  .result-actions span {
+    display: none;
+  }
+  .grid-tools [role="status"] {
+    font-size: 11px;
+  }
+  .grid-tools {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+}
+@container results (max-width: 540px) {
+  .result-workspace {
+    min-height: calc(var(--result-head) + 2 * var(--result-height));
+    flex-direction: column;
+  }
+  .row-inspector {
+    width: 100%;
+    max-width: none;
+    max-height: 48%;
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+  .grid-tools {
+    flex-wrap: wrap;
+  }
+  .grid-tools select {
+    max-width: 8em;
+  }
+  .grid-tools [role="status"] {
+    order: 2;
+  }
+}
+@container results (max-height: 220px) {
+  .result-tabs,
+  .result-foot {
+    padding-block: 2px;
+  }
+  .result-foot {
+    font: var(--t-small);
+  }
+  .result-foot .marked-value {
+    display: none;
+  }
+  .grid-tools,
+  .result-scope {
+    padding-block: 2px;
+  }
+  .inspector-head {
+    min-height: 24px;
+  }
+  .query-output .result-foot {
+    padding-block: 2px;
+  }
+  .value-view {
+    padding-block: 0;
+  }
+  .value-view pre {
+    margin-block: 0;
+  }
 }
 .result-grid td > span {
   white-space: pre;
@@ -186,7 +427,7 @@
 .result-grid td.marked {
   background: var(--sel-off);
   box-shadow: inset 0 0 0 1px var(--muted);
-  scroll-margin: var(--result-head) 0 0 52px;
+  scroll-margin: var(--result-head) 0 0 60px;
 }
 .result-grid:focus td.marked {
   background: var(--sel);

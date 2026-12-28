@@ -1,5 +1,6 @@
 // What came back from a query: its results, one at a time, and the messages of
 // the server. A notice about the query stands above them until it is dismissed.
+import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Icon } from "./icons";
 import { dismissNotice, newQuery } from "./queryActions";
@@ -16,14 +17,20 @@ import { Btn, T, IconButton } from "./ui";
 import { Later, Since } from "./waitview";
 import { counted, shownKeys } from "./words";
 
-export function QueryOutput(props: { tab: QueryTab }) {
+interface OutputProps {
+  tab: QueryTab;
+  expanded: boolean;
+  expand: (expanded: boolean) => void;
+}
+
+export function QueryOutput(props: OutputProps) {
   const { tab } = props;
   const { run, notice, right } = tab.held ?? {};
   return (
     <div class="query-output">
       {notice && <Notice tab={tab} notice={notice} />}
       {run ? (
-        <Run tab={tab} run={run} />
+        <Run key={`${tab.id}-${run.number}`} {...props} run={run} />
       ) : (
         (!right || right.allow) && (
           <p class="query-hint">
@@ -57,8 +64,14 @@ function Notice(props: { tab: QueryTab; notice: QueryNotice }) {
   );
 }
 
-function Run(props: { tab: QueryTab; run: QueryRun }) {
+function Run(props: OutputProps & { run: QueryRun }) {
   const { tab, run } = props;
+  const [tools, showTools] = useState(false);
+  function setTools(open: boolean) {
+    if (open && window.innerHeight < 540) props.expand(true);
+    showTools(open);
+  }
+  const [viewer, setViewer] = useState(false);
   const results = run.results ?? [];
   const messages = run.messages ?? [];
   const isRunning = run.state === "running";
@@ -70,6 +83,38 @@ function Run(props: { tab: QueryTab; run: QueryRun }) {
       <div class="result-tabs">
         <ResultTabs tab={tab} run={run} shown={shown} />
         <span class="grow" />
+        {shown !== "messages" && !!results[shown]?.rows && (
+          <div class="result-actions">
+            <button
+              type="button"
+              aria-label="Find or filter loaded rows"
+              title="Find or filter loaded rows"
+              aria-pressed={tools}
+              onClick={() => {
+                setTools(!tools);
+                requestAnimationFrame(() =>
+                  document.getElementById(tools ? "result-grid" : "result-find")?.focus(),
+                );
+              }}
+            >
+              <Icon name="search" />
+              <span>Find</span>
+            </button>
+            <button
+              type="button"
+              aria-label="View marked value"
+              title="Inspect this row and its values"
+              aria-pressed={viewer}
+              onClick={() => {
+                if (!viewer && window.innerHeight < 540) props.expand(true);
+                setViewer(!viewer);
+              }}
+            >
+              <Icon name="details" />
+              <span>Inspect</span>
+            </button>
+          </div>
+        )}
         {shown !== "messages" && !isRunning && !run.editing && (
           <>
             <IconButton
@@ -86,13 +131,27 @@ function Run(props: { tab: QueryTab; run: QueryRun }) {
             />
           </>
         )}
+        <IconButton
+          icon={props.expanded ? "restoreGrid" : "expandGrid"}
+          label={props.expanded ? "Restore SQL editor" : "Expand results"}
+          onClick={() => props.expand(!props.expanded)}
+        />
         {run.editing && <Editing words={run.editing} />}
         {isRunning ? <Waiting run={run} /> : <HowItEnded run={run} />}
       </div>
       {shown === "messages" ? (
         <Messages tab={tab} messages={messages} />
       ) : (
-        <ResultGrid key={`${run.number} ${shown}`} tab={tab} run={run} index={shown} />
+        <ResultGrid
+          tools={tools}
+          setTools={setTools}
+          viewer={viewer}
+          closeViewer={() => setViewer(false)}
+          key={`${run.number} ${shown}`}
+          tab={tab}
+          run={run}
+          index={shown}
+        />
       )}
     </>
   );

@@ -1,4 +1,5 @@
 // The settings of the window. Each takes effect at once and is remembered.
+import { AboutSettings } from "./aboutsettings";
 import { EditorSettings } from "./editorsettings";
 import { Choice, Group, Segments } from "./formfields";
 import { Icon, type IconName } from "./icons";
@@ -6,6 +7,7 @@ import { AssistantSettings } from "./mcpsettings";
 import { setKeepsQueries } from "./savedQueries";
 import { densities, setSetting, themes } from "./settings";
 import type { State } from "./store";
+import { ABOUT_SECTION } from "./windowactions";
 import "./styles/settings.css";
 
 const sections: Array<{ id: string; label: string; icon: IconName }> = [
@@ -13,6 +15,7 @@ const sections: Array<{ id: string; label: string; icon: IconName }> = [
   { id: "settings-queries", label: "Queries", icon: "query" },
   { id: "settings-assistants", label: "Assistants", icon: "database" },
   { id: "settings-editors", label: "Editors", icon: "plug" },
+  { id: ABOUT_SECTION, label: "About", icon: "info" },
 ];
 
 export function SettingsPage(props: { appState: State }) {
@@ -105,6 +108,13 @@ export function SettingsPage(props: { appState: State }) {
       </section>
       <section id="settings-editors" aria-label="Editors" tabIndex={-1}>
         <EditorSettings editors={props.appState.editors} conns={props.appState.conns} />
+      </section>
+      <section id={ABOUT_SECTION} aria-label="About" tabIndex={-1}>
+        <AboutSettings
+          info={props.appState.info}
+          update={props.appState.update}
+          checksDaily={settings.checkUpdates}
+        />
       </section>
     </div>
   );

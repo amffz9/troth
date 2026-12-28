@@ -17,6 +17,8 @@ export interface Settings {
   wrapSource: boolean;
   /** Whether a query names every table in full: Database.schema.Table. */
   fullNames: boolean;
+  /** Asks the releases page once a day whether a newer Troth exists. */
+  checkUpdates: boolean;
 }
 
 /** The choices of a setting that has more than two, in the order they are offered. */
@@ -36,6 +38,7 @@ export const defaultSettings: Settings = {
   groupByKind: true,
   wrapSource: false,
   fullNames: false,
+  checkUpdates: true,
 };
 
 const STORED_AS = "settings";
@@ -50,6 +53,7 @@ export function restoreSettings() {
     if (typeof stored.groupByKind === "boolean") settings.groupByKind = stored.groupByKind;
     if (typeof stored.wrapSource === "boolean") settings.wrapSource = stored.wrapSource;
     if (typeof stored.fullNames === "boolean") settings.fullNames = stored.fullNames;
+    if (typeof stored.checkUpdates === "boolean") settings.checkUpdates = stored.checkUpdates;
   }
   state.settings = settings;
   showTheme();

@@ -44,9 +44,14 @@ export function actionsFor(
   return typeof answer === "object" && !("error" in answer) ? answer : undefined;
 }
 
+/** Milliseconds until a row whose actions the program did not say is asked about again. */
+const ASK_AGAIN_AFTER = 2_000;
+
 async function fetchActions(tab: QueryTab, known: Map<string, Known>, key: string, row: object) {
   known.set(key, "coming");
   const reply = await invokeHeld<RowActions>("rowActions", { query: tab.query, row });
+  // An answer that never came is asked for again, the next time the row is drawn; a refusal stays.
+  if (reply.noAnswer) window.setTimeout(() => known.delete(key), ASK_AGAIN_AFTER);
   known.set(key, reply.value ?? { error: reply.error ?? "" });
   if (isOpen(tab)) changed();
 }
@@ -121,6 +126,8 @@ export async function followKey(tab: QueryTab, run: QueryRun, result: number, ro
     wanted: { run: run.number, result, row, changes: changesOf(run, result), link },
   });
   if (!reply.value) return sayError(reply.error ?? "", `query:${tab.id}`);
+  // An answer never moves the user away from the tab they have gone to meanwhile.
+  if (!isOpen(tab) || state.active !== tab.id) return;
   const { profile, database, title, text } = reply.value;
   const opened = makeQueryTab({ profile, db: database }, title, text);
   openTab(opened);
@@ -165,8 +172,11 @@ export function stopEditing(tab: QueryTab, focus = true) {
   if (focus) document.getElementById("result-grid")?.focus();
 }
 
-/** Sends what was written. The field closes; the result shows the row as the server has it now. */
-export function finishEditing(tab: QueryTab) {
+/**
+ * Sends what was written. The field closes; the result shows the row as the server has it now.
+ * When the server refuses the value, the field opens again with what was written.
+ */
+export async function finishEditing(tab: QueryTab) {
   const editing = editingOf.get(tab);
   const run = tab.held?.run;
   stopEditing(tab);
@@ -178,7 +188,25 @@ export function finishEditing(tab: QueryTab) {
   )
     return;
   const value: CellValue = { column: editing.column, text: editing.text, null: false };
-  void editRow(tab, run, editing.result, editing.row, "update", [value], editing.changes);
+  if (await editRow(tab, run, editing.result, editing.row, "update", [value], editing.changes)) return;
+  if (isStillAt(tab, editing)) {
+    editingOf.set(tab, editing);
+    changed();
+  }
+}
+
+/** Whether the tab still shows the cell of that edit, unchanged, and nothing else is being written. */
+function isStillAt(tab: QueryTab, editing: Editing): boolean {
+  const run = tab.held?.run;
+  return (
+    isOpen(tab) &&
+    !editingOf.has(tab) &&
+    run?.number === editing.run &&
+    tab.shown === editing.result &&
+    changesOf(run, editing.result) === editing.changes &&
+    tab.cell.row === editing.row &&
+    tab.cell.column === editing.column
+  );
 }
 
 function changeValue(
@@ -207,7 +235,7 @@ export function deleteRow(tab: QueryTab, run: QueryRun, result: number, row: num
   });
 }
 
-export function editRow(
+export async function editRow(
   tab: QueryTab,
   run: QueryRun,
   result: number,
@@ -217,7 +245,19 @@ export function editRow(
   changes: number,
 ) {
   keepTab(tab);
-  return tell(tab, "editRow", { edit: { run: run.number, result, row, changes, kind, values } });
+  const done = await tell(tab, "editRow", { edit: { run: run.number, result, row, changes, kind, values } });
+  if (done && kind === "delete") markWithinRows(tab, result);
+  return done;
+}
+
+/** After a row is gone, the mark must not stay below the last row that is left. */
+function markWithinRows(tab: QueryTab, result: number) {
+  const run = tab.held?.run;
+  if (run?.number === undefined || tab.shown !== result) return;
+  const last = Math.max(0, (run.results?.[result]?.rows ?? 0) - 1);
+  if (tab.cell.row <= last) return;
+  tab.cell = { ...tab.cell, row: last };
+  changed();
 }
 
 // ---- adding a row ---------------------------------------------------------------------------

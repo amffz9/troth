@@ -35,6 +35,7 @@ import type {
 import { removeTabs } from "./opentabs";
 import { placeName } from "./places";
 import { closeQueriesOf, saveQueriesSoon } from "./savedQueries";
+import { checkForUpdateDaily } from "./updates";
 import { dbKey, keyId, kindNode, nodeParts, schemaNode } from "./ids";
 import {
   changed,
@@ -168,7 +169,9 @@ const infoView: HeldView<Info> = {
   wanted: always,
   ask: () => invokeHeld<Info>("info"),
   accept: (info) => {
+    const isFirst = !state.info;
     state.info = info;
+    if (isFirst) checkForUpdateDaily();
   },
 };
 

@@ -220,6 +220,21 @@ function copyRow(tab: QueryTab, run: QueryRun, index: number) {
   void copyRows(run.results![index], [values], cut);
 }
 
+/** Copy a local sort/filter in display order without fetching further pages. */
+export function copyView(tab: QueryTab, run: QueryRun, index: number, ids: number[]) {
+  const rows: QueryValue[][] = [];
+  let cut = 0;
+  for (const id of ids) {
+    const values = rowAt(tab, run, index, id);
+    if (!values) return say("This view is still loading. Nothing was copied.", { tone: "warn" });
+    values.forEach((_, column) => {
+      if (fullLength(tab, index, id, column) !== undefined) cut++;
+    });
+    rows.push(values);
+  }
+  void copyRows(run.results![index], rows, cut);
+}
+
 async function copyAll(tab: QueryTab, run: QueryRun, index: number) {
   const all = await allRows(tab, run, index);
   if (!all) return say("The rows could not be fetched, so nothing was copied.", { tone: "bad" });

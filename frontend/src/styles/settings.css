@@ -16,3 +16,28 @@
   padding-top: var(--section-gap, 24px);
   border-top: 1px solid var(--hair);
 }
+
+.about-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.about-facts > div {
+  display: grid;
+  grid-template-columns: 10em 1fr;
+  gap: var(--tool-gap, 8px);
+}
+.about-facts dt {
+  color: var(--muted);
+}
+.about-facts dd {
+  margin: 0;
+  user-select: text;
+}
+.about-update {
+  margin: 0;
+}
+.about-actions {
+  display: flex;
+  gap: var(--tool-gap, 8px);
+}

@@ -2,6 +2,8 @@
 // them. An icon never stands alone: a word or an accessible name is beside it.
 
 const paths = {
+  expandGrid: "M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4",
+  restoreGrid: "M6 2v4H2m12 0h-4V2m0 12v-4h4M2 10h4v4",
   filter: "M1.5 2.5h13L9.5 8v4l-3 1.5V8z",
   key: "M7.6 8.4a3.7 3.7 0 1 1 1.7 1.7L5 14.5H2v-3h2v-2h2zM11 5h.1",
   trash: "M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 7v4M9 7v4",

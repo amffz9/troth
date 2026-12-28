@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { nameOfKey } from "./keys";
 import { openMenuFor, runShortcut } from "./menu";
 import { nextLimit, runForMoreRows } from "./queryActions";
-import { copyCell, resultMenu } from "./querymenu";
+import { copyCell, copyView, resultMenu } from "./querymenu";
 import {
   actionsFor,
   type Editing,
@@ -37,7 +37,17 @@ const WIDEST = 44;
 /** The widths follow from the first rows, so that they stay the same while the table scrolls. */
 const ROWS_MEASURED = 100;
 
-export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number }) {
+type Sort = { column: number; direction: 1 | -1 };
+
+export function ResultGrid(props: {
+  tab: QueryTab;
+  run: QueryRun;
+  index: number;
+  tools: boolean;
+  setTools: (open: boolean) => void;
+  viewer: boolean;
+  closeViewer: () => void;
+}) {
   const { tab, run, index } = props;
   const { result: rowHeight, header: headHeight } = sizes();
   const box = useRef<HTMLDivElement>(null);
@@ -46,11 +56,18 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
   const result = run.results![index];
   const columns = result.columns ?? [];
   const { cell } = tab;
-  const [tools, setTools] = useState(false);
-  const [viewer, setViewer] = useState(false);
+  const { tools, setTools, viewer } = props;
+  const [scope, setScope] = useState(-1);
   const [filter, setFilter] = useState("");
   const [message, setMessage] = useState("");
-  const [view, setView] = useState<{ ids: number[]; changes: number | undefined }>();
+  const [view, setView] = useState<{
+    ids: number[];
+    changes: number | undefined;
+    term: string;
+    field: number;
+    sort?: Sort;
+    loaded: number;
+  }>();
   const ids = view?.changes === result.changes ? view?.ids : undefined;
   const count = ids?.length ?? result.rows;
   const position = (id: number) => (ids ? ids.indexOf(id) : id);
@@ -105,67 +122,81 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
     changed();
   };
 
-  const apply = (action: "find" | "filter" | "reset" | "asc" | "desc") => {
+  const active = ids ? view : undefined;
+  const reset = () => {
+    setView(undefined);
+    setMessage("");
+    setFilter("");
+    setScope(-1);
+    box.current!.scrollTop = cell.row * rowHeight;
+    box.current?.focus();
+  };
+  function apply(action: "find" | "filter" | "sort", sort: Sort | null | undefined = active?.sort) {
     const all = loadedRows(tab, run, index);
-    const term = filter.toLowerCase();
-    const matches = all.filter(({ values }) =>
-      values.some((v) => (v ?? "NULL").toLowerCase().includes(term)),
-    );
-    if (action === "reset") {
-      setView(undefined);
-      setMessage("");
-      setFilter("");
-      box.current!.scrollTop = cell.row * rowHeight;
-      return;
-    }
-    if (!matches.length) {
-      setMessage("No match in loaded rows. View unchanged.");
-      return;
-    }
+    const term = action === "sort" ? (active?.term ?? "") : filter;
+    const field = action === "sort" ? (active?.field ?? -1) : scope;
+    const needle = term.toLowerCase();
+    const matches = all.flatMap(({ id, values }) => {
+      const hit = values.findIndex(
+        (value, i) => (field === -1 || field === i) && (value ?? "NULL").toLowerCase().includes(needle),
+      );
+      return hit < 0 ? [] : [{ id, values, hit }];
+    });
     if (action === "find") {
-      const options = matches
-        .filter(({ id }) => position(id) >= 0)
-        .sort((a, b) => position(a.id) - position(b.id));
-      const next = options.find(({ id }) => position(id) > position(cell.row)) ?? options[0];
+      const positions = ids && new Map(ids.map((id, i) => [id, i]));
+      const rank = (id: number) => (positions ? (positions.get(id) ?? -1) : id);
+      const options = matches.filter((m) => rank(m.id) >= 0).sort((a, b) => rank(a.id) - rank(b.id));
+      const next = options.find((m) => rank(m.id) > rank(cell.row)) ?? options[0];
       if (!next) {
         setMessage("No match in this view.");
         return;
       }
-      mark(
-        next.id,
-        next.values.findIndex((v) => (v ?? "NULL").toLowerCase().includes(term)),
-      );
-      setMessage(`${options.length} matching loaded rows`);
+      mark(next.id, next.hit);
+      setMessage(`${options.indexOf(next) + 1} of ${options.length} matches`);
       return;
     }
-    if (action !== "filter") {
+    if (!matches.length) {
+      setMessage("No matches · view unchanged");
+      setTools(true);
+      return;
+    }
+    setMessage("");
+    if (!term && !sort) {
+      reset();
+      return;
+    }
+    if (sort) {
+      const { column, direction } = sort;
+      const numeric = isNumeric(columns[column].type);
       const compare = new Intl.Collator(undefined, { numeric: true }).compare;
-      const value = (r: (typeof matches)[number]) => r.values[cell.column];
-      const numeric = isNumeric(columns[cell.column].type);
       matches.sort((a, b) => {
-        const x = value(a),
-          y = value(b);
-        const order =
-          x === y
-            ? 0
-            : x === null
-              ? -1
-              : y === null
-                ? 1
-                : numeric
-                  ? Number(x) - Number(y) || compare(x, y)
-                  : compare(x, y);
-        return action === "asc" ? order : -order;
+        const x = a.values[column],
+          y = b.values[column];
+        if (x === y) return 0;
+        if (x === null || y === null) return x === null ? 1 : -1;
+        return direction * ((numeric ? Number(x) - Number(y) : 0) || compare(x, y));
       });
     }
-    const order = matches.map((r) => r.id);
-    setView({ ids: order, changes: result.changes });
-    setMessage(`${order.length} of ${all.length} loaded rows`);
-    mark(order[0], cell.column, order);
+    const order = matches.map((m) => m.id);
+    setView({
+      ids: order,
+      loaded: all.length,
+      changes: result.changes,
+      term,
+      field,
+      sort: sort ?? undefined,
+    });
+    mark(order[0], sort?.column ?? matches[0].hit, order);
     box.current!.scrollTop = 0;
+  }
+  const sortBy = (column: number) => {
+    const direction = active?.sort?.column === column ? active.sort.direction : 0;
+    apply("sort", direction === -1 ? null : { column, direction: direction === 1 ? -1 : 1 });
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.target !== box.current && event.target instanceof HTMLButtonElement) return;
+    // Keys in a button or on a resize handle are for that, and not for the marked row.
+    const within = event.target !== box.current && event.target instanceof HTMLElement ? event.target : null;
+    if (within instanceof HTMLButtonElement || within?.classList.contains("resize-column")) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       event.preventDefault();
       setTools(true);
@@ -197,170 +228,293 @@ export function ResultGrid(props: { tab: QueryTab; run: QueryRun; index: number 
   };
 
   const error = rowsError(tab, index);
-  const selected = viewer ? rowAt(tab, run, index, cell.row)?.[cell.column] : undefined;
+  const selected = viewer && cell.row < result.rows ? rowAt(tab, run, index, cell.row) : undefined;
   const cut = fullLength(tab, index, cell.row, cell.column);
   return (
     <>
       {tools && (
         <div class="grid-tools">
-          <input
-            id="result-find"
-            type="search"
-            aria-label="Find in loaded rows"
-            placeholder="Find in loaded rows"
-            value={filter}
-            onInput={(e) => setFilter(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") apply("find");
+          <label class="grid-search">
+            <Icon name="search" />
+            <input
+              id="result-find"
+              type="search"
+              aria-label="Find in loaded rows"
+              placeholder="Find in loaded rows"
+              value={filter}
+              onInput={(e) => {
+                setFilter(e.currentTarget.value);
+                setMessage("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  apply("find");
+                }
+                if (e.key === "Escape") {
+                  setTools(false);
+                  box.current?.focus();
+                }
+              }}
+            />
+          </label>
+          <select
+            aria-label="Search column"
+            value={scope}
+            onChange={(e) => {
+              setScope(Number(e.currentTarget.value));
+              setMessage("");
             }}
-          />
+          >
+            <option value="-1">All columns</option>
+            {columns.map((column, i) => (
+              <option key={i} value={i}>
+                {vis(column.name || NO_NAME)}
+              </option>
+            ))}
+          </select>
           <Btn onClick={() => apply("find")}>Next</Btn>
           <Btn onClick={() => apply("filter")}>Filter</Btn>
-          <Btn onClick={() => apply("asc")}>Sort ↑</Btn>
-          <Btn onClick={() => apply("desc")}>Sort ↓</Btn>
-          <Btn onClick={() => apply("reset")}>Reset</Btn>
-          <span role="status">
-            {view && !ids
-              ? "Rows changed. View reset."
-              : message || "Loaded rows only · sort by marked column"}
-          </span>
+          <span role="status">{message || "Loaded rows only"}</span>
+          <button
+            type="button"
+            class="inspect-close"
+            aria-label="Close search"
+            onClick={() => {
+              setTools(false);
+              box.current?.focus();
+            }}
+          >
+            <Icon name="close" />
+          </button>
         </div>
       )}
-      {viewer && (
-        <div class="value-view">
-          {cut !== undefined && <strong>Server value truncated · full length {cut}</strong>}
-          <pre>
-            {selected === null ? (
-              "NULL"
-            ) : selected === undefined ? (
-              "Loading…"
-            ) : selected === "" ? (
-              "Empty text"
-            ) : (
-              <T text={selected} ml />
-            )}
-          </pre>
+      {active && (
+        <div class="result-scope">
+          <Icon name="filter" />
+          <strong>
+            {count} of {active.loaded} loaded rows
+          </strong>
+          {active.term && (
+            <span>
+              <T text={active.field < 0 ? "All columns" : columns[active.field].name} /> contains “
+              <T text={active.term} />”
+            </span>
+          )}
+          {active.sort && (
+            <span>
+              <T text={columns[active.sort.column].name} /> {active.sort.direction === 1 ? "↑" : "↓"}
+            </span>
+          )}
+          <button
+            type="button"
+            class="link"
+            title="Copy these rows in display order with column names"
+            onClick={() => copyView(tab, run, index, active.ids)}
+          >
+            Copy view
+          </button>
+          <button type="button" class="link" onClick={reset}>
+            Reset view
+          </button>
         </div>
       )}
-      <div
-        ref={box}
-        id="result-grid"
-        class="result-grid"
-        role="grid"
-        tabIndex={0}
-        aria-label={`Result ${index + 1}`}
-        aria-rowcount={count + 1}
-        aria-colcount={columns.length}
-        aria-activedescendant={result.rows ? "marked-cell" : undefined}
-        onScroll={(event) => setTop(event.currentTarget.scrollTop)}
-        onKeyDown={onKeyDown}
-        onContextMenu={(event) => openMenuFor(event, resultMenu(tab, run, index))}
-      >
-        <table style={{ width: `${NUMBER_WIDTH + widths.reduce((sum, width) => sum + width, 0)}px` }}>
-          <colgroup>
-            <col style={{ width: `${NUMBER_WIDTH}px` }} />
-            {widths.map((width, i) => (
-              <col key={i} style={{ width: `${width}px` }} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr>
-              <th>
-                <button
-                  type="button"
-                  title="Find, filter or sort loaded rows"
-                  aria-label="Find, filter or sort loaded rows"
-                  aria-pressed={tools || !!ids}
-                  onClick={() => setTools(!tools)}
-                >
-                  <Icon name={ids ? "filter" : "search"} />
-                </button>
-                <button
-                  type="button"
-                  title="View marked value"
-                  aria-label="View marked value"
-                  aria-pressed={viewer}
-                  onClick={() => setViewer(!viewer)}
-                >
-                  <Icon name="details" />
-                </button>
-              </th>
-              {columns.map((column, i) => (
-                <th
-                  key={i}
-                  scope="col"
-                  class={isNumeric(column.type) ? "right" : ""}
-                  title={vis(`${column.name || NO_NAME} ${column.type}`)}
-                >
-                  {column.name ? <T text={column.name} /> : <i>{NO_NAME}</i>}{" "}
-                  <small>{vis(column.type)}</small>
-                  <span
-                    class="resize-column"
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label={vis("Resize " + column.name)}
-                    aria-valuenow={widths[i]}
-                    aria-valuemin={48}
-                    aria-valuemax={1600}
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        resize(i, widths[i] + (e.key === "ArrowRight" ? 12 : -12));
-                      }
-                    }}
-                    onPointerDown={(e) => {
-                      const handle = e.currentTarget,
-                        x = e.clientX;
-                      handle.setPointerCapture(e.pointerId);
-                      const move = (event: PointerEvent) => resize(i, widths[i] + event.clientX - x);
-                      handle.addEventListener("pointermove", move);
-                      handle.addEventListener(
-                        "lostpointercapture",
-                        () => handle.removeEventListener("pointermove", move),
-                        { once: true },
-                      );
-                    }}
-                  />
-                </th>
+      <div class="result-workspace">
+        <div
+          ref={box}
+          id="result-grid"
+          class="result-grid"
+          role="grid"
+          tabIndex={0}
+          aria-label={`Result ${index + 1}`}
+          aria-rowcount={count + 1}
+          aria-colcount={columns.length}
+          aria-activedescendant={result.rows ? "marked-cell" : undefined}
+          onScroll={(event) => setTop(event.currentTarget.scrollTop)}
+          onKeyDown={onKeyDown}
+          onContextMenu={(event) => openMenuFor(event, resultMenu(tab, run, index))}
+        >
+          <table style={{ width: `${NUMBER_WIDTH + widths.reduce((sum, width) => sum + width, 0)}px` }}>
+            <colgroup>
+              <col style={{ width: `${NUMBER_WIDTH}px` }} />
+              {widths.map((width, i) => (
+                <col key={i} style={{ width: `${width}px` }} />
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr aria-hidden="true" style={{ height: `${first * rowHeight}px` }} />
-            {rows.map((row, offset) => {
-              const values = rowAt(tab, run, index, row);
-              return (
-                <tr key={row} aria-rowindex={first + offset + 2}>
-                  <th scope="row">{row + 1}</th>
-                  {columns.map((column, i) => {
-                    const isMarked = row === cell.row && i === cell.column;
-                    return (
-                      <td
-                        key={i}
-                        id={isMarked ? "marked-cell" : undefined}
-                        class={(isNumeric(column.type) ? "right" : "") + (isMarked ? " marked" : "")}
-                        onPointerDown={() => mark(row, i)}
-                        onDblClick={() => startEditing(tab)}
-                      >
-                        {isEditing(row, i) ? (
-                          <CellField tab={tab} editing={editing!} name={column.name || NO_NAME} />
-                        ) : values ? (
-                          <Value value={values[i]} />
-                        ) : (
-                          ""
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              );
-            })}
-            <tr aria-hidden="true" style={{ height: `${(count - last) * rowHeight}px` }} />
-          </tbody>
-        </table>
-        {!result.rows && run.state !== "running" && <p class="query-hint">The query gave no rows.</p>}
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col" title="Original row number">
+                  #
+                </th>
+                {columns.map((column, i) => (
+                  <th
+                    key={i}
+                    scope="col"
+                    aria-sort={
+                      active?.sort?.column === i
+                        ? active.sort.direction === 1
+                          ? "ascending"
+                          : "descending"
+                        : undefined
+                    }
+                    class={isNumeric(column.type) ? "right" : ""}
+                    title={vis(`${column.name || NO_NAME} ${column.type}`)}
+                  >
+                    <button
+                      type="button"
+                      class="column-sort"
+                      title={vis("Sort loaded rows by " + (column.name || NO_NAME))}
+                      onClick={() => sortBy(i)}
+                    >
+                      {column.name ? <T text={column.name} /> : <i>{NO_NAME}</i>}{" "}
+                      <small>{vis(column.type)}</small>
+                      <span class="sort-sign" aria-hidden="true">
+                        {active?.sort?.column === i ? (active.sort.direction === 1 ? "↑" : "↓") : "↕"}
+                      </span>
+                    </button>
+                    <span
+                      class="resize-column"
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={vis("Resize " + column.name)}
+                      aria-valuenow={widths[i]}
+                      aria-valuemin={48}
+                      aria-valuemax={1600}
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          resize(i, widths[i] + (e.key === "ArrowRight" ? 12 : -12));
+                        }
+                      }}
+                      onPointerDown={(e) => {
+                        const handle = e.currentTarget,
+                          x = e.clientX;
+                        handle.setPointerCapture(e.pointerId);
+                        const move = (event: PointerEvent) => resize(i, widths[i] + event.clientX - x);
+                        handle.addEventListener("pointermove", move);
+                        handle.addEventListener(
+                          "lostpointercapture",
+                          () => handle.removeEventListener("pointermove", move),
+                          { once: true },
+                        );
+                      }}
+                    />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr aria-hidden="true" style={{ height: `${first * rowHeight}px` }} />
+              {rows.map((row, offset) => {
+                const values = rowAt(tab, run, index, row);
+                return (
+                  <tr key={row} aria-rowindex={first + offset + 2}>
+                    <th scope="row" class={row === cell.row ? "current-row" : ""}>
+                      {row + 1}
+                    </th>
+                    {columns.map((column, i) => {
+                      const isMarked = row === cell.row && i === cell.column;
+                      return (
+                        <td
+                          key={i}
+                          id={isMarked ? "marked-cell" : undefined}
+                          class={(isNumeric(column.type) ? "right" : "") + (isMarked ? " marked" : "")}
+                          onPointerDown={() => mark(row, i)}
+                          onDblClick={() => startEditing(tab)}
+                        >
+                          {isEditing(row, i) ? (
+                            <CellField tab={tab} editing={editing!} name={column.name || NO_NAME} />
+                          ) : values ? (
+                            <Value value={values[i]} />
+                          ) : (
+                            ""
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+              <tr aria-hidden="true" style={{ height: `${(count - last) * rowHeight}px` }} />
+            </tbody>
+          </table>
+          {!result.rows && run.state !== "running" && <p class="query-hint">The query gave no rows.</p>}
+        </div>
+        {viewer && count > 0 && (
+          <aside class="row-inspector" aria-label="Row inspector">
+            <div class="inspector-head">
+              <strong>Row {cell.row + 1}</strong>
+              <span class="grow" />
+              {([-1, 1] as const).map((step) => {
+                const target = position(cell.row) + step;
+                return (
+                  <button
+                    key={step}
+                    type="button"
+                    aria-label={step === 1 ? "Next row" : "Previous row"}
+                    disabled={target < 0 || target >= count}
+                    onClick={() => mark(ids?.[target] ?? target, cell.column)}
+                  >
+                    <Icon name={step === 1 ? "forward" : "back"} />
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-label="Close inspector"
+                onClick={() => {
+                  props.closeViewer();
+                  box.current?.focus();
+                }}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <div class="value-view">
+              <div class="value-title">
+                <strong>
+                  <T text={columns[cell.column]?.name || NO_NAME} />
+                </strong>
+                <small>{vis(columns[cell.column]?.type ?? "")}</small>
+                <button
+                  type="button"
+                  aria-label="Copy inspected value"
+                  disabled={!selected}
+                  onClick={() => copyCell(tab, run, index)}
+                >
+                  <Icon name="copy" />
+                </button>
+              </div>
+              {cut !== undefined && <div class="t-warn">Truncated · full length {cut}</div>}
+              <pre>
+                {selected ? (
+                  selected[cell.column] === null || selected[cell.column] === "" ? (
+                    <Value value={selected[cell.column]} />
+                  ) : (
+                    <T text={selected[cell.column]} ml />
+                  )
+                ) : (
+                  "Loading…"
+                )}
+              </pre>
+            </div>
+            <div class="row-fields">
+              {columns.map((col, i) => (
+                <button
+                  type="button"
+                  key={i}
+                  aria-pressed={i === cell.column}
+                  onClick={() => mark(cell.row, i)}
+                >
+                  <T text={col.name || NO_NAME} />
+                  <span>{selected ? <Value value={selected[i]} /> : "…"}</span>
+                </button>
+              ))}
+            </div>
+          </aside>
+        )}
       </div>
       {error !== undefined && (
         <p class="query-hint t-bad" role="alert">
@@ -392,6 +546,8 @@ function CellField(props: { tab: QueryTab; editing: Editing; name: string }) {
       aria-label={vis(`New value of ${props.name}`)}
       value={editing.text}
       onBlur={() => {
+        // Going to another program and back keeps what is being written.
+        if (!document.hasFocus()) return;
         if (editingIn(tab) === editing) stopEditing(tab, false);
       }}
       onInput={(event) => (editing.text = event.currentTarget.value)}
@@ -404,7 +560,7 @@ function CellField(props: { tab: QueryTab; editing: Editing; name: string }) {
           !event.ctrlKey &&
           !event.metaKey
         )
-          finishEditing(tab);
+          void finishEditing(tab);
         else if (event.key === "Escape") stopEditing(tab);
         else return;
         event.preventDefault();
@@ -434,7 +590,7 @@ const isNumeric = (type: string) =>
 
 // ---- widths ---------------------------------------------------------------------------
 
-const NUMBER_WIDTH = 74;
+const NUMBER_WIDTH = 60;
 const CHARACTER = 7.4;
 const PADDING = 25;
 
@@ -444,7 +600,7 @@ function useWidths(tab: QueryTab, run: QueryRun, index: number, columns: QueryCo
   const held = Array.from({ length: rows }, (_, row) => rowAt(tab, run, index, row)).filter((row) => !!row);
   if (held.length > measured.current.rows) {
     const widths = columns.map(({ name, type }, i) => {
-      const title = (name || NO_NAME).length + type.length + 2;
+      const title = (name || NO_NAME).length + type.length + 4;
       const longest = Math.max(title, ...held.map((row) => row[i]?.length || 6));
       return Math.round(Math.min(WIDEST, Math.max(NARROWEST, longest)) * CHARACTER + PADDING);
     });

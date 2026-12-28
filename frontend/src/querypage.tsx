@@ -1,6 +1,6 @@
 // The page of a query: the text above, the results below, and between them the
 // bar that runs it (querybar.tsx).
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Band, OutdatedBand } from "./bands";
 import { nameOfKey } from "./keys";
 import { openMenuFor } from "./menu";
@@ -25,6 +25,8 @@ const shortcuts: Record<string, (tab: QueryTab) => void> = {
 
 export function QueryPage(props: { tab: QueryTab }) {
   const { tab } = props;
+  const [expanded, setExpanded] = useState(false);
+  const resultsOnly = expanded && !!tab.held?.run;
   useEffect(() => {
     void knownToProgram(tab);
     followParameters(tab, 0);
@@ -43,13 +45,20 @@ export function QueryPage(props: { tab: QueryTab }) {
     >
       <OutdatedBand view={tab.id} />
       {tab.error !== undefined && <NotKnown tab={tab} />}
-      <div class="query-top" style={{ height: `${tab.split}%` }}>
+      <div
+        class="query-top"
+        onFocusIn={() => setExpanded(false)}
+        style={{
+          height: resultsOnly ? "0px" : `${tab.split}%`,
+          overflow: resultsOnly ? "hidden" : undefined,
+        }}
+      >
         <SqlEditor key={tab.id} tab={tab} />
         <QueryParameters tab={tab} />
       </div>
-      <Split tab={tab} />
+      {!resultsOnly && <Split tab={tab} />}
       <QueryBar tab={tab} />
-      <QueryOutput tab={tab} />
+      <QueryOutput tab={tab} expanded={resultsOnly} expand={setExpanded} />
     </div>
   );
 }

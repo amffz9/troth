@@ -14,7 +14,8 @@ import { setSetting, themes } from "./settings";
 import { textOf } from "./sqleditor";
 import { changed, state } from "./store";
 import { reopenItem } from "./tabmenu";
-import { openSettings } from "./windowactions";
+import { openReleasePage } from "./updates";
+import { openAbout, openSettings } from "./windowactions";
 
 export function trothMenu(): Menu {
   const { theme } = state.settings;
@@ -76,8 +77,16 @@ export function trothMenu(): Menu {
           run: openEditorSettings,
         },
       ],
+      [{ label: "About Troth", icon: "info" as const, run: openAbout }, ...newerVersionItems()],
     ],
   };
+}
+
+/** Where to get a newer version, once a check has found one. */
+function newerVersionItems(): MenuItem[] {
+  const found = state.update.status;
+  if (!found?.newer) return [];
+  return [{ label: `Get Troth ${found.latest}…`, run: () => void openReleasePage() }];
 }
 
 /** In characters, of the first line of a query. */

@@ -157,6 +157,42 @@ test("loaded-row tools retain original row identities", { skip }, async (t) => {
   await page.waitFor("document.querySelector('.value-view').textContent.includes('unique  value')");
 });
 
+test("sort, inspect, and copy use display order without changing the query", { skip }, async (t) => {
+  const { page, wire } = await windowFor(t);
+  await expandBilling(page);
+  await page.eval("navigator.clipboard.writeText=async text=>void(window.__copied=text);undefined");
+  await page.rowKey("Customers", null, { exact: true });
+  await page.press("Enter", ["Alt"]);
+  await page.waitFor(
+    "document.querySelector('.run-end') && document.querySelector('#marked-cell')?.textContent==='1001'",
+  );
+  const click = (selector) => page.eval(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  await click('[aria-label="Expand results"]');
+  await page.waitFor("document.querySelector('.query-top').clientHeight===0");
+  await click(".column-sort");
+  await page.waitFor("document.querySelector('[aria-sort=ascending]')");
+  await click(".column-sort");
+  await page.waitFor("document.querySelector('[aria-sort=descending]')");
+  const first = Number(await page.text("#marked-cell"));
+  assert.ok(first > 1001);
+  await click('[aria-label="View marked value"]');
+  await page.waitFor("document.querySelector('.row-inspector')");
+  assert.equal(Number(await page.text(".value-view pre")), first);
+  await click('[aria-label="Next row"]');
+  await page.waitFor(`document.querySelector('#marked-cell').textContent==='${first - 1}'`);
+  await click(".result-scope .link");
+  await page.waitFor("window.__copied");
+  const lines = (await page.eval("window.__copied")).split("\r\n");
+  assert.equal(Number(lines[1].split("\t")[0]), first);
+  assert.equal(Number(lines[2].split("\t")[0]), first - 1);
+  await click(".column-sort");
+  await page.waitFor("!document.querySelector('.result-scope')");
+  await click('[aria-label="Restore SQL editor"]');
+  await page.waitFor("document.querySelector('.query-top').clientHeight>0");
+  assert.equal((await wire.calls("runQuery")).length, 1);
+  assert.deepEqual(await wire.calls("editRow"), []);
+});
+
 test("cursor execution uses only the statement under the cursor", { skip }, async (t) => {
   const { page, wire } = await windowFor(t);
   await expandBilling(page);

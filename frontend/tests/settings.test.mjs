@@ -81,6 +81,17 @@ describe("The settings page", { skip }, () => {
     await page.press(",", ["Ctrl"]);
     assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 1);
   });
+
+  it("says which build this is, and the demo does not check for a newer one", async () => {
+    const { page } = started;
+    await command(page, "About Troth");
+    await page.waitFor(`document.activeElement?.id === 'settings-about'`, 2000, "the About section");
+    const about = await page.text("#settings-about");
+    assert.match(about, /Version\s*dev \(demo data\)/);
+    assert.match(about, /System\s*\w+ \w+/);
+    assert.match(about, /The demo connects to nothing/);
+    assert.equal(await page.eval(`!!document.querySelector('#settings-about input[type=checkbox]')`), false);
+  });
 });
 
 describe("A narrow window", { skip }, () => {

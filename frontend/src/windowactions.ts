@@ -70,6 +70,21 @@ export function refreshCurrent() {
   else void refreshServer(target.profile);
 }
 
+export const ABOUT_SECTION = "settings-about";
+
+/** The settings, at what Troth says about itself. */
+export function openAbout() {
+  openSettings();
+  // The page is drawn after this call returns, so the section is not there yet.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const section = document.getElementById(ABOUT_SECTION);
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: "start" });
+    }),
+  );
+}
+
 export function openSettings() {
   const id = "settings";
   if (state.tabs.some((tab) => tab.id === id)) activate(id);

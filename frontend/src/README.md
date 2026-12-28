@@ -47,6 +47,8 @@ Start-up and plumbing:
   a deadline, for calls that read no database) and `pollEvents`.
 - `store.ts`, `heldViews.ts`, `contact.ts`, `waits.ts`: see above.
 - `settings.ts` and `storage.ts`: what the window remembers, such as the theme.
+- `updates.ts`: the check for a newer version, once a day at most; `aboutsettings.tsx`
+  is the About section of the settings, which shows the build and that check.
 - `layout.ts`: the sizes that the window computes with.
 
 Tabs and the way back:
