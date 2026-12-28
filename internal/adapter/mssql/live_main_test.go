@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -153,6 +154,15 @@ func newDB(t *testing.T, container *testkit.Container, collate string) string {
 		createStatement += " COLLATE " + collate
 	}
 	adminExec(t, master, createStatement)
+	// TROTH_COMPAT=100 gives every test database that compatibility level, as
+	// a database has that was moved up from an old server. Statements that
+	// are fine on the server can be syntax errors in such a database.
+	if level := os.Getenv("TROTH_COMPAT"); level != "" {
+		if _, err := strconv.Atoi(level); err != nil {
+			t.Fatalf("TROTH_COMPAT=%q is not a number", level)
+		}
+		adminExec(t, master, "ALTER DATABASE ["+name+"] SET COMPATIBILITY_LEVEL = "+level)
+	}
 	t.Cleanup(func() {
 		masterPool, err := container.Admin("master")
 		if err != nil {

@@ -477,6 +477,10 @@ different one. Set `TROTH_SHOTS=<folder>` to keep a screenshot of each step.
 
 In PowerShell, set the variable first: `$env:TROTH_LIVE = "1"`.
 
+`TROTH_COMPAT=100` with the adapter's tests gives every test database that
+compatibility level, as a database has that was moved up from an old server.
+Statements the server itself knows can be syntax errors there.
+
 ### Other
 
 The credential store test writes and deletes one entry under a service name

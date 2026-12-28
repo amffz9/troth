@@ -10,7 +10,10 @@
 // or view that came with a later version is read only on a server that has
 // it (capabilitySQL), and no statement uses a function newer than 2012, so
 // the same read works on every version from there on and at every
-// compatibility level. It is tested against the current version only.
+// compatibility level. It is tested against SQL Server 2019 and 2022, and
+// with TROTH_COMPAT=100 in databases at that compatibility level: there a
+// statement that the server knows, such as STRING_AGG with WITHIN GROUP, is a
+// syntax error (102, "Incorrect syntax near '('").
 //
 // A query tab has a session of its own (query.go), which is never used for the
 // catalog. There the user's text is sent as it is. Whether it may be sent is
