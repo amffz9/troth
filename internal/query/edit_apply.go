@@ -45,6 +45,10 @@ func (e *Engine) applyEdit(ctx context.Context, tab *tab, plan *editPlan) {
 		e.addToRun(on, api.RunMessage{Text: "This connection cannot change rows here yet. Nothing was sent.", Error: true})
 		return
 	}
+	if why := meansAnotherTable(ctx, session, plan.source); why != "" {
+		e.addToRun(on, api.RunMessage{Text: why + " Nothing was sent.", Error: true})
+		return
+	}
 	edit := &editRun{engine: e, tab: tab, plan: plan, session: session, ctx: ctx, own: open == nil, mode: mode}
 	if err := edit.start(); err != nil {
 		e.addToRun(on, api.RunMessage{Text: wordsOf(err) + " Nothing was changed.", Error: true})
@@ -395,4 +399,25 @@ func (r *result) cutRow(index int, values []m.QueryValue) []m.QueryValue {
 		}
 	}
 	return values
+}
+
+// meansAnotherTable says why the rows of a table that the SELECT named
+// without its schema must not be changed now, or "". The change is written
+// with the schema of the table that Troth found for the name. If the name
+// means another table in this session (one made since the names were read,
+// or one in the schema of a user the session acts as), the rows on screen
+// are not that table's.
+func meansAnotherTable(ctx context.Context, session *openSession, source *origin) string {
+	asker, canBeAsked := session.QuerySession.(m.NameAsker)
+	if source.bare == "" || !canBeAsked {
+		return ""
+	}
+	id, err := asker.TableNamed(ctx, source.bare)
+	switch {
+	case err != nil:
+		return "Troth could not ask the server which table " + source.bare + " means: " + wordsOf(err)
+	case id != source.view.Object.Key.ID:
+		return fmt.Sprintf("In this session %s does not mean %s, whose rows Troth took these for. Read the names again and run the SELECT again, or write the schema.", source.bare, source.shown())
+	}
+	return ""
 }

@@ -36,6 +36,9 @@ type world struct {
 	kind       string   // the engine of the targets; "" is SQL Server
 	searchPath []string // what a session reports as its search path
 	wrote      bool     // whether a session says its transaction has written
+	// tableNamed, if set, makes the sessions ones that can be asked what a
+	// name without its schema means (m.NameAsker), and is the answer.
+	tableNamed func(name string) string
 	fails      func(text string) *m.QueryMessage
 
 	lastSession *madeup.Session
@@ -130,7 +133,21 @@ func (w *world) OpenSession(ctx context.Context, target Target, options m.QueryO
 	}
 	stamp, _ := session.Stamp(target.Ref.Name)
 	w.lastSession = session
-	return session.Open(target.Ref.Name), m.QueryPlace{Stamp: stamp, SearchPath: w.searchPath}, nil
+	place := m.QueryPlace{Stamp: stamp, SearchPath: w.searchPath}
+	if w.tableNamed != nil {
+		return &askedSession{Session: session.Open(target.Ref.Name), means: w.tableNamed}, place, nil
+	}
+	return session.Open(target.Ref.Name), place, nil
+}
+
+// askedSession is a made-up session that can also say what a name means.
+type askedSession struct {
+	*madeup.Session
+	means func(name string) string
+}
+
+func (s *askedSession) TableNamed(_ context.Context, name string) (string, error) {
+	return s.means(name), nil
 }
 
 // answer knows tables of any name with ten rows. Changing a table named Bad

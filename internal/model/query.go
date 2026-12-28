@@ -90,6 +90,14 @@ type WriteAsker interface {
 	WroteInTransaction(ctx context.Context) (bool, error)
 }
 
+// NameAsker is a QuerySession that can say which table or view a name
+// written without its schema means in it right now. SQL Server can. id is
+// the object's ObjectKey.ID, or "" when the name means nothing. The query
+// engine asks before it changes a row of a table that was named so.
+type NameAsker interface {
+	TableNamed(ctx context.Context, name string) (id string, err error)
+}
+
 // QueryPlace is the state of a query session.
 type QueryPlace struct {
 	Stamp Stamp

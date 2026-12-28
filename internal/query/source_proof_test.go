@@ -115,3 +115,45 @@ func TestServerReadAnotherTable(t *testing.T) {
 		}
 	}
 }
+
+// On SQL Server a name without its schema means the table in the default
+// schema of whom the session acts as, or else the one in dbo. Before a row
+// is changed the session is asked which one: the change is written with the
+// schema of the table Troth found, and must not reach another.
+func TestBareNameIsAskedBeforeAChange(t *testing.T) {
+	for means, wantSent := range map[string]bool{"1": true, "77": false, "": false} { // dbo.Orders is 1
+		w, server, id := salesWorld(t)
+		w.set(func() { w.tableNamed = func(string) string { return means } })
+		run := w.run(id, "SELECT * FROM Orders").Run.Number
+		view := editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0}, Kind: api.EditUpdate,
+			Values: []api.CellValue{{Column: 2, Text: "5.00"}}})
+
+		sent := false
+		for _, text := range server.heard {
+			sent = sent || strings.HasPrefix(text, "UPDATE")
+		}
+		refused := false
+		for _, message := range view.Run.Messages {
+			refused = refused || strings.Contains(message.Text, "does not mean dbo.Orders")
+		}
+		if sent != wantSent || refused == wantSent {
+			t.Errorf("the name means table %q: sent %v, refused %v: %+v", means, sent, refused, view.Run.Messages)
+		}
+	}
+}
+
+// A table written with its schema needs no question.
+func TestNameWithSchemaIsNotAsked(t *testing.T) {
+	w, server, id := salesWorld(t)
+	w.set(func() { w.tableNamed = func(string) string { return "77" } })
+	run := w.run(id, "SELECT * FROM dbo.Orders").Run.Number
+	editRow(t, w, id, api.RowEdit{RowWanted: api.RowWanted{Run: run, Row: 0}, Kind: api.EditUpdate,
+		Values: []api.CellValue{{Column: 2, Text: "5.00"}}})
+	sent := false
+	for _, text := range server.heard {
+		sent = sent || strings.HasPrefix(text, "UPDATE")
+	}
+	if !sent {
+		t.Errorf("not sent: %q", server.heard)
+	}
+}

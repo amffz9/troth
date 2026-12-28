@@ -172,6 +172,26 @@ func (q *querySession) SetDatabase(ctx context.Context, name string) error {
 	return q.own(ctx, "USE "+bracketed(name)+";")
 }
 
+// TableNamed implements model.NameAsker. The server resolves the name as it
+// would in a statement of this session: in the default schema of whom the
+// session acts as, then in dbo.
+func (q *querySession) TableNamed(ctx context.Context, name string) (string, error) {
+	quoted := "N'" + strings.ReplaceAll(bracketed(name), "'", "''") + "'"
+	sets, err := q.ask(ctx, "SELECT CAST(OBJECT_ID("+quoted+") AS bigint) AS object_id;")
+	if err != nil {
+		return "", err
+	}
+	if len(sets) != 1 || len(sets[0].rows) != 1 {
+		return "", invalidRead("what the name means came back in another form")
+	}
+	f := fieldsOf("name", sets[0], 0)
+	if f.isNull("object_id") {
+		return "", f.err
+	}
+	id := idText(f.integer("object_id"))
+	return id, f.err
+}
+
 func bracketed(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
 
 func (q *querySession) Begin(ctx context.Context) error { return q.own(ctx, "BEGIN TRANSACTION;") }

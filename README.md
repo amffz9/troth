@@ -186,6 +186,10 @@ an edit or an open transaction.
   whatever the session's `search_path` is. If that table is not among the
   names Troth has read (one made since, or a temporary one), the rows are
   shown and not changed, so no change can reach another table of that name.
+  On SQL Server a table written without its schema is the one in the default
+  schema of whom the session acts as, or else the one in `dbo`. Before a row
+  of such a table is changed, Troth asks the session which table the name
+  means, and sends nothing if it is not the one whose rows it shows.
 - **In a read-only database** only statements that read are sent, judged by
   the engine's own reading of the text; what Troth cannot place with certainty
   is refused. You can run reads without approving the session. The query bar

@@ -25,6 +25,10 @@ type origin struct {
 	columns []*m.OutlineColumn
 	links   []m.Edge // the foreign keys of view.Links, in the same order
 	dialect Dialect
+	// bare is the table's name as the SELECT wrote it when it wrote no
+	// schema, on an engine whose session can be asked what such a name
+	// means (m.NameAsker); "" otherwise. A change asks first (edit_apply.go).
+	bare string
 }
 
 // results counts what a batch gives, to tell which statement each result
@@ -122,6 +126,9 @@ func sourceOf(statement sqltext.Statement, columns []m.QueryColumn, in where) (*
 		return nil, fmt.Sprintf("%s has columns whose names differ only in capitals (%s), so Troth cannot tell which of them the result holds.", shown, twin)
 	}
 	found := &origin{database: neighbour.Name, view: api.ResultSource{Database: neighbour.ID, DatabaseName: neighbour.Name, Object: object}, dialect: in.target.dialect()}
+	if len(source.Parts) == 1 && in.target.dialect().Text().IsTSQL() {
+		found.bare = source.Parts[0]
+	}
 	var mapped []*m.OutlineColumn
 	for _, item := range reading.Blocks[0].Items {
 		more, why := itemColumns(item, source, outline, shown)

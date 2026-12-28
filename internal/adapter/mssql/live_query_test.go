@@ -400,3 +400,49 @@ func TestQueryParameters(t *testing.T) {
 		wantLines(t, runBatch(t, session, "SELECT COUNT(*) AS n FROM dbo.T;"), "columns n int", "row <1>")
 	})
 }
+
+// A name without its schema means what the server makes of it in this
+// session: the table in dbo, or the one in the default schema of the user the
+// session acts as. TableNamed gives the id that the names read have for it.
+func TestTableNamedFollowsTheSession(t *testing.T) {
+	forVersions(t, func(t *testing.T, container *testkit.Container) {
+		database := databaseWith(t, container,
+			"CREATE SCHEMA shadow",
+			"CREATE TABLE dbo.Customers (Id int NOT NULL PRIMARY KEY)",
+			"CREATE TABLE shadow.Customers (Id int NOT NULL PRIMARY KEY)",
+			"CREATE TABLE dbo.[It's [odd]]] (Id int NOT NULL)",
+			"CREATE USER shadow_user WITHOUT LOGIN WITH DEFAULT_SCHEMA = shadow",
+			"GRANT SELECT ON SCHEMA::shadow TO shadow_user")
+		listing, _ := readNames(t, openSA(t, container), database)
+		session := openQuery(t, container, database)
+		asker, ok := session.(model.NameAsker)
+		if !ok {
+			t.Fatal("the session cannot be asked what a name means")
+		}
+		means := func(name string) string {
+			t.Helper()
+			id, err := asker.TableNamed(withTimeout(t, 30*time.Second), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+
+		inDbo := mustFind(t, listing, "dbo", "Customers", model.ClassTable).Key.ID
+		inShadow := mustFind(t, listing, "shadow", "Customers", model.ClassTable).Key.ID
+		if got := means("Customers"); got != inDbo {
+			t.Errorf("Customers means %s, want dbo.Customers %s", got, inDbo)
+		}
+		if got := means("It's [odd]"); got != mustFind(t, listing, "dbo", "It's [odd]", model.ClassTable).Key.ID {
+			t.Errorf("a name with a quote and brackets means %q", got)
+		}
+		if got := means("Nowhere"); got != "" {
+			t.Errorf("a name that means nothing: %q", got)
+		}
+
+		runBatch(t, session, "EXECUTE AS USER = 'shadow_user'")
+		if got := means("Customers"); got != inShadow {
+			t.Errorf("acting as shadow_user, Customers means %s, want shadow.Customers %s", got, inShadow)
+		}
+	})
+}
