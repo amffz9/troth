@@ -18,7 +18,14 @@ import {
 import { Choice, Group, SelectField, TextField } from "./formfields";
 import type { State } from "./store";
 import { dateTime, hhmm, vis } from "./text";
-import type { ConnectionView, EditorGrant, EditorRequest, EditorRule, EditorTarget } from "./types";
+import type {
+  ConnectionView,
+  DatabaseView,
+  EditorGrant,
+  EditorRequest,
+  EditorRule,
+  EditorTarget,
+} from "./types";
 import { Btn, T } from "./ui";
 
 export function EditorSettings(props: { editors: State["editors"]; conns: ConnectionView[] }) {
@@ -57,7 +64,7 @@ export function EditorSettings(props: { editors: State["editors"]; conns: Connec
 
 function Requests(props: { requests: EditorRequest[]; grants: EditorGrant[]; conns: ConnectionView[] }) {
   if (!props.requests.length)
-    return <p class="field-hint">No editor is waiting. An editor asks with Bind this folder.</p>;
+    return <p class="field-hint">No editor is waiting. An editor asks with Connect Folder.</p>;
   return (
     <ul class="editors-list" aria-label="Waiting for you">
       {props.requests.map((request) => (
@@ -378,24 +385,72 @@ function TargetPicker(props: {
         }
       />
       {crossDatabase && others.length > 0 && target && (
-        <div class="choices editors-also" role="group" aria-label="Further databases">
-          <span class="label">Further databases its names may use, written in full</span>
-          {others.map((database) => (
-            <Choice
-              key={database.id}
-              type="checkbox"
-              label={vis(database.name)}
-              checked={also.has(database.id)}
-              onChange={(on) =>
-                props.onChange({
-                  ...target,
-                  also: on ? [...also, database.id] : [...also].filter((id) => id !== database.id),
-                })
-              }
-            />
-          ))}
+        <FurtherDatabases
+          id={props.id}
+          others={others}
+          chosen={also}
+          onChange={(ids) => props.onChange({ ...target, also: ids })}
+        />
+      )}
+    </div>
+  );
+}
+
+/** From this many databases on, the further ones can be searched and chosen together. */
+const MANY_DATABASES = 8;
+
+/**
+ * The further databases of a connection, each to tick. A connection with
+ * many gets a search above them and buttons that tick or clear all that the
+ * search shows; what is ticked stays ticked while it is out of sight.
+ */
+function FurtherDatabases(props: {
+  id: string;
+  others: DatabaseView[];
+  chosen: Set<string>;
+  onChange: (ids: string[]) => void;
+}) {
+  const [sought, setSought] = useState("");
+  const { others, chosen } = props;
+  const isMany = others.length >= MANY_DATABASES;
+  const shown = others.filter((database) =>
+    database.name.toLowerCase().includes(sought.trim().toLowerCase()),
+  );
+  const shownIds = new Set(shown.map((database) => database.id));
+  const tick = (id: string, on: boolean) =>
+    props.onChange(on ? [...chosen, id] : [...chosen].filter((one) => one !== id));
+  return (
+    <div class="choices editors-also" role="group" aria-label="Further databases">
+      <span class="label">Further databases its names may use, written in full</span>
+      {isMany && (
+        <div class="editors-also-tools">
+          <TextField
+            id={`${props.id}-also-search`}
+            label="Find a database"
+            value={sought}
+            onInput={setSought}
+          />
+          <Btn onClick={() => props.onChange([...new Set([...chosen, ...shownIds])])}>Tick all shown</Btn>
+          <Btn onClick={() => props.onChange([...chosen].filter((id) => !shownIds.has(id)))}>
+            Clear all shown
+          </Btn>
+          <span class="field-hint" role="status">
+            {chosen.size} of {others.length} ticked
+            {shown.length < others.length ? `, ${shown.length} shown` : ""}
+          </span>
         </div>
       )}
+      <div class={isMany ? "editors-also-list many" : "editors-also-list"}>
+        {shown.map((database) => (
+          <Choice
+            key={database.id}
+            type="checkbox"
+            label={vis(database.name)}
+            checked={chosen.has(database.id)}
+            onChange={(on) => tick(database.id, on)}
+          />
+        ))}
+      </div>
     </div>
   );
 }

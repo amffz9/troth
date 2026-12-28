@@ -202,6 +202,11 @@ Client to server, requests (`textDocument` is `{"uri": "..."}`):
   Asks Troth to approve the folder. Creates a pending request that only the
   user can answer, in Troth's Settings under Editors (a strip at the top of
   the window says that one waits). An approved folder answers `bound`.
+  It is what the user asks for by hand (Connect Folder): Troth's window comes
+  forward at Settings, Editors, where the request is approved. A plugin starts
+  Troth first if it is not running (`troth/startProgram`) and waits for
+  `troth/statusChanged` with `state: "running"`. The request that completion
+  in an unapproved folder files by itself brings nothing forward.
 - `troth/requestBinding` `{"textDocument"}` → the same, for that one file: the
   request names the file, and approving it gives the file a database of its
   own (an override, which wins over every rule). In a folder that is not

@@ -57,7 +57,7 @@ export function describe(s: Status): Shown {
       return t('Connect workspace', 'warning', 'connect-workspace');
     case 'unbound':
     case 'no-target':
-      return t('Not bound', 'warning', 'bind-folder', reason || 'Bind this folder to a database in Troth.');
+      return t('Not connected', 'warning', 'bind-folder', reason || 'Connect this folder to a database: Troth: Connect Folder.');
     case 'pending':
       return t('Approve in Troth', 'warning', 'wait', reason || 'Approve this folder in Troth.');
     case 'rules-unknown':
@@ -95,7 +95,7 @@ export function advice(state: State, action: Action, reason: string): string {
     case 'connect-workspace':
       return reason || 'Troth cannot place this folder: its path or WSL distribution is unknown.';
     case 'bind-folder':
-      return 'This folder is not bound to a database yet.';
+      return 'This folder is not connected to a database yet. Choose Connect Folder.';
     case 'wait':
       return 'Approve this folder in Troth.';
     case 'send-rules':

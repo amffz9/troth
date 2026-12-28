@@ -878,7 +878,7 @@ export interface EditorsView {
 }
 /** An editor asks the window to show an object, or a statement. It never asks it to run. */
 export interface EditorOpen {
-  kind: "object" | "preview";
+  kind: "object" | "preview" | "request";
   root: string;
   client: string;
   profile: string;

@@ -81,6 +81,24 @@
 .editors-also {
   flex-basis: 100%;
 }
+.editors-also-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.editors-also-list {
+  display: grid;
+  gap: 8px;
+}
+/* Many databases stand in columns and scroll in their own box, so that Approve stays in sight. */
+.editors-also-list.many {
+  grid-template-columns: repeat(auto-fill, minmax(14em, 1fr));
+  max-height: 14em;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+}
 .editors-changed {
   display: grid;
   gap: 6px;

@@ -45,12 +45,12 @@
       },
       {
         "command": "troth.bindFolder",
-        "title": "Bind this folder...",
+        "title": "Connect Folder…",
         "category": "Troth"
       },
       {
         "command": "troth.bindFile",
-        "title": "Bind this file...",
+        "title": "Assign Database to This File…",
         "category": "Troth"
       },
       {

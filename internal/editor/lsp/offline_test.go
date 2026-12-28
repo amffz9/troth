@@ -1,9 +1,12 @@
 package lsp
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+
+	"troth/internal/api"
 )
 
 // labelsWithoutNames completes at the | of text, with no database.
@@ -99,5 +102,27 @@ func TestUnapprovedFolderGetsWordsButNoNames(t *testing.T) {
 	pos = c.openAt(names, "sql", "SELECT * FROM dbo.Ord<|>", 1, UTF16)
 	if got := labels(c.complete(names, pos)); len(got) != 0 {
 		t.Fatalf("names before approval: %v", got)
+	}
+}
+
+// Connecting a folder in the editor brings Troth to where it is approved;
+// a request that completion files by itself does not.
+func TestOnlyAnAskedRequestBringsTrothForward(t *testing.T) {
+	srv := newTestServer(t, shopStub(), false)
+	var shown []api.EditorOpen
+	defer srv.OnEditorOpen(func(o api.EditorOpen) { shown = append(shown, o) })()
+	c := connectClient(t, srv, Origin{})
+	c.initialize([]string{shopRoot}, nil)
+	uri := shopRoot + "/q.sql"
+	pos := c.openAt(uri, "sql", "SELECT o.<|> FROM dbo.Orders o", 1, UTF16)
+
+	c.complete(uri, pos)
+	if len(srv.EditorRequests(context.Background())) != 1 || len(shown) != 0 {
+		t.Fatalf("after completion alone: %d requests, shown %+v", len(srv.EditorRequests(context.Background())), shown)
+	}
+	var res bindingResult
+	c.result("troth/requestBinding", map[string]any{"rootUri": shopRoot}, &res)
+	if res.State != StatePending || len(shown) != 1 || shown[0].Kind != api.EditorOpenRequest || shown[0].Root != "local:/work/shop" {
+		t.Fatalf("after Connect Folder: %+v, shown %+v", res, shown)
 	}
 }

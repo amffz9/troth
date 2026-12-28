@@ -25,6 +25,9 @@ import { advice, describe, describeLink, type Shown } from './status.ts';
 import { TROTH_SCHEME, partsFromWire, wireUriFrom } from './uris.ts';
 
 const LANGUAGES = ['sql', 'php'] as const;
+/** How long Connect Folder waits for Troth to start, and how often it looks. */
+const START_WAIT_MS = 30_000;
+const START_POLL_MS = 500;
 // The protocol takes file: URIs only (internal/editor/lsp/uri.go placeOf), so
 // vscode-remote documents are not selected; WSL windows run this extension in
 // the distribution, where documents are file: too.
@@ -504,8 +507,8 @@ export class Troth implements vscode.Disposable {
     }
     items.push(
       { label: `Explain target for ${file}`, run: () => this.explainTarget() },
-      { label: 'Bind this folder...', description: 'Ask Troth to approve it', run: () => this.bind('folder') },
-      { label: 'Bind this file...', description: 'Overrides folder scope; chosen in Troth', run: () => this.bind('file') },
+      { label: 'Connect Folder…', description: 'Choose its database in Troth and approve', run: () => this.bind('folder') },
+      { label: 'Assign Database to This File…', description: 'Its own database, chosen in Troth', run: () => this.bind('file') },
       { label: 'Open object in Troth', description: 'The name at the cursor', run: () => this.openObject() },
       { label: 'Preview statement in Troth', description: 'No execution', run: () => this.previewStatement() },
       { label: 'Disconnect this folder', run: () => this.disconnectFolder() },
@@ -530,29 +533,53 @@ export class Troth implements vscode.Disposable {
    * not know the request, and that Troth is then started as the program
    * the proxy is.
    */
-  async startTroth(): Promise<void> {
-    if (!this.found) return this.notReady();
+  async startTroth(): Promise<boolean> {
+    if (!this.found) {
+      this.notReady();
+      return false;
+    }
     try {
       const answer = await this.client?.sendRequest<StartResult>('troth/startProgram', {});
-      if (answer?.started) return;
+      if (answer?.started) return true;
       if (answer?.reason) {
         void vscode.window.showWarningMessage(answer.reason);
-        return;
+        return false;
       }
     } catch {
       // An older proxy: start it below.
     }
     if (this.found.helper) {
       void vscode.window.showWarningMessage('Troth could not be started.');
-      return;
+      return false;
     }
     try {
       const child = spawn(this.found.path, this.demo() ? ['--demo'] : [], { detached: true, stdio: 'ignore' });
       child.on('error', () => undefined);
       child.unref();
+      return true;
     } catch {
       void vscode.window.showWarningMessage('Troth could not be started.');
+      return false;
     }
+  }
+
+  /**
+   * Makes sure Troth runs before something is asked of it: starts it if it
+   * does not, and waits until the proxy has reached it. Says so when it
+   * does not come in time.
+   */
+  private async trothRunning(doc: vscode.TextDocument): Promise<boolean> {
+    const away = async () => (await this.statusOf(doc))?.state === 'not-running';
+    if (!(await away())) return true;
+    if (!(await this.startTroth())) return false;
+    return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Starting Troth…' }, async () => {
+      for (let waited = 0; waited < START_WAIT_MS; waited += START_POLL_MS) {
+        await new Promise((resolve) => setTimeout(resolve, START_POLL_MS));
+        if (!(await away())) return true;
+      }
+      void vscode.window.showWarningMessage('Troth did not start in time. Start it, then choose Connect Folder again.');
+      return false;
+    });
   }
 
   async explainTarget(): Promise<void> {
@@ -593,9 +620,15 @@ export class Troth implements vscode.Disposable {
    * Asks Troth to approve the document's folder (rootUri), or to give this one
    * file a database of its own (textDocument). Only the user answers, in Troth.
    */
+  /**
+   * Connect Folder, and a database for one file: Troth is started if it
+   * does not run, the request is filed, and Troth comes forward where the
+   * user chooses the database and approves. Nothing is approved from here.
+   */
   async bind(what: 'folder' | 'file'): Promise<void> {
     const cur = this.current();
     if (!cur) return;
+    if (!(await this.trothRunning(cur.editor.document))) return;
     const rootUri = this.folderOf(cur);
     const params = what === 'folder' && rootUri ? { rootUri } : { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } };
     let res: BindingResult;
@@ -607,7 +640,7 @@ export class Troth implements vscode.Disposable {
     this.scheduleRefresh();
     switch (res.state) {
       case 'pending':
-        void vscode.window.showInformationMessage(`Troth is waiting for you. ${res.reason || 'Approve it in Troth.'}`, 'Start Troth').then((c) => c && this.startTroth());
+        void vscode.window.showInformationMessage(`Troth is open at your request. ${res.reason || 'Approve it in Troth.'}`);
         break;
       case 'bound':
         void vscode.window.showInformationMessage(res.reason || 'This folder is approved in Troth.');

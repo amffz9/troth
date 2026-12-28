@@ -113,8 +113,8 @@ class StatusTextTest {
             s("unsupported") to "Troth",
             s("no-root") to "Troth",
             s("unmapped") to "Troth · connect workspace",
-            s("unbound") to "Troth · bind folder",
-            s("no-target") to "Troth · bind folder",
+            s("unbound") to "Troth · not connected",
+            s("no-target") to "Troth · not connected",
             s("pending") to "Troth · approve in Troth",
             s("rules-unknown") to "Troth · reading rules",
             s("rules-invalid") to "Troth · rule file problem",
@@ -131,7 +131,7 @@ class StatusTextTest {
     @Test
     fun adviceFollowsTheReadmeTable() {
         assertEquals("Approve this folder in Troth.", StatusText.advice(s("pending")))
-        assertTrue(StatusText.advice(s("unbound")).contains("Bind it"))
+        assertTrue(StatusText.advice(s("unbound")).contains("Connect Folder"))
         assertTrue(StatusText.advice(s("not-running")).startsWith("Troth is not running"))
         assertTrue(StatusText.advice(s("rules-invalid", reason = "line 3: bad")).endsWith("line 3: bad"))
         assertTrue(StatusText.advice(s("suspended")).contains("review it in Troth"))

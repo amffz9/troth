@@ -49,10 +49,10 @@
       <add-to-group group-id="ToolsMenu" anchor="last"/>
       <action id="Troth.ExplainTarget" class="troth.jetbrains.actions.ExplainTargetAction" text="Explain Target"
               description="Show which database this file is bound to, and why"/>
-      <action id="Troth.BindFolder" class="troth.jetbrains.actions.BindFolderAction" text="Bind Folder…"
-              description="Ask Troth to bind this folder to a database; approve it in Troth"/>
-      <action id="Troth.BindFile" class="troth.jetbrains.actions.BindFileAction" text="Bind This File…"
-              description="Ask Troth to bind the folder of this file; set the file's own database in Troth"/>
+      <action id="Troth.BindFolder" class="troth.jetbrains.actions.BindFolderAction" text="Connect Folder…"
+              description="Start Troth if it is not running, and choose and approve this folder's database there"/>
+      <action id="Troth.BindFile" class="troth.jetbrains.actions.BindFileAction" text="Assign Database to This File…"
+              description="Give this file a database of its own, chosen and approved in Troth"/>
       <action id="Troth.OpenInTroth" class="troth.jetbrains.actions.OpenInTrothAction" text="Open in Troth"
               description="Show the object at the caret in Troth's window"/>
       <action id="Troth.PreviewStatement" class="troth.jetbrains.actions.PreviewStatementAction" text="Preview Statement in Troth"
@@ -66,7 +66,7 @@
               description="Restart this project's connection to Troth"/>
       <action id="Troth.DisconnectFolder" class="troth.jetbrains.actions.DisconnectFolderAction" text="Disconnect Folder"
               description="End this project's connection to Troth"/>
-      <action id="Troth.ConnectFolder" class="troth.jetbrains.actions.ConnectFolderAction" text="Connect Folder"
+      <action id="Troth.ConnectFolder" class="troth.jetbrains.actions.ConnectFolderAction" text="Reconnect Project"
               description="Connect this project to Troth again"/>
     </group>
   </actions>

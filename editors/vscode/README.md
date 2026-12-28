@@ -35,14 +35,14 @@ The extension is a *workspace* extension (`extensionKind: ["workspace"]`) and mu
 - SSH, containers and other remote hosts are not supported; the status item says so.
 - Virtual workspaces are not supported.
 
-## Bind a folder
+## Connect a folder
 
-1. Open a `.sql` or `.php` file. The status bar shows `Troth · Not bound`.
-2. Click it and choose **Bind this folder...** (or run **Troth: Bind this folder...**).
-3. In Troth, approve the request: a strip at the top of the window says that an editor waits; **Review in Settings** opens the **Editors** section, where you choose the connection and database for the folder. Nothing is approved from the editor.
+1. Open a `.sql` or `.php` file. The status bar shows `Troth · Not connected`.
+2. Click it and choose **Connect Folder…** (or run **Troth: Connect Folder…**). Troth starts if it is not running and comes forward at your request.
+3. Troth shows the request in **Settings › Editors**: choose the connection and database for the folder, tick further databases whose names it may use (a connection with many has a search), and press **Approve**. Nothing is approved from the editor.
 4. The status bar becomes, for example, `Troth · Local SQL / Billing · Read-only`.
 
-Each file uses one connection. For example, you can use SQL Server for the project and MySQL for a particular file with **Bind this file...**. All SQL strings in that file use the same connection. Use **Explain target for this file** to check which database applies.
+Each file uses one connection. For example, you can use SQL Server for the project and MySQL for a particular file with **Assign Database to This File…**. All SQL strings in that file use the same connection. Use **Explain target for this file** to check which database applies.
 
 For shared folder rules, use `.troth/scope.toml`. The extension sends the rules to Desktop when the folder opens and whenever they change. Review changes in Desktop before they take effect.
 
@@ -52,7 +52,7 @@ For shared folder rules, use `.troth/scope.toml`. The extension sends the rules 
 |---|---|---|
 | `Troth · <connection> / <database> [· Read-only] [· Stale / Partial / Not read yet]` | Bound; names come from that database | Nothing |
 | `Troth · Troth is not running` | The desktop app is closed | Click, then **Start Troth** |
-| `Troth · Not bound` | The folder has no approved target | **Bind this folder...** |
+| `Troth · Not connected` | The folder has no approved target | **Connect Folder…** |
 | `Troth · Approve in Troth` | A request is waiting | Approve it in Troth (requests expire after 15 minutes) |
 | `Troth · Reading rules` | Troth is waiting for `.troth/scope.toml`; it is sent again | Nothing |
 | `Troth · Rule file problem` | `.troth/scope.toml` cannot be read | Click, **Open the rule file**; the tooltip has the reason |
@@ -71,7 +71,7 @@ Untitled documents get nothing until they are saved as a file.
 All are in the Command Palette under **Troth**, and in the Quick Pick that opens when you click the status bar item:
 
 - **Explain target for this file** (writes to the *Troth* output channel: every rule that matched and why one won)
-- **Bind this folder...** and **Bind this file...** (ask Troth to approve the folder, or to give this one file a database of its own; you choose the database in Troth's Settings, under Editors. A file asked for in a folder that is not approved yet approves the folder too, with the same database)
+- **Connect Folder…** and **Assign Database to This File…** (ask Troth to approve the folder, or to give this one file a database of its own; you choose the database in Troth's Settings, under Editors. A file asked for in a folder that is not approved yet approves the folder too, with the same database)
 - **Open object in Troth** (the name at the cursor)
 - **Preview statement in Troth** (the selection, or the one statement at the cursor; nothing is run)
 - **Disconnect this folder** (ends the folder's approval in Troth at once, with its aliases and file databases; taking access away needs no approval)

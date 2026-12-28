@@ -85,7 +85,7 @@ object StatusText {
             "not-running" -> "not running"
             "unsupported", "no-root", TrothStatus.NO_FILE -> null
             "unmapped" -> "connect workspace"
-            "unbound", "no-target" -> "bind folder"
+            "unbound", "no-target" -> "not connected"
             "pending" -> "approve in Troth"
             "rules-unknown" -> "reading rules"
             "rules-invalid" -> "rule file problem"
@@ -123,7 +123,7 @@ object StatusText {
             "not-running" -> "Troth is not running. Start Troth; suggestions follow when it runs."
             "unsupported", "no-root", TrothStatus.NO_FILE -> s.reason.ifBlank { "Troth reads SQL files and SQL in PHP strings only." }
             "unmapped" -> "Troth cannot place this folder: ${s.reason}".trimEnd(':', ' ')
-            "unbound", "no-target" -> "This folder is not bound to a database. Bind it, then approve it in Troth."
+            "unbound", "no-target" -> "This folder is not connected to a database. Choose Connect Folder, then approve it in Troth."
             "pending" -> "Approve this folder in Troth."
             "rules-unknown" -> "Sending the rule file to Troth."
             "rules-invalid" -> "The rule file .troth/scope.toml has a problem: ${s.reason}"

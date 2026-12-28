@@ -563,7 +563,7 @@ func TestWSLDistributionsKeptApart(t *testing.T) {
 func TestHoverDefinitionAndObjectText(t *testing.T) {
 	srv := newTestServer(t, shopStub(), false)
 	opened := make(chan api.EditorOpen, 1)
-	cancel := srv.OnEditorOpen(func(o api.EditorOpen) { opened <- o })
+	cancel := srv.OnEditorOpen(shownObjects(opened))
 	defer cancel()
 	c := boundClient(t, srv, billing, nil)
 	uri := shopRoot + "/h.sql"

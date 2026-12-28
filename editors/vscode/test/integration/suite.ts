@@ -75,7 +75,7 @@ test('unbound folder: status is unbound with action bind-folder, status bar says
   });
   assert.equal(s.action, 'bind-folder');
   await api.refresh();
-  assert.match(api.statusText(), /^Troth \u00b7 Not bound/);
+  assert.match(api.statusText(), /^Troth \u00b7 Not connected/);
 });
 
 /** The coloured words of a document, as "word:kind", from Troth's semantic tokens. */

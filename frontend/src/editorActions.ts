@@ -117,6 +117,12 @@ export function openEditorSettings() {
 /** Shows what an editor asked for: an object, or a statement in a new query that nothing runs. */
 export async function showFromEditor(open: EditorOpen) {
   const editor = open.client || "An editor";
+  if (open.kind === "request") {
+    // The user chose Connect Folder in the editor: show where it is approved.
+    await refetchEditors();
+    openEditorSettings();
+    return;
+  }
   if (open.kind === "preview" && open.preview) {
     newQuery({ profile: open.profile, db: open.database }, open.preview.text);
     const reasons = (open.preview.reasons ?? []).join(" ");

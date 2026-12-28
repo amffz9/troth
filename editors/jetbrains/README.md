@@ -28,14 +28,14 @@ The plugin sends open document text to Troth locally. It never logs that text, w
 
 The plugin carries `troth-editor`, the small part of Troth it talks through, for Windows, macOS and Linux (x64 and ARM). To talk through another program, set the path in **Settings › Tools › Troth** to a `troth-editor` or to Troth itself. Project files are never read for this: a repository cannot choose the program that runs.
 
-## Bind a folder
+## Connect a folder
 
-1. Open a `.sql` or `.php` file. The status bar shows `Troth · bind folder ▾`.
-2. Click it and choose **Bind Folder…** (or **Tools › Troth › Bind Folder…**).
-3. In Troth, approve the request under **Settings › Editors** and choose the connection and database. Nothing is approved from the IDE.
+1. Open a `.sql` or `.php` file. The status bar shows `Troth · not connected ▾`.
+2. Click it and choose **Connect Folder…** (or **Tools › Troth › Connect Folder…**). Troth starts if it is not running and comes forward at your request.
+3. Troth shows the request in **Settings › Editors**: choose the connection and database for the folder, tick further databases whose names it may use (a connection with many has a search), and press **Approve**. Nothing is approved from the IDE.
 4. The status bar becomes, for example, `Troth · Billing ▾`.
 
-Each file uses one connection. For example, you can use SQL Server for the project and MySQL for a particular file with **Bind This File…**. All SQL strings in that file use the same connection. Use **Explain Target** to check which database applies.
+Each file uses one connection. For example, you can use SQL Server for the project and MySQL for a particular file with **Assign Database to This File…**. All SQL strings in that file use the same connection. Use **Explain Target** to check which database applies.
 
 For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to Desktop when the project opens and whenever they change. Review changes in Desktop before they take effect.
 
@@ -51,7 +51,7 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 |---|---|---|
 | `Troth · Billing` (`(stale)`, `(not read)`) | Bound; names come from that database | Nothing |
 | `Troth · not running` | The desktop app is closed | Click, **Start Troth** |
-| `Troth · bind folder` | The folder is not approved | **Bind Folder…** |
+| `Troth · not connected` | The folder is not approved | **Connect Folder…** |
 | `Troth · approve in Troth` | A request is waiting | Approve it in Troth |
 | `Troth · reading rules` | Troth waits for `.troth/scope.toml` | Nothing; it is sent again |
 | `Troth · rule file problem` | `.troth/scope.toml` cannot be read | See the tooltip |
@@ -60,18 +60,18 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 | `Troth · unavailable` | The connection is closed, or the database is ambiguous | See the tooltip |
 | `Troth · restart needed` | Troth started after the IDE and could not register | **Restart Connection** |
 | `Troth · not installed` | The path in Settings names nothing, or the plugin has no `troth-editor` for this system | Correct the path, or set it to an installed Troth |
-| `Troth · disconnected` | You disconnected this project | **Connect Folder** |
+| `Troth · disconnected` | You disconnected this project | **Reconnect Project** |
 
 ## Actions
 
 In **Tools › Troth**, in Find Action and in the status bar popup:
 
 - **Explain Target**: which rule chose the database for this file, and why.
-- **Bind Folder…**, **Bind This File…**: ask Troth to approve the folder, or to give this file a database of its own.
+- **Connect Folder…**, **Assign Database to This File…**: ask Troth to approve the folder, or to give this file a database of its own.
 - **Open in Troth**: the object at the caret.
 - **Preview Statement in Troth**: the selection, or the statement at the caret. Nothing is run.
 - **Troth: Complete Here**: Troth's names only.
-- **Disconnect Folder**: ends the folder's approval in Troth; **Bind Folder…** asks again. With a Troth too old for that, it ends this project's connection instead and **Connect Folder** joins again.
+- **Disconnect Folder**: ends the folder's approval in Troth; **Connect Folder…** asks again. With a Troth too old for that, it ends this project's connection instead and **Connect Folder** joins again.
 - **Start Troth**, **Restart Connection**.
 
 **Go to Declaration** on a name opens the object's definition from Troth, read-only, with an *Open in Troth* link.

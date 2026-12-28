@@ -131,6 +131,9 @@ type EditorOpenKind string
 const (
 	EditorOpenObject  EditorOpenKind = "object"
 	EditorOpenPreview EditorOpenKind = "preview"
+	// EditorOpenRequest shows where a folder is approved, for a user who
+	// asked in the editor to connect one. It approves nothing.
+	EditorOpenRequest EditorOpenKind = "request"
 )
 
 // EditorOpen asks the window to show something. It never asks it to run.

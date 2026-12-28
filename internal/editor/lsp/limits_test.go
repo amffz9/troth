@@ -80,7 +80,7 @@ func TestAnswersCheckedAgainBeforeSending(t *testing.T) {
 		t.Run(tc.method, func(t *testing.T) {
 			srv := newTestServer(t, shopStub(), false)
 			opened := make(chan api.EditorOpen, 1)
-			defer srv.OnEditorOpen(func(o api.EditorOpen) { opened <- o })()
+			defer srv.OnEditorOpen(shownObjects(opened))()
 			started, release := holdAnswers(srv, tc.method)
 			c := boundClient(t, srv, billing, nil)
 			uri := shopRoot + "/x.sql"

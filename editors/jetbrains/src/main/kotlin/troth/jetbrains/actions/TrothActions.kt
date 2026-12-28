@@ -131,26 +131,39 @@ private fun bindingAnswer(project: Project, r: Any?) {
     TrothProjectService.get(project).refreshOpen()
 }
 
+/** Says in a balloon why Troth could not be asked. */
+private fun warn(project: Project): (String) -> Unit = { why ->
+    ApplicationManager.getApplication().invokeLater({ TrothNotify.balloon(project, why, NotificationType.WARNING) }, project.disposed)
+}
+
+/**
+ * Connect Folder: Troth is started if it does not run, the request is filed,
+ * and Troth comes forward where the user chooses the database and approves.
+ * Nothing is approved from the IDE.
+ */
 class BindFolderAction : TrothAction() {
     override fun enabled(e: AnActionEvent, project: Project) = !TrothProjectService.get(project).isDisconnected
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val service = TrothProjectService.get(project)
-        val session = TrothNotify.sessionOrSay(project) ?: return
         val folder = service.folderFor(fileOf(e)) ?: return TrothNotify.balloon(project, "This project has no folder on disk.", NotificationType.WARNING)
-        TrothNotify.answer(project, session.requestBindingForRoot(folder.uri).future) { r -> bindingAnswer(project, r) }
+        service.whenTrothRuns(warn(project)) { session ->
+            TrothNotify.answer(project, session.requestBindingForRoot(folder.uri).future) { r -> bindingAnswer(project, r) }
+        }
     }
 }
 
+/** A database for one file, chosen in Troth as with [BindFolderAction]. */
 class BindFileAction : TrothAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val file = fileOf(e) ?: return
         val service = TrothProjectService.get(project)
-        val session = TrothNotify.sessionOrSay(project) ?: return
         val uri = service.ensureOpen(file) ?: return
-        TrothNotify.answer(project, session.requestBindingForFile(uri).future) { r -> bindingAnswer(project, r) }
+        service.whenTrothRuns(warn(project)) { session ->
+            TrothNotify.answer(project, session.requestBindingForFile(uri).future) { r -> bindingAnswer(project, r) }
+        }
     }
 }
 
@@ -242,9 +255,7 @@ class StartTrothAction : TrothAction() {
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        TrothProjectService.get(project).launchTroth { why ->
-            ApplicationManager.getApplication().invokeLater({ TrothNotify.balloon(project, why, NotificationType.WARNING) }, project.disposed)
-        }
+        TrothProjectService.get(project).launchTroth(warn(project))
     }
 }
 

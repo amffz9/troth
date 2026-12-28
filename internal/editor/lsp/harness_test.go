@@ -342,3 +342,13 @@ func bind(t *testing.T, srv *Server, c *testClient, rootURI string, target api.E
 func strp(s string) *string { return &s }
 
 var billing = api.EditorTarget{Profile: "p1", Database: "b1"}
+
+// shownObjects passes on what an editor asked the window to show, without
+// the request to approve a folder that binding one also sends.
+func shownObjects(opened chan<- api.EditorOpen) func(api.EditorOpen) {
+	return func(o api.EditorOpen) {
+		if o.Kind != api.EditorOpenRequest {
+			opened <- o
+		}
+	}
+}

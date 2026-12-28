@@ -261,6 +261,10 @@ func (sess *session) requestBinding(ctx context.Context, snap snapshot, params j
 	if id == "" {
 		return bindingResult{State: StateUnbound, Reason: "Troth could not take the request.", Root: r.key}, nil
 	}
+	// The user asked for this in the editor: Troth comes forward and shows
+	// where to approve it. Completion in an unbound folder also files a
+	// request (completion.go), and stays quiet.
+	sess.srv.open(api.EditorOpen{Kind: api.EditorOpenRequest, Root: r.key, Client: snap.client})
 	reason := "Approve this folder in Troth."
 	switch {
 	case file != "" && granted:

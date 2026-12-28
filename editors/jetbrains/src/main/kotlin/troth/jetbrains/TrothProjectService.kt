@@ -388,6 +388,32 @@ class TrothProjectService(private val project: Project) : Disposable {
         }
     }
 
+    /**
+     * Does [then] once Troth runs: at once if it does, else after starting it
+     * and waiting until the proxy has reached it. Says through [tell] why
+     * Troth did not come. For what the user asks of Troth by hand, such as
+     * Connect Folder; [then] runs off the UI thread.
+     */
+    fun whenTrothRuns(tell: (String) -> Unit, then: (TrothSession) -> Unit) {
+        val s = session() ?: return tell(troth.jetbrains.protocol.StatusText.advice(linkStatus))
+        if (linkStatus.state != "not-running") return then(s)
+        AppExecutorUtil.getAppExecutorService().execute {
+            val failed = java.util.concurrent.atomic.AtomicBoolean()
+            launchTroth { why ->
+                failed.set(true)
+                tell(why)
+            }
+            val until = System.currentTimeMillis() + START_WAIT_MILLIS
+            while (linkStatus.state != "running" && !failed.get() && !disposed && System.currentTimeMillis() < until) Thread.sleep(START_POLL_MILLIS)
+            val now = session
+            when {
+                failed.get() || disposed -> Unit
+                now != null && linkStatus.state == "running" -> then(now)
+                else -> tell("Troth did not start in time. Start it, then choose Connect Folder again.")
+            }
+        }
+    }
+
     /** Starts an installed Troth; returns why not, or null when it started. */
     private fun startInstalledTroth(): String? {
         val settings = TrothSettings.get()
@@ -625,6 +651,10 @@ class TrothProjectService(private val project: Project) : Disposable {
 
         /** The <version> the build writes into this plugin's own plugin.xml (public platform calls for it are internal API). */
         private const val COULD_NOT_START = "Troth could not be started."
+
+        /** How long Connect Folder waits for Troth to start, and how often it looks. */
+        private const val START_WAIT_MILLIS = 30_000L
+        private const val START_POLL_MILLIS = 250L
 
         fun pluginVersion(): String = versionOfDescriptor
 
