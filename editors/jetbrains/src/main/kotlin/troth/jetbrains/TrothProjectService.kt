@@ -201,7 +201,7 @@ class TrothProjectService(private val project: Project) : Disposable {
                 session = s
                 for (f in folders) s.rules(f.uri, readRules(f))
                 // Files opened while starting, and any open now.
-                for (file in FileEditorManager.getInstance(project).openFiles) if (TrothFiles.isTrothFile(file)) trackLocked(file)
+                for (file in OpenFiles.of(project).openFiles) if (TrothFiles.isTrothFile(file)) trackLocked(file)
                 for ((uri, d) in open) s.didOpen(uri, d.language, d.version, d.document.text)
             }
         }
@@ -513,7 +513,7 @@ class TrothProjectService(private val project: Project) : Disposable {
         val wasOpen = open.values.any { it.file == file }
         if (!wasOpen) return
         untrack(file)
-        if (FileEditorManager.getInstance(project).isFileOpen(file)) track(file)
+        if (OpenFiles.of(project).isFileOpen(file)) track(file)
     }
 
     /** Makes sure Troth has the document of [file], and returns its URI. */

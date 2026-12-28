@@ -7,7 +7,6 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.editor.Editor
-import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopupFactory
@@ -19,6 +18,7 @@ import java.util.concurrent.CompletionException
 import java.util.concurrent.ExecutionException
 import javax.swing.JTextArea
 import troth.jetbrains.HostContext
+import troth.jetbrains.OpenFiles
 import troth.jetbrains.TrothFiles
 import troth.jetbrains.TrothProjectService
 import troth.jetbrains.navigation.TrothObjectFile
@@ -92,7 +92,7 @@ abstract class TrothAction : DumbAwareAction() {
     protected fun fileOf(e: AnActionEvent): VirtualFile? {
         val project = e.project ?: return null
         return e.getData(CommonDataKeys.VIRTUAL_FILE)?.takeIf { TrothFiles.isTrothFile(it) || it is TrothObjectFile }
-            ?: FileEditorManager.getInstance(project).selectedFiles.firstOrNull { TrothFiles.isTrothFile(it) }
+            ?: OpenFiles.of(project).selectedFiles.firstOrNull { TrothFiles.isTrothFile(it) }
     }
 
     protected fun editorOf(e: AnActionEvent): Editor? = e.getData(CommonDataKeys.EDITOR)
@@ -177,7 +177,7 @@ class OpenInTrothAction : TrothAction() {
         val project = e.project ?: return
         val file = fileOf(e) ?: return
         if (file is TrothObjectFile) return TrothNotify.openObject(project, file.trothUri)
-        val editor = editorOf(e) ?: FileEditorManager.getInstance(project).selectedTextEditor ?: return
+        val editor = editorOf(e) ?: OpenFiles.of(project).selectedTextEditor ?: return
         val ctx = HostContext.ofEditor(project, editor) ?: return
         val session = TrothNotify.sessionOrSay(project) ?: return
         val uri = TrothProjectService.get(project).ensureOpen(ctx.file) ?: return
@@ -188,7 +188,7 @@ class OpenInTrothAction : TrothAction() {
 class PreviewStatementAction : TrothAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val editor = editorOf(e) ?: FileEditorManager.getInstance(project).selectedTextEditor ?: return
+        val editor = editorOf(e) ?: OpenFiles.of(project).selectedTextEditor ?: return
         val ctx = HostContext.ofEditor(project, editor) ?: return
         val host = ctx.editor ?: return
         val session = TrothNotify.sessionOrSay(project) ?: return

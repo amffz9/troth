@@ -4,13 +4,13 @@ import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.actionSystem.CommonDataKeys
-import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.wm.StatusBar
 import com.intellij.openapi.wm.StatusBarWidget
 import com.intellij.openapi.wm.StatusBarWidgetFactory
+import troth.jetbrains.OpenFiles
 import troth.jetbrains.TrothFiles
 import troth.jetbrains.TrothProjectService
 import troth.jetbrains.TrothStatusListener
@@ -46,7 +46,7 @@ class TrothStatusWidget(private val project: Project) : StatusBarWidget, StatusB
         statusBar = null
     }
 
-    private fun selectedFile() = FileEditorManager.getInstance(project).selectedFiles.firstOrNull()
+    private fun selectedFile() = OpenFiles.of(project).selectedFiles.firstOrNull()
 
     override fun getSelectedValue(): String? {
         val file = selectedFile()
@@ -65,7 +65,7 @@ class TrothStatusWidget(private val project: Project) : StatusBarWidget, StatusB
         val context = SimpleDataContext.builder()
             .add(CommonDataKeys.PROJECT, project)
             .add(CommonDataKeys.VIRTUAL_FILE, selectedFile())
-            .add(CommonDataKeys.EDITOR, FileEditorManager.getInstance(project).selectedTextEditor)
+            .add(CommonDataKeys.EDITOR, OpenFiles.of(project).selectedTextEditor)
             .build()
         val file = selectedFile()
         val title = StatusText.advice(TrothProjectService.get(project).statusOf(file))
