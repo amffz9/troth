@@ -154,7 +154,35 @@ func (w *writer) write() {
 		w.dropConstraint(c.Drop.Name)
 	case change.DropIndex:
 		index := change.FindIndex(w.At.Detail, c.Drop.Name)
-		w.Add("Delete the index "+index.Name, fmt.Sprintf("DROP INDEX CONCURRENTLY %s;", quote.Table(w.At.Detail.Object.Schema, index.Name)), false)
+		w.Add("Delete the index "+index.Name, fmt.Sprintf("DROP INDEX %s%s;", w.concurrently(), quote.Table(w.At.Detail.Object.Schema, index.Name)), false)
+		w.warnIfLocking("DROP INDEX")
+	}
+}
+
+// partitioned reports a partitioned table, as the adapter names its kind.
+func (w *writer) partitioned() bool {
+	for _, property := range w.At.Detail.Properties {
+		if property.Name == "Kind" && property.Value == "partitioned table" {
+			return true
+		}
+	}
+	return false
+}
+
+// concurrently is the word that keeps an index step from locking out
+// writes. PostgreSQL refuses it for the index of a partitioned table.
+func (w *writer) concurrently() string {
+	if w.partitioned() {
+		return ""
+	}
+	return "CONCURRENTLY "
+}
+
+// warnIfLocking says what an index step on a partitioned table costs.
+func (w *writer) warnIfLocking(statement string) {
+	if w.partitioned() {
+		w.Warn(fmt.Sprintf("%s is a partitioned table, where PostgreSQL does not allow %s CONCURRENTLY. "+
+			"This step locks the table and all its partitions against changes until it is done.", w.shown, statement))
 	}
 }
 
@@ -316,7 +344,7 @@ func (w *writer) createIndex(index change.Index) {
 	if index.Unique {
 		unique = "UNIQUE "
 	}
-	text := fmt.Sprintf("CREATE %sINDEX CONCURRENTLY %s ON %s (%s)", unique, quote.Name(name), w.table, strings.Join(keys, ", "))
+	text := fmt.Sprintf("CREATE %sINDEX %s%s ON %s (%s)", unique, w.concurrently(), quote.Name(name), w.table, strings.Join(keys, ", "))
 	if len(index.Include) > 0 {
 		text += " INCLUDE (" + quote.List(plain.ExactColumns(w.At, index.Include)) + ")"
 	}
@@ -324,12 +352,16 @@ func (w *writer) createIndex(index change.Index) {
 		text += " WHERE " + index.Filter
 	}
 	w.Add("Add the index "+name, text+";", false)
-	w.Warn(fmt.Sprintf("CREATE INDEX CONCURRENTLY cannot run in a transaction. If it fails, PostgreSQL leaves an invalid index %s; "+
-		"delete it with DROP INDEX CONCURRENTLY before you try again.", name))
+	if w.partitioned() {
+		w.warnIfLocking("CREATE INDEX")
+	} else {
+		w.Warn(fmt.Sprintf("CREATE INDEX CONCURRENTLY cannot run in a transaction. If it fails, PostgreSQL leaves an invalid index %s; "+
+			"delete it with DROP INDEX CONCURRENTLY before you try again.", name))
+	}
 	if index.Unique {
 		w.Warn(fmt.Sprintf("If two rows of %s have the same values in %s, the index fails. Troth does not look at the data.", w.shown, change.Join(names)))
 	}
-	w.Undo("It deletes the index again.", fmt.Sprintf("DROP INDEX CONCURRENTLY %s;", quote.Table(w.At.Detail.Object.Schema, name)))
+	w.Undo("It deletes the index again.", fmt.Sprintf("DROP INDEX %s%s;", w.concurrently(), quote.Table(w.At.Detail.Object.Schema, name)))
 }
 
 func (w *writer) dropConstraint(name string) {

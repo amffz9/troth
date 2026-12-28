@@ -6,6 +6,7 @@ import (
 
 	"troth/internal/change"
 	ct "troth/internal/change/changetest"
+	m "troth/internal/model"
 )
 
 func orders() change.Current { return ct.Orders("public") }
@@ -81,6 +82,25 @@ func TestEveryKindIsMarked(t *testing.T) {
 	for _, kind := range change.Kinds {
 		if change.SupportOf(Changes{}, kind).Mark != change.Direct {
 			t.Errorf("%s is not direct", kind)
+		}
+	}
+}
+
+// PostgreSQL refuses CONCURRENTLY for the index of a partitioned table, so
+// the step is written without it and says what it locks.
+func TestIndexOnPartitionedTable(t *testing.T) {
+	at := orders()
+	at.Detail.Properties = append(at.Detail.Properties, m.Property{Name: "Kind", Value: "partitioned table"})
+	for _, c := range ct.Every("public") {
+		if c.Kind != change.CreateIndex && c.Kind != change.DropIndex {
+			continue
+		}
+		plan := ct.Plan(t, Changes{}, c, at)
+		if strings.Contains(plan.Script+plan.Reverse, "CONCURRENTLY") {
+			t.Errorf("%s: CONCURRENTLY on a partitioned table:\n%s\n%s", c.Kind, plan.Script, plan.Reverse)
+		}
+		if !ct.AnyHas(plan.Warnings, "locks the table and all its partitions") {
+			t.Errorf("%s: no warning about the lock: %q", c.Kind, plan.Warnings)
 		}
 	}
 }
