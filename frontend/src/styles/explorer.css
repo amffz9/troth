@@ -127,6 +127,14 @@
 .trow.holds-open {
   background: repeating-linear-gradient(var(--accent) 0 4px, transparent 4px 8px) left / 4px 100% no-repeat;
 }
+/* A row kept at the top covers the rows under it. The colours above are
+   see-through or replace the solid one, so there they lie on it. */
+.vstuck .trow:hover {
+  background: linear-gradient(var(--hover), var(--hover)) var(--nav);
+}
+.vstuck .trow.holds-open {
+  background-color: var(--nav);
+}
 .trow.sel {
   outline: 1px solid color-mix(in srgb, var(--muted) 80%, transparent);
   outline-offset: -1px;
