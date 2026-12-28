@@ -171,7 +171,7 @@ type ProfileInput struct {
 	Profile              m.Profile `json:"profile"`
 	Password             string    `json:"password"` // empty keeps the stored one unless explicitly removed or the account changes
 	SavePassword         bool      `json:"savePassword"`
-	RemoveStoredPassword bool     `json:"removeStoredPassword"`
+	RemoveStoredPassword bool      `json:"removeStoredPassword"`
 }
 
 type ObjectRow struct {

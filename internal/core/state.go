@@ -11,21 +11,21 @@ import (
 
 // profState is one profile and its connection.
 type profileState struct {
-	settings      m.Profile
-	password      string // typed this session and not saved; memory only
+	settings       m.Profile
+	password       string // typed this session and not saved; memory only
 	storedPassword bool
-	conn          m.Conn
-	session       uint64
-	transport     api.Transport
-	since         time.Time
-	message       string
-	needsPassword bool
-	server        *m.ServerInfo
-	refusedCert   string // the certificate last refused in place of the remembered one
-	listProblem   string // why the last server list was not used
-	databases     map[m.DatabaseID]*databaseState
-	operationMu   sync.Mutex // serialises connect, refresh and accept
-	lastUse       time.Time  // when the user last asked something of it (idle.go)
+	conn           m.Conn
+	session        uint64
+	transport      api.Transport
+	since          time.Time
+	message        string
+	needsPassword  bool
+	server         *m.ServerInfo
+	refusedCert    string // the certificate last refused in place of the remembered one
+	listProblem    string // why the last server list was not used
+	databases      map[m.DatabaseID]*databaseState
+	operationMu    sync.Mutex // serialises connect, refresh and accept
+	lastUse        time.Time  // when the user last asked something of it (idle.go)
 
 	// Server reads are ordered like unit reads: a result is discarded when a
 	// later server read has already finished (review 24).
