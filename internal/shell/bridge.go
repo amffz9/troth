@@ -27,6 +27,13 @@ type Info struct {
 	Platform platform.Info `json:"platform"`
 	Demo     bool          `json:"demo"`
 	Version  string        `json:"version"`
+	// The commit the program was built from, and when that commit was made
+	// (RFC 3339). Both are empty in a build from outside a git checkout.
+	Commit     string `json:"commit,omitempty"`
+	CommitTime string `json:"commitTime,omitempty"`
+	// Modified says the build held changes that were not committed.
+	Modified  bool   `json:"modified,omitempty"`
+	GoVersion string `json:"goVersion,omitempty"`
 }
 
 // Bridge dispatches window calls to the core and buffers its events.

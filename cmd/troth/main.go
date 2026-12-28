@@ -14,6 +14,7 @@ import (
 	"troth/frontend"
 	"troth/internal/platform"
 	"troth/internal/shell"
+	"troth/internal/update"
 )
 
 const version = "0.4.0"
@@ -83,9 +84,12 @@ func run(args []string) int {
 	defer stopEditorLink()
 	mcpHub, stopMCP := startMCP(core, folders.Config, name, logger)
 	defer stopMCP()
-	bridge := shell.NewBridge(core, shell.Info{Platform: platform.Current(), Demo: isFake, Version: version})
+	bridge := shell.NewBridge(core, programInfo(isFake))
 	defer bridge.Close()
 	bridge.Attach(shell.Services{Editors: editors, MCP: mcpHub, Bring: activation.Request})
+	if !isFake { // the demo connects to nothing
+		bridge.Attach(shell.Services{Updates: update.Checker{Current: version}})
+	}
 
 	if dev.enabled() {
 		if err := dev.run(context.Background(), bridge, frontend.Dist()); err != nil {

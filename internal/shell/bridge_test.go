@@ -58,6 +58,8 @@ type dispatchCase struct {
 // dispatchCases holds one case for every method, with every argument set.
 var dispatchCases = map[string]dispatchCase{
 	"info":                {args: `null`, reply: `"version":"test"`},
+	"checkForUpdate":      {args: `null`, call: "CheckForUpdate()", reply: `"latest":"CheckForUpdate"`, fails: true},
+	"openReleasePage":     {args: `null`, call: "OpenReleasePage()", reply: `null`, fails: true},
 	"connections":         {args: `null`, call: "Connections()", reply: `"label":"Connections"`},
 	"engines":             {args: `null`, call: "Engines()", reply: `"id":"Engines"`},
 	"chooseDatabaseFile":  {args: `{"current":"C:/data/shop.db"}`, reply: `"noDialog":true`}, // no dialog without a desktop window

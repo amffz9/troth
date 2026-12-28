@@ -4,5 +4,5 @@ package shell
 // records, so that the dispatch test reaches them as the window would.
 // Each service's recorder methods are in a file of their own.
 func (r *recorder) services() Services {
-	return Services{MCP: r, Editors: r}
+	return Services{MCP: r, Editors: r, Updates: r}
 }

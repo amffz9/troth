@@ -1,15 +1,26 @@
 package shell
 
 import (
+	"context"
+
 	"troth/internal/api"
+	"troth/internal/update"
 )
 
+// Updates asks whether a newer Troth exists and shows where to get it.
+type Updates interface {
+	CheckForUpdate(ctx context.Context) (update.Status, error)
+	OpenReleasePage() error
+}
+
 // Services are the parts of the program beside the core that the window
-// manages: the editor link's approvals and the MCP switch. Either may be nil
-// when its link could not start; the calls for it then say so.
+// manages: the editor link's approvals, the MCP switch and the check for a
+// newer version. Each may be nil, when its link could not start or the run
+// has none; the calls for it then say so.
 type Services struct {
 	Editors api.Editors
 	MCP     api.MCP
+	Updates Updates
 	// Bring brings the window forward, for an editor that asks Troth to show
 	// something. Nil without a desktop window.
 	Bring func()
@@ -45,6 +56,9 @@ func (b *Bridge) Attach(s Services) {
 	if s.MCP != nil {
 		b.services.MCP = s.MCP
 	}
+	if s.Updates != nil {
+		b.services.Updates = s.Updates
+	}
 	if s.Bring != nil {
 		b.services.Bring = s.Bring
 	}
@@ -63,4 +77,10 @@ func (b *Bridge) mcp() api.MCP {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.services.MCP
+}
+
+func (b *Bridge) updates() Updates {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.services.Updates
 }
