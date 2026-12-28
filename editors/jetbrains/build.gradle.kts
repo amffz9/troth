@@ -73,6 +73,20 @@ intellijPlatform {
     }
 }
 
+// troth-editor, the small part of Troth the plugin talks through, is built
+// for every system and packed into the plugin's bin folder
+// (protocol/ExecutableLocator.kt bundledHelper). Needs Go.
+val helpers = layout.buildDirectory.dir("helpers")
+val buildHelpers = tasks.register<Exec>("buildHelpers") {
+    workingDir = rootDir.resolve("../..")
+    commandLine("go", "run", "editors/helper/build.go", helpers.get().asFile.absolutePath)
+    outputs.dir(helpers)
+    outputs.upToDateWhen { false } // Go knows what changed; Gradle is not told
+}
+tasks.prepareSandbox {
+    from(buildHelpers) { into(pluginName.map { "$it/bin" }) }
+}
+
 tasks.test {
     useJUnit()
     // The stub server runs as its own process from these folders.

@@ -242,7 +242,9 @@ class StartTrothAction : TrothAction() {
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        TrothProjectService.get(project).launchTroth()?.let { TrothNotify.balloon(project, it, NotificationType.WARNING) }
+        TrothProjectService.get(project).launchTroth { why ->
+            ApplicationManager.getApplication().invokeLater({ TrothNotify.balloon(project, why, NotificationType.WARNING) }, project.disposed)
+        }
     }
 }
 

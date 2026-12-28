@@ -1,5 +1,6 @@
 package troth.jetbrains
 
+import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationInfo
 import com.intellij.openapi.application.ApplicationManager
@@ -11,6 +12,7 @@ import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
@@ -49,6 +51,8 @@ import troth.jetbrains.protocol.ResponseError
 import troth.jetbrains.protocol.TrothSession
 import troth.jetbrains.protocol.TrothStatus
 import troth.jetbrains.protocol.WorkspaceFolder
+import troth.jetbrains.protocol.obj
+import troth.jetbrains.protocol.str
 
 /** Something about Troth's status changed for this project; ask [TrothProjectService.statusOf]. */
 fun interface TrothStatusListener {
@@ -151,12 +155,16 @@ class TrothProjectService(private val project: Project) : Disposable {
             setLink(TrothStatus.local(TrothStatus.STARTING, "Starting Troth's editor link."))
             val command = commandOverride ?: run {
                 val settings = TrothSettings.get()
-                when (val found = ExecutableLocator.system().locate(settings.executablePath, projectRoots())) {
+                when (val found = locateProgram()) {
                     is ExecutableLocator.Result.NotFound -> {
                         setLink(TrothStatus.local(TrothStatus.NOT_FOUND, found.reason))
                         return
                     }
-                    is ExecutableLocator.Result.Found -> listOf(found.path.toString(), "editor") + if (settings.demo) listOf("--demo") else emptyList()
+                    is ExecutableLocator.Result.Found -> {
+                        // A plugin unpacked from a zip made on Windows has lost the mark that the program can be run.
+                        if (found.helper) found.path.toFile().setExecutable(true)
+                        listOf(found.path.toString()) + (if (found.helper) emptyList() else listOf("editor")) + if (settings.demo) listOf("--demo") else emptyList()
+                    }
                 }
             }
             val currentFolders = computeFolders()
@@ -346,12 +354,38 @@ class TrothProjectService(private val project: Project) : Disposable {
         return all.filter { uri.startsWith(it.uri.trimEnd('/') + "/", ignoreCase = true) }.maxByOrNull { it.uri.length } ?: all.firstOrNull()
     }
 
-    /** Starts the Troth program itself (not the proxy), for the "not running" state. */
-    fun launchTroth(): String? {
+    /** The program to talk to: the user's setting, else the plugin's own troth-editor, else an installed Troth. */
+    private fun locateProgram(): ExecutableLocator.Result {
+        val pluginRoot = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))?.pluginPath
+        val bundled = pluginRoot?.let { ExecutableLocator.bundledHelper(it, System.getProperty("os.name") ?: "", System.getProperty("os.arch") ?: "") }
+        return ExecutableLocator.system().locate(TrothSettings.get().executablePath, projectRoots(), bundled)
+    }
+
+    /**
+     * Starts the Troth program, and tells why if it could not. The proxy
+     * does it: it knows where Troth ran from last, which the plugin does not.
+     * A proxy of an older Troth does not know the request, and that Troth is
+     * then started as the program the proxy is.
+     */
+    fun launchTroth(tell: (String) -> Unit) {
+        val s = session ?: return tell(startInstalledTroth() ?: return)
+        s.startProgram().future.whenComplete { answer, error ->
+            val result = if (error == null) answer.obj() else null
+            when {
+                result == null -> startInstalledTroth()?.let(tell)
+                result["started"] == true -> Unit
+                else -> tell(result.str("reason") ?: COULD_NOT_START)
+            }
+        }
+    }
+
+    /** Starts an installed Troth; returns why not, or null when it started. */
+    private fun startInstalledTroth(): String? {
         val settings = TrothSettings.get()
-        return when (val found = ExecutableLocator.system().locate(settings.executablePath, projectRoots())) {
+        return when (val found = locateProgram()) {
             is ExecutableLocator.Result.NotFound -> found.reason
             is ExecutableLocator.Result.Found -> try {
+                if (found.helper) return COULD_NOT_START // troth-editor is not Troth
                 ProcessBuilder(listOf(found.path.toString()) + if (settings.demo) listOf("--demo") else emptyList())
                     .directory(Paths.get(System.getProperty("user.home")).toFile())
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
@@ -359,7 +393,7 @@ class TrothProjectService(private val project: Project) : Disposable {
                     .start()
                 null
             } catch (e: Exception) {
-                "Troth could not be started."
+                COULD_NOT_START
             }
         }
     }
@@ -578,6 +612,8 @@ class TrothProjectService(private val project: Project) : Disposable {
         const val PLUGIN_ID = "troth.editor"
 
         /** The <version> the build writes into this plugin's own plugin.xml (public platform calls for it are internal API). */
+        private const val COULD_NOT_START = "Troth could not be started."
+
         fun pluginVersion(): String = versionOfDescriptor
 
         private val versionOfDescriptor: String by lazy {

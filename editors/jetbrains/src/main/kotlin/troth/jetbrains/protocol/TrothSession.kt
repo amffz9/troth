@@ -163,6 +163,13 @@ class TrothSession(
 
     fun definition(uri: String, p: Position): JsonRpc.Request = rpc.request("textDocument/definition", at(uri, p))
 
+    /**
+     * `troth/startProgram`: the proxy starts the Troth program, which it can
+     * find and the plugin cannot. Answers `{"started", "reason"}`
+     * (internal/editor/link/start.go); an older proxy answers an error.
+     */
+    fun startProgram(): JsonRpc.Request = rpc.request("troth/startProgram", emptyMap<String, Any?>())
+
     fun status(uri: String): JsonRpc.Request = rpc.request("troth/status", mapOf("textDocument" to mapOf("uri" to uri)))
 
     fun explainTarget(uri: String): JsonRpc.Request = rpc.request("troth/explainTarget", mapOf("textDocument" to mapOf("uri" to uri)))

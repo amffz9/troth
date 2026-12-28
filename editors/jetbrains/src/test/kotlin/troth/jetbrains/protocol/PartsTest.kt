@@ -27,6 +27,39 @@ class ExecutableLocatorTest {
     }
 
     @Test
+    fun thePluginsOwnHelperComesAfterTheSettingAndBeforeAnInstalledTroth() {
+        val root = base.resolve("plugins").resolve("troth")
+        val bundled = ExecutableLocator.bundledHelper(root, System.getProperty("os.name"), System.getProperty("os.arch"))!!
+        val onPath = base.resolve("bin").resolve(exe)
+        val configured = base.resolve("opt").resolve(exe)
+        val env = mapOf("PATH" to base.resolve("bin").toString())
+
+        val found = locator(env, setOf(bundled, onPath)).locate("", listOf(project), bundled)
+        assertEquals(ExecutableLocator.Result.Found(bundled, "plugin"), found)
+        assertTrue((found as ExecutableLocator.Result.Found).helper)
+
+        val set = locator(env, setOf(bundled, configured)).locate(configured.toString(), listOf(project), bundled)
+        assertEquals(ExecutableLocator.Result.Found(configured, "settings"), set)
+        assertTrue(!(set as ExecutableLocator.Result.Found).helper)
+
+        // Without one for this system, an installed Troth is used as before.
+        assertEquals(ExecutableLocator.Result.Found(onPath, "PATH"), locator(env, setOf(onPath)).locate("", listOf(project), bundled))
+        // One inside an open project is never started.
+        val inProject = ExecutableLocator.bundledHelper(project, System.getProperty("os.name"), System.getProperty("os.arch"))!!
+        assertTrue(locator(emptyMap(), setOf(inProject)).locate("", listOf(project), inProject) is ExecutableLocator.Result.NotFound)
+    }
+
+    @Test
+    fun theHelperIsKeptBySystemAndProcessor() {
+        val root = Paths.get("plugin")
+        assertEquals(root.resolve("bin").resolve("windows-amd64").resolve("troth-editor.exe"), ExecutableLocator.bundledHelper(root, "Windows 11", "amd64"))
+        assertEquals(root.resolve("bin").resolve("darwin-arm64").resolve("troth-editor"), ExecutableLocator.bundledHelper(root, "Mac OS X", "aarch64"))
+        assertEquals(root.resolve("bin").resolve("linux-amd64").resolve("troth-editor"), ExecutableLocator.bundledHelper(root, "Linux", "x86_64"))
+        assertEquals(null, ExecutableLocator.bundledHelper(root, "FreeBSD", "amd64"))
+        assertEquals(null, ExecutableLocator.bundledHelper(root, "Linux", "riscv64"))
+    }
+
+    @Test
     fun missingSettingIsReportedNotSkipped() {
         val l = locator(mapOf("PATH" to base.resolve("bin").toString()), setOf(base.resolve("bin").resolve(exe)))
         assertTrue(l.locate(base.resolve("nowhere").resolve(exe).toString(), listOf(project)) is ExecutableLocator.Result.NotFound)

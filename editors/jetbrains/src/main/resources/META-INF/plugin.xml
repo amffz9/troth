@@ -13,7 +13,9 @@
       <li><b>Check a query.</b> Preview the statement at the caret in Troth Desktop
       without running it.</li>
     </ul>
-    <p><b>Requires Troth Desktop.</b> Start the app, choose <b>Tools &gt; Troth &gt; Bind Folder</b>
+    <p><b>SQL colours work right after installing</b>, where the IDE does not colour SQL itself:
+    in SQL files and inside PHP strings, with no database.</p>
+    <p><b>Names need Troth Desktop.</b> Start the app, choose <b>Tools &gt; Troth &gt; Bind Folder</b>
     in your IDE, then approve the database in Desktop. Credentials stay in Desktop.</p>
     <p>Works with or without Database Tools. Use <b>Troth: Complete Here</b> in SQL files.
     PHP support enables automatic suggestions inside PHP strings.</p>

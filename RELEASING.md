@@ -65,6 +65,10 @@ anywhere: `go build` records them from git.
    go build -trimpath -tags production -ldflags "-H=windowsgui" -o troth.exe ./cmd/troth
    ```
 
+   The editor plugins are built from the same commit, since each carries the
+   `troth-editor` of that version: `npm run package` in `editors/vscode`,
+   `./gradlew buildPlugin` in `editors/jetbrains`. Both need Go.
+
 6. Start that `troth.exe` and read Settings, About: the version and the commit
    must be those of the tag.
 7. Publish the release on GitHub for that tag, named "Troth <number>", with the

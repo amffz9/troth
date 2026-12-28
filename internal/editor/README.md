@@ -8,8 +8,12 @@ server because of an editor. Packages: `link` (pipe, hello, proxy), `lsp`
 
 ## Starting the proxy
 
-The editor starts `troth editor` (add `--demo` for `troth --demo`) and speaks
-LSP 3.17 over its standard input and output. The proxy writes nothing else to
+The editor starts `troth-editor`, which the plugin carries, or `troth editor`
+(add `--demo` to either for `troth --demo`) and speaks LSP 3.17 over its
+standard input and output. Both are the same proxy (`link.RunEditor`);
+`troth-editor` is 4 MB, has no window and no database drivers, and is built
+for every system by `editors/helper/build.go` into
+`<folder>/<system>-<processor>/`. The proxy writes nothing else to
 standard output. It opens no window and creates no files.
 
 `troth --demo` has the connection shop-dev, whose Billing and Archive both
@@ -20,11 +24,23 @@ shows a folder that waits for approval and one with changed rules.
 Find the executable from, in order:
 
 1. a user-level editor setting (for example `troth.path`), never a workspace
-   or folder setting, and never a path found in the checkout;
-2. the default install locations: `%LOCALAPPDATA%\Programs\Troth\troth.exe`
+   or folder setting, and never a path found in the checkout; it may name a
+   `troth-editor` or Troth itself;
+2. the plugin's own `troth-editor` for the system (in WSL, after an installed
+   Windows Troth: the Linux `troth-editor` cannot reach a Troth on Windows);
+3. the default install locations: `%LOCALAPPDATA%\Programs\Troth\troth.exe`
    and `%ProgramFiles%\Troth\troth.exe` on Windows,
    `/Applications/Troth.app/Contents/MacOS/troth` on macOS, and `troth` on
    the user's `PATH` on Linux.
+
+The plugin need not know where Troth is. Troth writes the path it runs from
+into `program-path` of its settings folder each time it starts. The request
+`troth/startProgram` (no parameters), which the proxy answers itself, starts
+Troth from, in order: the proxy's own program if that is Troth, that recorded
+path, the default install locations, `PATH`. It answers
+`{"started": true}`, or `{"started": false, "reason": "<a sentence for the
+user>"}`. A proxy of Troth 0.5.1 or earlier answers an error; start the program the
+proxy is, if it is Troth.
 
 From WSL, start the Windows executable (`/mnt/c/.../troth.exe editor`) through
 interop, and add `WSL_DISTRO_NAME` to `WSLENV` (`WSLENV=WSL_DISTRO_NAME/u`) so

@@ -12,14 +12,18 @@ In PhpStorm, replace `o.OrderDate` with `o.` to see columns from `Orders` in you
 - **Work across databases.** Choose a default for a folder and override it for individual files.
 - **Check a query.** Preview the statement at the caret in Troth Desktop without running it.
 
-**Requires Troth Desktop.** Database Tools is optional. If you already use its SQL suggestions, choose **Troth: Complete Here** whenever you want suggestions from Troth.
+- **See SQL as SQL.** Where the IDE does not colour SQL itself (Database Tools off, or an IDE without it), Troth colours keywords, text, numbers and comments in `.sql` files and in SQL inside PHP strings, right after installing: no database, no Troth Desktop. **Settings › Tools › Troth › Colours** turns it on everywhere or off.
+
+**Names need Troth Desktop.** Colours do not. Database Tools is optional. If you already use its SQL suggestions, choose **Troth: Complete Here** whenever you want suggestions from Troth.
 
 The plugin sends open document text to Troth locally. It never logs that text, writes to your project, connects to a database or changes IDE-wide settings. Desktop manages credentials and approvals.
 
 ## Install
 
-1. Install Troth (the desktop app) and start it. The plugin looks for `troth.exe` in `%LOCALAPPDATA%\Programs\Troth` and `%ProgramFiles%\Troth` (macOS: `/Applications/Troth.app`), then on `PATH`. To use another copy, set the path in **Settings › Tools › Troth**. Project files are never read for this: a repository cannot choose the program that runs.
-2. **Settings › Plugins › ⚙ › Install Plugin from Disk…** and choose `troth-jetbrains-<version>.zip`.
+1. **Settings › Plugins › ⚙ › Install Plugin from Disk…** and choose `troth-jetbrains-<version>.zip`. SQL is coloured from here on.
+2. For names from your database, get Troth (the desktop app) and start it once, from wherever you keep it. Troth remembers where it runs from, and **Tools › Troth › Start Troth** starts it from there afterwards.
+
+The plugin carries `troth-editor`, the small part of Troth it talks through, for Windows, macOS and Linux (x64 and ARM). To talk through another program, set the path in **Settings › Tools › Troth** to a `troth-editor` or to Troth itself. Project files are never read for this: a repository cannot choose the program that runs.
 
 ## Bind a folder
 
@@ -52,7 +56,7 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 | `Troth · alias needs a target` | A rule names an alias without a target | Choose one in Troth |
 | `Troth · unavailable` | The connection is closed, or the database is ambiguous | See the tooltip |
 | `Troth · restart needed` | Troth started after the IDE and could not register | **Restart Connection** |
-| `Troth · not installed` | `troth` was not found | Install Troth or set its path |
+| `Troth · not installed` | The path in Settings names nothing, or the plugin has no `troth-editor` for this system | Correct the path, or set it to an installed Troth |
 | `Troth · disconnected` | You disconnected this project | **Connect Folder** |
 
 ## Actions
@@ -73,13 +77,13 @@ In **Tools › Troth**, in Find Action and in the status bar popup:
 
 **Settings › Tools › Troth** (application level, stored in `troth.xml`, not shared through settings sync):
 
-- Path to `troth` (empty: default locations, then `PATH`); *Use the demo Troth* for trying it out.
+- Path to `troth` or `troth-editor` (empty: the plugin's own `troth-editor`, then an installed Troth); *Use the demo Troth* for trying it out.
 - Suggest automatically in PHP strings / in `.sql` files; also suggest after a space.
 - Query builder methods (`method:argument:kind`, one per line) and whether to offer full three-part names.
 
 ## Building
 
-Needs JDK 25 or later. Point `JAVA_HOME` at it in your environment (never in a committed file), then:
+Needs JDK 25 or later, and Go to build `troth-editor` into the plugin (`editors/helper/build.go`). Point `JAVA_HOME` at it in your environment (never in a committed file), then:
 
 ```
 ./gradlew buildPlugin     # build/distributions/troth-jetbrains-<version>.zip

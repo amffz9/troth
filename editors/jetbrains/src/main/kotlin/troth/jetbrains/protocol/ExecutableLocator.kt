@@ -4,9 +4,10 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * Finds the `troth` program, following internal/editor/README.md "Starting
- * the proxy": the application-level setting first, then the default install
- * locations, then the user's PATH. Nothing found in a project is ever used:
+ * Finds the program to talk to, following internal/editor/README.md "Starting
+ * the proxy": the application-level setting first, then troth-editor, the
+ * small part of Troth this plugin carries, then the default install locations
+ * of Troth, then the user's PATH. Nothing found in a project is ever used:
  * a relative PATH entry, or one inside an open project, is skipped, and the
  * project's files are never looked at.
  */
@@ -16,7 +17,11 @@ class ExecutableLocator(
     private val isFile: (Path) -> Boolean,
 ) {
     sealed class Result {
-        data class Found(val path: Path, val source: String) : Result()
+        data class Found(val path: Path, val source: String) : Result() {
+            /** troth-editor, which is started as it is; Troth itself is started as `troth editor`. */
+            val helper: Boolean get() = path.fileName.toString().startsWith(HELPER, ignoreCase = true)
+        }
+
         data class NotFound(val reason: String) : Result()
     }
 
@@ -26,7 +31,8 @@ class ExecutableLocator(
     private val windows get() = osName.startsWith("Windows", ignoreCase = true)
     private val mac get() = osName.startsWith("Mac", ignoreCase = true)
 
-    fun locate(settingPath: String?, projectRoots: Collection<Path>): Result {
+    /** bundled is the plugin's own troth-editor (bundledHelper), if it has one for this system. */
+    fun locate(settingPath: String?, projectRoots: Collection<Path>, bundled: Path? = null): Result {
         val roots = projectRoots.map { it.toAbsolutePath().normalize() }
         val configured = settingPath?.trim().orEmpty()
         if (configured.isNotEmpty()) {
@@ -39,6 +45,10 @@ class ExecutableLocator(
             if (inside(p, roots)) return Result.NotFound("The Troth path in Settings is inside a project; Troth is never started from a project.")
             probed.add(p)
             return if (isFile(p)) Result.Found(p, "settings") else Result.NotFound("The Troth path in Settings does not exist: $p")
+        }
+        if (bundled != null && !inside(bundled, roots)) {
+            probed.add(bundled)
+            if (isFile(bundled)) return Result.Found(bundled, "plugin")
         }
         for (p in defaults()) {
             if (inside(p, roots)) continue
@@ -62,7 +72,7 @@ class ExecutableLocator(
                 if (isFile(p)) return Result.Found(p, "PATH")
             }
         }
-        return Result.NotFound("Troth was not found. Install Troth, or set its path in Settings | Tools | Troth.")
+        return Result.NotFound("This plugin has no troth-editor for this system, and Troth was not found. Install Troth, or set its path in Settings | Tools | Troth.")
     }
 
     private fun defaults(): List<Path> {
@@ -84,6 +94,29 @@ class ExecutableLocator(
     }
 
     companion object {
+        private const val HELPER = "troth-editor"
+
+        /**
+         * Where the plugin keeps troth-editor for a system, as
+         * editors/helper/build.go lays it out: bin/<system>-<processor>/.
+         * Null for a system it is not built for. osName and arch are Java's
+         * os.name and os.arch.
+         */
+        fun bundledHelper(pluginRoot: Path, osName: String, arch: String): Path? {
+            val system = when {
+                osName.startsWith("Windows", ignoreCase = true) -> "windows"
+                osName.startsWith("Mac", ignoreCase = true) -> "darwin"
+                osName.startsWith("Linux", ignoreCase = true) -> "linux"
+                else -> return null
+            }
+            val processor = when (arch.lowercase()) {
+                "amd64", "x86_64" -> "amd64"
+                "aarch64", "arm64" -> "arm64"
+                else -> return null
+            }
+            return pluginRoot.resolve("bin").resolve("$system-$processor").resolve(if (system == "windows") "$HELPER.exe" else HELPER)
+        }
+
         fun system(): ExecutableLocator = ExecutableLocator(System::getenv, System.getProperty("os.name") ?: "", { java.nio.file.Files.isRegularFile(it) })
     }
 }
