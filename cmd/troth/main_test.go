@@ -51,7 +51,9 @@ func TestX1AndD4Window(t *testing.T) {
 	}
 	// Set up: build the release binary and start the first copy with the demo core.
 	exe := buildTroth(t)
+	settings := settingsApart(t)
 	first := exec.Command(exe, "--demo")
+	first.Env = settings
 	var firstOut bytes.Buffer
 	first.Stdout, first.Stderr = &firstOut, &firstOut
 	if err := first.Start(); err != nil {
@@ -105,6 +107,7 @@ func TestX1AndD4Window(t *testing.T) {
 
 	// Act (D4): start a second copy.
 	second := exec.Command(exe, "--demo")
+	second.Env = settings
 	out, err := runWithTimeout(second, 10*time.Second)
 	if err != nil {
 		t.Fatalf("D4: second copy: %v\n%s", err, out)
@@ -278,4 +281,21 @@ func replaceStartHooks(t *testing.T, folders platform.Folders, show func(string)
 	instanceName = fmt.Sprintf("troth-test-%d", time.Now().UnixNano())
 	showStartError = show
 	return func() { defaultFolders, instanceName, showStartError = savedFolders, savedName, savedShow }
+}
+
+// settingsApart returns an environment whose settings folder is the test's
+// own, so that the program under test writes no settings into the user's:
+// Troth writes down where it runs from at each start, and an editor plugin
+// would then start the test's program, which is gone. The folder for caches
+// stays the user's: a web view with a fresh one talks to its maker on first
+// run, which X1 would count.
+func settingsApart(t *testing.T) []string {
+	t.Helper()
+	var env []string
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); !strings.EqualFold(name, "AppData") {
+			env = append(env, entry)
+		}
+	}
+	return append(env, "AppData="+t.TempDir())
 }
