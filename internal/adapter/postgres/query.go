@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"encoding/json"
 	"context"
 	"fmt"
 	"strconv"
@@ -446,6 +447,10 @@ func (q *querySession) place(ctx context.Context) (model.QueryPlace, error) {
 	if err := requireDatabase(stamp, q.database); err != nil {
 		return model.QueryPlace{}, err
 	}
+	var searchPath []string
+	if err := json.Unmarshal([]byte(fieldsOf("place", sets[0], 0).text("search_path")), &searchPath); err != nil {
+		return model.QueryPlace{}, invalidRead("the session's search path could not be read")
+	}
 	q.mu.Lock()
 	q.lastStamp = stamp
 	q.mu.Unlock()
@@ -457,6 +462,7 @@ func (q *querySession) place(ctx context.Context) (model.QueryPlace, error) {
 		// A statement cancelled inside a transaction leaves the transaction
 		// failed, and a failed transaction can only be rolled back.
 		CancelRollsBack: status == 'T',
+		SearchPath:      searchPath,
 	}, nil
 }
 

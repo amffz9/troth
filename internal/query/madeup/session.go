@@ -33,6 +33,9 @@ type Session struct {
 	// Fails, if set, may refuse any statement, also those the session
 	// answers itself, with an error of the server.
 	Fails func(text string) *m.QueryMessage
+	// SearchPath, if set, gives the session's place its search path
+	// (m.QueryPlace.SearchPath), as a PostgreSQL session reports it.
+	SearchPath func() []string
 
 	mu       sync.Mutex
 	database string
@@ -74,7 +77,11 @@ func (s *Session) Place(ctx context.Context) (m.QueryPlace, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stamp, _ := s.Stamp(s.database)
-	return m.QueryPlace{Stamp: stamp, Transactions: s.open}, nil
+	place := m.QueryPlace{Stamp: stamp, Transactions: s.open}
+	if s.SearchPath != nil {
+		place.SearchPath = s.SearchPath()
+	}
+	return place, nil
 }
 
 func (s *Session) Rights(ctx context.Context) ([]string, error) {

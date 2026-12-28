@@ -23,7 +23,8 @@ SET idle_in_transaction_session_timeout = '5min';`
 // read it may be gone after a SET ROLE, and the session cannot reach another
 // cluster.
 const placeSQL = `SELECT d.datname::text AS database_name, d.oid::text AS database_oid, NULL::text AS system_identifier,
-       d.datallowconn AS allows_connections, current_user::text AS principal, pg_catalog.pg_backend_pid()::int8 AS session_id
+       d.datallowconn AS allows_connections, current_user::text AS principal, pg_catalog.pg_backend_pid()::int8 AS session_id,
+       pg_catalog.to_json(pg_catalog.current_schemas(true))::text AS search_path
 FROM pg_catalog.pg_database AS d
 WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()`
 

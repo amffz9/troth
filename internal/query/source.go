@@ -97,6 +97,9 @@ type where struct {
 	target   Target
 	held     map[m.DatabaseID]Held
 	database string // the one the session was in
+	// For a PostgreSQL name written without its schema (source_postgres.go).
+	searchPath     []string // of the session when the batch began; nil if not known
+	isFirstInBatch bool     // nothing of the batch ran before the statement
 }
 
 // sourceOf traces a result to its table, or says why it cannot.
@@ -144,20 +147,6 @@ func sourceOf(statement sqltext.Statement, columns []m.QueryColumn, in where) (*
 		found.view.Fixed = in.unprovenWhy(source, object)
 	}
 	return found, ""
-}
-
-// unprovenWhy says why a table that was found is still not proven to be the
-// one the server read. A PostgreSQL session looks a bare name up along its
-// search_path, which a statement can change and which a temporary table of
-// the same name comes before; Troth does not read either. So the rows of a
-// table written without its schema are shown but not changed: the change
-// could reach the table of that name in another schema.
-func (in where) unprovenWhy(source *sqltext.Source, object m.Object) string {
-	if in.target.dialect().Text() != sqltext.PostgreSQL || len(source.Parts) > 1 {
-		return ""
-	}
-	return fmt.Sprintf("The SELECT names %s without its schema, and which table that is depends on this session's search_path. Write %s to change its rows.",
-		object.Name, objectShown(object.Schema, object.Name))
 }
 
 // capitalsTwin returns two column names of a table that differ only in
@@ -230,6 +219,9 @@ func (in where) find(parts []string) (Neighbour, m.Object, m.Outline, string) {
 	}
 	if schemas == nil {
 		schemas = []string{held.Names.DefaultSchema, in.target.dialect().Text().DefaultSchema}
+		if followed := in.schemasOfSearchPath(); followed != nil {
+			schemas = followed // where this session looks, and in its order
+		}
 	}
 	for _, schema := range schemas {
 		if object, ok := objectNamed(held.Names, schema, name); ok {

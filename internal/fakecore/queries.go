@@ -134,7 +134,8 @@ func (h queryHost) OpenSession(ctx context.Context, target query.Target, _ m.Que
 	}
 	changes := newSessionChanges(conn)
 	session := &madeup.Session{
-		Stamp: func(name string) (m.Stamp, bool) { return h.stamp(conn, name) },
+		Stamp:      func(name string) (m.Stamp, bool) { return h.stamp(conn, name) },
+		SearchPath: demoSearchPath,
 		Reply: func(database string, statement sqltext.Statement, text string, receive m.QueryReceiver) *m.QueryMessage {
 			if schema, table, column, ok := addedColumn(statement); ok {
 				return h.addColumn(conn, database, schema, table, column, changes)
@@ -151,12 +152,17 @@ func (h queryHost) OpenSession(ctx context.Context, target query.Target, _ m.Que
 		session.May = []string{"change everything: the login is sysadmin"}
 	}
 	database := target.Ref.Name
-	place := m.QueryPlace{}
+	place := m.QueryPlace{SearchPath: demoSearchPath()}
 	if db, err := conn.db(target.Ref.ID); err == nil {
 		place.Stamp = m.Stamp{Evidence: *db.known, Principal: conn.profile.User}
 	}
 	return session.Open(database), place, nil
 }
+
+// demoSearchPath is where a demo session looks up a table written without
+// its schema: in dbo, the schema of the demo's tables on every engine. Only
+// the PostgreSQL dialect asks for it.
+func demoSearchPath() []string { return []string{"pg_catalog", "dbo", "public"} }
 
 func (h queryHost) stamp(conn *fakeConnection, name string) (m.Stamp, bool) {
 	h.fake.mu.Lock()

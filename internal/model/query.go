@@ -92,6 +92,12 @@ type QueryPlace struct {
 	OnlyRollback bool
 	// CancelRollsBack is set while a cancel would also undo the transaction.
 	CancelRollsBack bool
+	// SearchPath is, on PostgreSQL, the schemas in which the session looks
+	// up a name written without one, in the order it looks (the server's
+	// current_schemas(true), so pg_catalog and the session's schema of
+	// temporary tables are among them). Nil where it is not known and for
+	// the other engines.
+	SearchPath []string
 }
 
 // QueryReceiver takes the answer to a batch, in the order the server sends it.

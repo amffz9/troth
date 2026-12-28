@@ -32,8 +32,9 @@ type world struct {
 	before     func(ctx context.Context, text string) error
 	sent       []string
 	opened     int
-	careful    bool   // how the last session was opened
-	kind       string // the engine of the targets; "" is SQL Server
+	careful    bool     // how the last session was opened
+	kind       string   // the engine of the targets; "" is SQL Server
+	searchPath []string // what a session reports as its search path
 	fails      func(text string) *m.QueryMessage
 
 	lastSession *madeup.Session
@@ -116,9 +117,14 @@ func (w *world) OpenSession(ctx context.Context, target Target, options m.QueryO
 			return nil
 		},
 	}
+	session.SearchPath = func() []string {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.searchPath
+	}
 	stamp, _ := session.Stamp(target.Ref.Name)
 	w.lastSession = session
-	return session.Open(target.Ref.Name), m.QueryPlace{Stamp: stamp}, nil
+	return session.Open(target.Ref.Name), m.QueryPlace{Stamp: stamp, SearchPath: w.searchPath}, nil
 }
 
 // answer knows tables of any name with ten rows. Changing a table named Bad

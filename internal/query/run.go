@@ -231,8 +231,15 @@ func (e *Engine) execute(ctx context.Context, tab *tab, on *run, chosen chosenTe
 					break
 				}
 			}
+			// The place was read when the last run ended. After a batch
+			// of this run it is read again only for transactions, so the
+			// search path is known for the first batch alone.
+			var searchPath []string
+			if last == nil {
+				searchPath = session.place.SearchPath
+			}
 			last = &sentBatch
-			receiver := &receiver{engine: e, tab: tab, run: on, batch: batch, sent: sentBatch, parameters: sent.batches[i], chosen: chosen, database: database, target: target}
+			receiver := &receiver{engine: e, tab: tab, run: on, batch: batch, sent: sentBatch, parameters: sent.batches[i], chosen: chosen, database: database, target: target, searchPath: searchPath}
 			err = e.send(ctx, session, receiver)
 			e.noteStructure(on, target.dialect(), ranInBatch(sentBatch, receiver.reached, err, receiver.errorLine, receiver.errorStart), database)
 			database = receiver.database

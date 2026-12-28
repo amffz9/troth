@@ -43,6 +43,9 @@ type receiver struct {
 	parameters []m.QueryParameter
 	chosen     chosenText
 	database   string // where the session is
+	// searchPath is where the session looked up bare names when the batch
+	// began (m.QueryPlace.SearchPath); nil when that is not known.
+	searchPath []string
 	enough     func() // ends the batch early; nil when the rest of it matters
 	target     Target
 
@@ -108,7 +111,8 @@ func (r *receiver) trace(columns []m.QueryColumn) (*origin, string) {
 	if r.held == nil {
 		r.held = r.engine.host.Held(r.target.Ref.Profile)
 	}
-	return sourceOf(statement, columns, where{target: r.target, held: r.held, database: r.database})
+	isFirst := statement.Tokens[0].Start == r.sent.Statements[0].Tokens[0].Start
+	return sourceOf(statement, columns, where{target: r.target, held: r.held, database: r.database, searchPath: r.searchPath, isFirstInBatch: isFirst})
 }
 
 func (r *receiver) Row(values []m.QueryValue) (more bool) {
