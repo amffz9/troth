@@ -130,7 +130,9 @@ type ServerCapabilities struct {
 	CompletionProvider *CompletionOptions      `json:"completionProvider,omitempty"`
 	HoverProvider      bool                    `json:"hoverProvider,omitempty"`
 	DefinitionProvider bool                    `json:"definitionProvider,omitempty"`
-	Workspace          *struct {
+	// SemanticTokensProvider is Troth's colouring of SQL (tokens.go).
+	SemanticTokensProvider *SemanticTokensOptions `json:"semanticTokensProvider,omitempty"`
+	Workspace              *struct {
 		WorkspaceFolders struct {
 			Supported           bool `json:"supported"`
 			ChangeNotifications bool `json:"changeNotifications"`

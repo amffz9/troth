@@ -33,7 +33,8 @@ folder (`\\wsl.localhost\<name>\...`). If the two disagree or neither is known,
 the editor gets no names for Linux paths (state `unmapped`).
 
 The proxy may start before Troth. Until Troth runs it answers `initialize`
-itself with document sync only and `troth.state = "not-running"`, answers
+itself with document sync, colouring and `troth.state = "not-running"`, answers
+`textDocument/semanticTokens/full` itself (see Colouring), answers
 completion with an empty list, hover and definition with `null`,
 `troth/status` with state `not-running`, and other `troth/` requests with
 error -32901. It tries to reach Troth every second, quietly. When Troth comes
@@ -43,6 +44,19 @@ then registers completion, hover and definition with
 completion gets `troth/statusChanged` with `state: "restart-needed"` instead
 and should offer to restart the language server. When Troth goes away the
 proxy answers what was pending as above and sends `state: "not-running"`.
+
+## Colouring
+
+`textDocument/semanticTokens/full` colours the SQL of a document: all of a
+`.sql` file, and in PHP the strings that are marked as SQL or read as a whole
+statement. The token types are `keyword`, `string`, `number`, `comment`,
+`operator`, `variable`, `function` and `type`; there are no modifiers. A token
+never crosses a line end. Names of tables and columns are not coloured.
+
+The colours come from the text alone. They need no approved folder, no
+database and no running Troth: the proxy gives the same answer while Troth is
+away. The engine is guessed from the text (backticks: MySQL; `::` or `$$`:
+PostgreSQL; else SQL Server).
 
 ## The link and the hello
 

@@ -23,6 +23,8 @@
 //	extract.go     the SQL at the cursor and how far it can be trusted
 //	completion.go  completion items with escaped, verified edits
 //	lookup.go      hover, definition, troth://object text, open in Troth
+//	highlight.go   the colours of SQL, from the text alone
+//	tokens.go      the colours as LSP semantic tokens
 //	custom.go      troth/status, explainTarget, requestBinding, disconnectFolder,
 //	               previewStatement
 //	demo.go        what the demo's editor link shows without an editor

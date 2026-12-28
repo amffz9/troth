@@ -296,11 +296,12 @@ func (sess *session) initialize(msg Message) {
 	}
 	result := InitializeResult{
 		Capabilities: ServerCapabilities{
-			PositionEncoding:   string(enc),
-			TextDocumentSync:   TextDocumentSyncOptions{OpenClose: true, Change: 2},
-			CompletionProvider: &CompletionOptions{TriggerCharacters: triggers, ResolveProvider: true},
-			HoverProvider:      true,
-			DefinitionProvider: true,
+			PositionEncoding:       string(enc),
+			TextDocumentSync:       TextDocumentSyncOptions{OpenClose: true, Change: 2},
+			CompletionProvider:     &CompletionOptions{TriggerCharacters: triggers, ResolveProvider: true},
+			HoverProvider:          true,
+			DefinitionProvider:     true,
+			SemanticTokensProvider: TokensOptions(),
 		},
 		ServerInfo: ServerInfo{Name: "troth", Version: sess.srv.cfg.Version},
 		Troth:      LinkStatus{State: "running", Message: "Troth is running."},
@@ -505,6 +506,7 @@ func init() {
 		"completionItem/resolve":  (*session).resolveItem,
 		"textDocument/hover":      (*session).hover,
 		"textDocument/definition": (*session).definition,
+		TokensMethod:              (*session).semanticTokens,
 		"troth/status":            (*session).status,
 		"troth/explainTarget":     (*session).explainTarget,
 		"troth/requestBinding":    (*session).requestBinding,

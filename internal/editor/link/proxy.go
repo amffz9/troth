@@ -325,9 +325,10 @@ func notRunning() lsp.LinkStatus {
 func (p *proxy) answerInitialize(id json.RawMessage) {
 	p.selfAnswered, p.initDone = true, true
 	_ = p.editor.Reply(id, lsp.InitializeResult{
-		Capabilities: lsp.ServerCapabilities{PositionEncoding: string(p.enc), TextDocumentSync: lsp.TextDocumentSyncOptions{OpenClose: true, Change: 2}},
-		ServerInfo:   lsp.ServerInfo{Name: "troth-proxy", Version: p.cfg.Version},
-		Troth:        notRunning(),
+		Capabilities: lsp.ServerCapabilities{PositionEncoding: string(p.enc), TextDocumentSync: lsp.TextDocumentSyncOptions{OpenClose: true, Change: 2},
+			SemanticTokensProvider: lsp.TokensOptions()},
+		ServerInfo: lsp.ServerInfo{Name: "troth-proxy", Version: p.cfg.Version},
+		Troth:      notRunning(),
 	})
 }
 
@@ -344,6 +345,8 @@ func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.
 		_ = p.editor.Reply(id, params)
 	case "textDocument/hover", "textDocument/definition":
 		_ = p.editor.Reply(id, nil)
+	case lsp.TokensMethod:
+		_ = p.editor.Reply(id, p.colour(params))
 	case "troth/status":
 		_ = p.editor.Reply(id, lsp.StatusResult{State: lsp.StateNotRunning, Reason: "Troth is not running.", Action: "start-troth"})
 	case "troth/configure":
@@ -351,6 +354,18 @@ func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.
 	default:
 		_ = p.editor.ReplyError(id, lsp.CodeNotRunning, "Troth is not running.")
 	}
+}
+
+// colour answers the colouring of a document without Troth: it needs the
+// text only, which the proxy holds for the handover.
+func (p *proxy) colour(params json.RawMessage) lsp.SemanticTokens {
+	var wanted lsp.SemanticTokensParams
+	_ = json.Unmarshal(params, &wanted)
+	doc := p.docs[wanted.TextDocument.URI]
+	if doc == nil {
+		return lsp.SemanticTokens{Data: []uint32{}}
+	}
+	return lsp.TokensOf(doc.lang, wanted.TextDocument.URI, doc.text, p.enc)
 }
 
 // fromServer relays one message from Troth.

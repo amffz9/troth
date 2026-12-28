@@ -276,6 +276,15 @@ func TestProxyBeforeDesktop(t *testing.T) {
 	if got := e.complete(uri, at); len(got) != 0 {
 		t.Fatalf("names while Troth is away: %v", got)
 	}
+	// SQL is coloured while Troth is away: the proxy reads the text itself.
+	if init.Capabilities.SemanticTokensProvider == nil || len(init.Capabilities.SemanticTokensProvider.Legend.TokenTypes) == 0 {
+		t.Fatalf("the proxy's own initialize offers no colouring: %+v", init.Capabilities)
+	}
+	var tokens lsp.SemanticTokens
+	e.call(lsp.TokensMethod, lsp.SemanticTokensParams{TextDocument: lsp.TextDocumentIdentifier{URI: uri}}, &tokens)
+	if len(tokens.Data) != 3*5 || tokens.Data[5] != 1 { // the comment; then SELECT and FROM one line down
+		t.Fatalf("colouring while Troth is away: %v", tokens.Data)
+	}
 	var st lsp.StatusResult
 	e.call("troth/status", map[string]any{"textDocument": map[string]string{"uri": uri}}, &st)
 	if st.State != lsp.StateNotRunning {
