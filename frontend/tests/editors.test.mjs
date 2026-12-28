@@ -84,6 +84,55 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
     ]);
   });
 
+  it("searches a connection's many databases and ticks or clears all that the search shows", async () => {
+    const request = `document.querySelector('.editors-request')`;
+    const status = () =>
+      page.eval(`${request}.querySelector('.editors-also-tools [role=status]')?.textContent ?? ''`);
+    const shown = () => page.eval(`${request}.querySelectorAll('.editors-also-list input').length`);
+    const search = async (text) => {
+      await page.eval(
+        `(() => { const box = ${request}.querySelector('input[id$=-also-search]'); box.focus(); box.select(); })()`,
+      );
+      await (text ? page.type(text) : page.press("Backspace"));
+    };
+    await choose(`${request}.querySelector('select[id$=-connection]')`, "fleet-dev");
+    // fleet-dev has 300 databases: one is the folder's own, 299 are further ones.
+    await page.waitFor(`!!${request}.querySelector('.editors-also-tools')`, 5000, "the search");
+    assert.equal(await shown(), 299);
+    assert.equal(await status(), "0 of 299 ticked");
+
+    await search("tenant_02");
+    await page.waitFor(
+      `${request}.querySelectorAll('.editors-also-list input').length === 10`,
+      3000,
+      "ten found",
+    );
+    await pressButton(page, ".editors-request .editors-also-tools .btn", "Tick all shown");
+    await page.waitFor(
+      `${request}.querySelectorAll('.editors-also-list input:checked').length === 10`,
+      3000,
+      "ten ticked",
+    );
+    assert.equal(await status(), "10 of 299 ticked, 10 shown");
+
+    // What is ticked stays ticked when the search no longer shows it.
+    await search("tenant_021");
+    await page.waitFor(
+      `${request}.querySelectorAll('.editors-also-list input').length === 1`,
+      3000,
+      "one found",
+    );
+    await pressButton(page, ".editors-request .editors-also-tools .btn", "Clear all shown");
+    await search("");
+    await page.waitFor(
+      `${request}.querySelectorAll('.editors-also-list input').length === 299`,
+      3000,
+      "all shown again",
+    );
+    assert.equal(await status(), "9 of 299 ticked");
+    await choose(`${request}.querySelector('select[id$=-connection]')`, "shop-dev");
+  });
+
   it("dismisses a request, and then nothing waits", async () => {
     await pressButton(page, ".editors-request .btn", "Dismiss");
     await page.waitFor(`!document.querySelector('.editors-request')`, 5000, "no request");
