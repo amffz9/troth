@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -568,5 +569,23 @@ func TestTypedNameTakesTheServersSpelling(t *testing.T) {
 	ledgerID := e.databaseID(id, "Ledger")
 	if names := e.loadNames(id, ledgerID); names.Database.Names.Mark.Kind != api.MarkRead {
 		t.Fatalf("the typed database reads: %+v", names.Database)
+	}
+}
+
+// A caller that gives up on a refresh has learned nothing about the server:
+// the connection is not lost by it.
+func TestAbandonedRefreshKeepsTheConnection(t *testing.T) {
+	f := newFixture(t, writable)
+	f.loadNames(f.profileID, f.billingID)
+	gaveUp, cancel := context.WithCancel(f.ctx)
+	cancel()
+
+	_, _ = f.core.RefreshServer(gaveUp, f.profileID)
+
+	if view := f.connectionView(f.profileID); view.Transport != api.Connected {
+		t.Fatalf("giving up looked like a lost connection: %s %q", view.Transport, view.Message)
+	}
+	if names := f.loadNames(f.profileID, f.billingID); names.Database.Names.Mark.Kind != api.MarkRead {
+		t.Fatalf("the database still reads: %+v", names.Database.Names)
 	}
 }

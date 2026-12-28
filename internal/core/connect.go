@@ -273,6 +273,9 @@ func (c *Core) serverUnit(ctx context.Context, profile *profileState, session ui
 	} else {
 		err = pinnedCertProblem(settings, info.CertSHA256)
 	}
+	// The caller gave up, or the program is closing: the read was cut short
+	// by this side, which says nothing about the server.
+	abandoned := err != nil && errors.Is(ctx.Err(), context.Canceled)
 	cancel()
 
 	c.mu.Lock()
@@ -282,6 +285,10 @@ func (c *Core) serverUnit(ctx context.Context, profile *profileState, session ui
 	if profile.session != session || supersededByLaterRead {
 		c.mu.Unlock()
 		return false
+	}
+	if abandoned && profile.transport == api.Connected {
+		c.mu.Unlock()
+		return false // a connection that worked is left as it was
 	}
 	profile.serverFinished = seq
 	if err != nil && profile.transport == api.Connected && serverRefusedOnlyTheRead(err) {
