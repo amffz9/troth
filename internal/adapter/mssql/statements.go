@@ -125,7 +125,8 @@ var capabilitySQL = `SELECT CAST(o.name AS nvarchar(260)) AS feature
 FROM sys.all_objects AS o
 WHERE o.schema_id = 4 AND o.type = 'V'
   AND o.name IN (N'xml_schema_collections', N'assemblies', N'partition_functions',
-                 N'partition_schemes', N'fulltext_catalogs', N'plan_guides')
+                 N'partition_schemes', N'fulltext_catalogs', N'plan_guides',
+                 N'hash_indexes', N'masked_columns')
 UNION ALL
 SELECT CAST(o.name + N'.' + c.name AS nvarchar(260))
 FROM sys.all_columns AS c

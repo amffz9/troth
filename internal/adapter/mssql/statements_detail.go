@@ -26,7 +26,67 @@ const (
 	featureXMLSchemaCollections = "xml_schema_collections" // an optional view
 )
 
-var optionalColumns = []string{featureColumnstoreOrder, featureLedgerTables, featureDroppedLedgerColumns, featureDataRetention}
+// Catalog columns and views that came with a version of SQL Server. Where a
+// setting has several columns that came together, one of them stands for all.
+const (
+	featureFileTables       = "tables.is_filetable"                   // 2012
+	featureMemoryOptimized  = "tables.is_memory_optimized"            // 2014, with durability_desc
+	featureHashIndexes      = "hash_indexes"                          // 2014, a view
+	featureTemporalTables   = "tables.temporal_type_desc"             // 2016, with history_table_id
+	featureExternalTables   = "tables.is_external"                    // 2016
+	featureStretchTables    = "tables.is_remote_data_archive_enabled" // 2016
+	featureHiddenColumns    = "columns.is_hidden"                     // 2016
+	featureGeneratedAlways  = "columns.generated_always_type_desc"    // 2016
+	featureColumnEncryption = "columns.encryption_type_desc"          // 2016
+	featureMaskedFlag       = "columns.is_masked"                     // 2016
+	featureMaskedColumns    = "masked_columns"                        // 2016, a view
+	featureCompressionDelay = "indexes.compression_delay"             // 2016
+	featureHistoryRetention = "tables.history_retention_period"       // 2017, with its unit
+	featureGraphTables      = "tables.is_node"                        // 2017, with is_edge
+	featureGraphColumns     = "columns.graph_type_desc"               // 2017
+	featureSuppressDupKey   = "indexes.suppress_dup_key_messages"     // 2017
+	featureAutoCreated      = "indexes.auto_created"                  // 2017
+	featureSequentialKey    = "indexes.optimize_for_sequential_key"   // 2019
+)
+
+// versionFeatures lists those by the version they came with, oldest first.
+// A server is asked for each one by itself (capabilitySQL), so a wrong year
+// here does not break a read. The order only says which sets of them the
+// statement audit expects to meet (detailFeatureCombinations).
+var versionFeatures = [][]string{
+	{featureFileTables},
+	{featureMemoryOptimized, featureHashIndexes},
+	{featureTemporalTables, featureExternalTables, featureStretchTables, featureHiddenColumns, featureGeneratedAlways,
+		featureColumnEncryption, featureMaskedFlag, featureMaskedColumns, featureCompressionDelay},
+	{featureHistoryRetention, featureGraphTables, featureGraphColumns, featureSuppressDupKey, featureAutoCreated},
+	{featureSequentialKey},
+}
+
+// editionColumns exist or not whatever the version: on some editions, or
+// only on the newest servers.
+var editionColumns = []string{featureColumnstoreOrder, featureLedgerTables, featureDroppedLedgerColumns, featureDataRetention}
+
+// optionalColumns are all catalog columns that capabilitySQL asks for.
+// joinedViews are the views it asks for besides those of optionalViews:
+// views a detail statement joins when they exist.
+var (
+	optionalColumns = versionColumns()
+	joinedViews     = []string{featureXMLSchemaCollections, featureHashIndexes, featureMaskedColumns}
+)
+
+// versionColumns returns editionColumns and the columns of versionFeatures.
+// A column is written as view.column, a view without a dot.
+func versionColumns() []string {
+	columns := append([]string{}, editionColumns...)
+	for _, version := range versionFeatures {
+		for _, feature := range version {
+			if strings.Contains(feature, ".") {
+				columns = append(columns, feature)
+			}
+		}
+	}
+	return columns
+}
 
 // optionalColumnSQL returns expression when the server has feature, and a
 // typed NULL otherwise.
@@ -68,18 +128,22 @@ ORDER BY owner_id`
 // detailTableSQL returns the table-level settings; no row for an object
 // that is not a table. The history table's name is NULL when it is not visible.
 func detailTableSQL(features map[string]bool) string {
+	optional := func(feature, expression, nullType string) string {
+		return optionalColumnSQL(features, feature, expression, nullType)
+	}
 	return `SELECT
   CAST(t.object_id AS int) AS owner_id,
-  CAST(t.temporal_type_desc AS nvarchar(60)) AS temporal_type,
-  CAST(OBJECT_SCHEMA_NAME(t.history_table_id) + N'.' + OBJECT_NAME(t.history_table_id) AS nvarchar(300)) AS history_table,
-  CAST(t.history_retention_period AS int) AS history_retention_period,
-  CAST(t.history_retention_period_unit_desc AS nvarchar(60)) AS history_retention_unit,
-  CAST(t.is_memory_optimized AS bit) AS is_memory_optimized,
-  CAST(t.durability_desc AS nvarchar(60)) AS durability,
-  CAST(t.is_node AS bit) AS is_node,
-  CAST(t.is_edge AS bit) AS is_edge,
-  CAST(t.is_external AS bit) AS is_external,
-  CAST(t.is_filetable AS bit) AS is_filetable,
+  ` + optional(featureTemporalTables, "CAST(t.temporal_type_desc AS nvarchar(60))", "nvarchar(60)") + ` AS temporal_type,
+  ` + optional(featureTemporalTables, "CAST(OBJECT_SCHEMA_NAME(t.history_table_id) + N'.' + OBJECT_NAME(t.history_table_id) AS nvarchar(300))", "nvarchar(300)") + ` AS history_table,
+  ` + optional(featureHistoryRetention, "CAST(t.history_retention_period AS int)", "int") + ` AS history_retention_period,
+  ` + optional(featureHistoryRetention, "CAST(t.history_retention_period_unit_desc AS nvarchar(60))", "nvarchar(60)") + ` AS history_retention_unit,
+  ` + optional(featureMemoryOptimized, "CAST(t.is_memory_optimized AS bit)", "bit") + ` AS is_memory_optimized,
+  ` + optional(featureMemoryOptimized, "CAST(t.durability_desc AS nvarchar(60))", "nvarchar(60)") + ` AS durability,
+  ` + optional(featureGraphTables, "CAST(t.is_node AS bit)", "bit") + ` AS is_node,
+  ` + optional(featureGraphTables, "CAST(t.is_edge AS bit)", "bit") + ` AS is_edge,
+  ` + optional(featureExternalTables, "CAST(t.is_external AS bit)", "bit") + ` AS is_external,
+  ` + optional(featureFileTables, "CAST(t.is_filetable AS bit)", "bit") + ` AS is_filetable,
+
   CAST(t.lock_escalation_desc AS nvarchar(60)) AS lock_escalation,
   CAST(t.text_in_row_limit AS int) AS text_in_row_limit,
   CAST(t.large_value_types_out_of_row AS bit) AS large_value_types_out_of_row,
@@ -87,14 +151,14 @@ func detailTableSQL(features map[string]bool) string {
   CAST(t.lock_on_bulk_load AS bit) AS lock_on_bulk_load,
   CAST(t.is_tracked_by_cdc AS bit) AS is_tracked_by_cdc,
   CAST(CASE WHEN t.is_published = 1 OR t.is_merge_published = 1 THEN 1 ELSE 0 END AS bit) AS is_published,
-  CAST(t.is_remote_data_archive_enabled AS bit) AS is_stretched,
+  ` + optional(featureStretchTables, "CAST(t.is_remote_data_archive_enabled AS bit)", "bit") + ` AS is_stretched,
   CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.change_tracking_tables AS ct WHERE ct.object_id = t.object_id) THEN 1 ELSE 0 END AS bit) AS is_change_tracked,
   CAST(lob.name AS nvarchar(128)) AS lob_data_space,
   CAST(lob.is_default AS bit) AS lob_data_space_is_default,
   CAST(fs.name AS nvarchar(128)) AS filestream_data_space,
-  ` + optionalColumnSQL(features, featureLedgerTables, "CAST(t.ledger_type_desc AS nvarchar(60))", "nvarchar(60)") + ` AS ledger_type,
-  ` + optionalColumnSQL(features, featureDataRetention, "CAST(t.data_retention_period AS int)", "int") + ` AS data_retention_period,
-  ` + optionalColumnSQL(features, featureDataRetention, "CAST(t.data_retention_period_unit_desc AS nvarchar(60))", "nvarchar(60)") + ` AS data_retention_unit
+  ` + optional(featureLedgerTables, "CAST(t.ledger_type_desc AS nvarchar(60))", "nvarchar(60)") + ` AS ledger_type,
+  ` + optional(featureDataRetention, "CAST(t.data_retention_period AS int)", "int") + ` AS data_retention_period,
+  ` + optional(featureDataRetention, "CAST(t.data_retention_period_unit_desc AS nvarchar(60))", "nvarchar(60)") + ` AS data_retention_unit
 FROM sys.tables AS t
 LEFT JOIN sys.data_spaces AS lob ON lob.data_space_id = t.lob_data_space_id
 LEFT JOIN sys.data_spaces AS fs ON fs.data_space_id = t.filestream_data_space_id
@@ -114,6 +178,13 @@ func detailColumnsSQL(features map[string]bool) string {
 	if features[featureXMLSchemaCollections] {
 		xmlCollection = "CAST(SCHEMA_NAME(x.schema_id) + N'.' + x.name AS nvarchar(300))"
 		xmlJoin = "\nLEFT JOIN sys.xml_schema_collections AS x ON x.xml_collection_id = c.xml_collection_id"
+	}
+	maskJoin := ""
+	if features[featureMaskedColumns] {
+		maskJoin = "\nLEFT JOIN sys.masked_columns AS mc ON mc.object_id = c.object_id AND mc.column_id = c.column_id"
+	}
+	optional := func(feature, expression, nullType string) string {
+		return optionalColumnSQL(features, feature, expression, nullType)
 	}
 	return `SELECT
   CAST(c.object_id AS int) AS owner_id,
@@ -149,22 +220,22 @@ func detailColumnsSQL(features map[string]bool) string {
   CAST(c.is_filestream AS bit) AS is_filestream,
   CAST(c.is_sparse AS bit) AS is_sparse,
   CAST(c.is_column_set AS bit) AS is_column_set,
-  CAST(c.is_hidden AS bit) AS is_hidden,
-  CAST(c.generated_always_type_desc AS nvarchar(60)) AS generated_always_type,
-  CAST(c.encryption_type_desc AS nvarchar(60)) AS encryption_type,
-  CAST(c.is_masked AS bit) AS is_masked,
-  CAST(mc.masking_function AS nvarchar(4000)) AS masking_function,
-  CAST(c.graph_type_desc AS nvarchar(60)) AS graph_type,
+  ` + optional(featureHiddenColumns, "CAST(c.is_hidden AS bit)", "bit") + ` AS is_hidden,
+  ` + optional(featureGeneratedAlways, "CAST(c.generated_always_type_desc AS nvarchar(60))", "nvarchar(60)") + ` AS generated_always_type,
+  ` + optional(featureColumnEncryption, "CAST(c.encryption_type_desc AS nvarchar(60))", "nvarchar(60)") + ` AS encryption_type,
+  ` + optional(featureMaskedFlag, "CAST(c.is_masked AS bit)", "bit") + ` AS is_masked,
+  ` + optional(featureMaskedColumns, "CAST(mc.masking_function AS nvarchar(4000))", "nvarchar(4000)") + ` AS masking_function,
+  ` + optional(featureGraphColumns, "CAST(c.graph_type_desc AS nvarchar(60))", "nvarchar(60)") + ` AS graph_type,
+
   CAST(c.xml_collection_id AS int) AS xml_collection_id,
   ` + xmlCollection + ` AS xml_collection,
   CAST(c.is_xml_document AS bit) AS is_xml_document,
-  ` + optionalColumnSQL(features, featureDroppedLedgerColumns, "CAST(c.is_dropped_ledger_column AS bit)", "bit") + ` AS is_dropped_ledger_column
+  ` + optional(featureDroppedLedgerColumns, "CAST(c.is_dropped_ledger_column AS bit)", "bit") + ` AS is_dropped_ledger_column
 FROM sys.columns AS c
 LEFT JOIN sys.types AS t ON t.user_type_id = c.user_type_id
 LEFT JOIN sys.identity_columns AS ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id
 LEFT JOIN sys.computed_columns AS cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id
-LEFT JOIN sys.default_constraints AS dc ON dc.object_id = c.default_object_id
-LEFT JOIN sys.masked_columns AS mc ON mc.object_id = c.object_id AND mc.column_id = c.column_id` + xmlJoin + `
+LEFT JOIN sys.default_constraints AS dc ON dc.object_id = c.default_object_id` + maskJoin + xmlJoin + `
 WHERE c.object_id IN (@ids)
 ORDER BY c.object_id, c.column_id`
 }
@@ -173,7 +244,15 @@ ORDER BY c.object_id, c.column_id`
 // (index 0) is not an index; its storage is in detailStorageSQL.
 // Hypothetical indexes are tuning artefacts, not indexes a user created.
 // The bounding box is float: style 3 converts it without losing a digit.
-const detailIndexesSQL = `SELECT
+func detailIndexesSQL(features map[string]bool) string {
+	hashJoin := ""
+	if features[featureHashIndexes] {
+		hashJoin = "\nLEFT JOIN sys.hash_indexes AS hi ON hi.object_id = i.object_id AND hi.index_id = i.index_id"
+	}
+	optional := func(feature, expression, nullType string) string {
+		return optionalColumnSQL(features, feature, expression, nullType)
+	}
+	return `SELECT
   CAST(i.object_id AS int) AS owner_id,
   CAST(i.index_id AS int) AS index_id,
   CAST(i.name AS nvarchar(128)) AS name,
@@ -190,14 +269,15 @@ const detailIndexesSQL = `SELECT
   CAST(i.ignore_dup_key AS bit) AS ignore_dup_key,
   CAST(i.allow_row_locks AS bit) AS allow_row_locks,
   CAST(i.allow_page_locks AS bit) AS allow_page_locks,
-  CAST(i.optimize_for_sequential_key AS bit) AS optimize_for_sequential_key,
-  CAST(i.suppress_dup_key_messages AS bit) AS suppress_dup_key_messages,
-  CAST(i.compression_delay AS int) AS compression_delay,
-  CAST(i.auto_created AS bit) AS auto_created,
+  ` + optional(featureSequentialKey, "CAST(i.optimize_for_sequential_key AS bit)", "bit") + ` AS optimize_for_sequential_key,
+  ` + optional(featureSuppressDupKey, "CAST(i.suppress_dup_key_messages AS bit)", "bit") + ` AS suppress_dup_key_messages,
+  ` + optional(featureCompressionDelay, "CAST(i.compression_delay AS int)", "int") + ` AS compression_delay,
+  ` + optional(featureAutoCreated, "CAST(i.auto_created AS bit)", "bit") + ` AS auto_created,
+
   CAST(st.no_recompute AS bit) AS statistics_norecompute,
   CAST(xi.secondary_type_desc AS nvarchar(60)) AS xml_secondary_type,
   CAST(px.name AS nvarchar(128)) AS xml_primary_index,
-  CAST(hi.bucket_count AS int) AS bucket_count,
+  ` + optional(featureHashIndexes, "CAST(hi.bucket_count AS int)", "int") + ` AS bucket_count,
   CAST(sp.tessellation_scheme AS nvarchar(60)) AS tessellation_scheme,
   CONVERT(nvarchar(40), sp.bounding_box_xmin, 3) AS box_xmin,
   CONVERT(nvarchar(40), sp.bounding_box_ymin, 3) AS box_ymin,
@@ -208,11 +288,11 @@ const detailIndexesSQL = `SELECT
 FROM sys.indexes AS i
 LEFT JOIN sys.stats AS st ON st.object_id = i.object_id AND st.stats_id = i.index_id
 LEFT JOIN sys.xml_indexes AS xi ON xi.object_id = i.object_id AND xi.index_id = i.index_id
-LEFT JOIN sys.indexes AS px ON px.object_id = xi.object_id AND px.index_id = xi.using_xml_index_id
-LEFT JOIN sys.hash_indexes AS hi ON hi.object_id = i.object_id AND hi.index_id = i.index_id
+LEFT JOIN sys.indexes AS px ON px.object_id = xi.object_id AND px.index_id = xi.using_xml_index_id` + hashJoin + `
 LEFT JOIN sys.spatial_index_tessellations AS sp ON sp.object_id = i.object_id AND sp.index_id = i.index_id
 WHERE i.object_id IN (@ids) AND i.index_id > 0 AND i.is_hypothetical = 0
 ORDER BY i.object_id, i.index_id`
+}
 
 // detailIndexColumnsSQL returns the parts of those indexes in storage order;
 // buildIndexParts puts key parts in key order. The heap's row (index 0),
@@ -382,7 +462,7 @@ func detailSections(features map[string]bool) []section {
 		{name: "object", sql: objectSQL},
 		{name: "table", sql: detailTableSQL(features)},
 		{name: "columns", sql: detailColumnsSQL(features)},
-		{name: "indexes", sql: detailIndexesSQL},
+		{name: "indexes", sql: detailIndexesSQL(features)},
 		{name: "index_columns", sql: detailIndexColumnsSQL(features)},
 		{name: "storage", sql: detailStorageSQL},
 		{name: "checks", sql: detailChecksSQL},
@@ -395,19 +475,28 @@ func detailSections(features map[string]bool) []section {
 	}
 }
 
-// detailFeatureCombinations lists every set of optional features the detail
-// statements depend on, for the statement audit (row X4).
+// detailFeatureCombinations lists the sets of optional features that the
+// detail statements are expected to meet, for the statement audit (row X4):
+// every version of versionFeatures with all that came before it, each with
+// every set of the features that do not follow the version.
 func detailFeatureCombinations() []map[string]bool {
-	all := append([]string{featureXMLSchemaCollections}, optionalColumns...)
+	free := append([]string{featureXMLSchemaCollections}, editionColumns...)
 	var combinations []map[string]bool
-	for mask := 0; mask < 1<<len(all); mask++ {
-		features := map[string]bool{}
-		for i, feature := range all {
-			if mask&(1<<i) != 0 {
-				features[feature] = true
+	for versions := 0; versions <= len(versionFeatures); versions++ {
+		for mask := 0; mask < 1<<len(free); mask++ {
+			features := map[string]bool{}
+			for _, version := range versionFeatures[:versions] {
+				for _, feature := range version {
+					features[feature] = true
+				}
 			}
+			for i, feature := range free {
+				if mask&(1<<i) != 0 {
+					features[feature] = true
+				}
+			}
+			combinations = append(combinations, features)
 		}
-		combinations = append(combinations, features)
 	}
 	return combinations
 }

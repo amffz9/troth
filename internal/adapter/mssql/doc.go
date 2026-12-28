@@ -6,6 +6,12 @@
 // database, and reports what the server returned with the evidence of how it
 // was read. It never decides whether a result may be published; the core does.
 //
+// The statements are written for SQL Server 2012 and later. A catalog column
+// or view that came with a later version is read only on a server that has
+// it (capabilitySQL), and no statement uses a function newer than 2012, so
+// the same read works on every version from there on and at every
+// compatibility level. It is tested against the current version only.
+//
 // A query tab has a session of its own (query.go), which is never used for the
 // catalog. There the user's text is sent as it is. Whether it may be sent is
 // decided before, by package query.

@@ -179,8 +179,8 @@ func TestMissingColumnIsInvalidRead(t *testing.T) {
 
 // everyFeature is a server on which every optional view and column exists.
 var everyFeature = func() map[string]bool {
-	features := map[string]bool{featureXMLSchemaCollections: true}
-	for _, feature := range optionalColumns {
+	features := map[string]bool{}
+	for _, feature := range append(append([]string{}, joinedViews...), optionalColumns...) {
 		features[feature] = true
 	}
 	return features
