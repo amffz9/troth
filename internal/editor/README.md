@@ -49,17 +49,26 @@ folder (`\\wsl.localhost\<name>\...`). If the two disagree or neither is known,
 the editor gets no names for Linux paths (state `unmapped`).
 
 The proxy may start before Troth. Until Troth runs it answers `initialize`
-itself with document sync, colouring and `troth.state = "not-running"`, answers
-`textDocument/semanticTokens/full` itself (see Colouring), answers
-completion with an empty list, hover and definition with `null`,
-`troth/status` with state `not-running`, and other `troth/` requests with
-error -32901. It tries to reach Troth every second, quietly. When Troth comes
-it hands over the editor's initialize, open documents, rule files and options,
-then registers completion, hover and definition with
-`client/registerCapability`. An editor without dynamic registration for
-completion gets `troth/statusChanged` with `state: "restart-needed"` instead
-and should offer to restart the language server. When Troth goes away the
-proxy answers what was pending as above and sends `state: "not-running"`.
+itself with the capabilities Troth has and `troth.state = "not-running"`, and
+answers from the text alone: `textDocument/semanticTokens/full` (see
+Colouring), completion with keywords, data types and functions (see Words
+without a database), hover and definition with `null`, `troth/status` with
+state `not-running`, and other `troth/` requests with error -32901. It tries
+to reach Troth every second, quietly. When Troth comes it hands over the
+editor's initialize, open documents, rule files and options, and sends
+`troth/statusChanged` with `state: "running"`; nothing is registered later
+and no editor has to restart the server. When Troth goes away the proxy
+answers what was pending as above and sends `state: "not-running"`.
+
+## Words without a database
+
+A file that no database gives names to still gets completion: the keywords,
+data types and built-in functions of the engine its text looks written for
+(the guess of Colouring), by where the cursor stands, and never a name.
+Troth answers so for a folder that is not approved, and the proxy does while
+Troth is not running (`lsp.CompletionWithoutNames`). Functions are offered
+where a value stands, from their first letter on. In PHP only marked SQL
+gets them, as it is with keywords when a database is bound.
 
 ## Colouring
 

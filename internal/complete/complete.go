@@ -202,6 +202,7 @@ func (a *answer) fill() {
 		a.columns()
 		if a.place.typed != "" {
 			a.keywords(a.words.inside[clause], rankKeyword)
+			a.builtIns()
 		}
 	case typeName:
 		for _, name := range a.words.types {

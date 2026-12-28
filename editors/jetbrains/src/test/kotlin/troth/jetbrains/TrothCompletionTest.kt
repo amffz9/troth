@@ -6,6 +6,7 @@ import com.intellij.lang.injection.MultiHostInjector
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.testFramework.ExtensionTestUtil
 import troth.jetbrains.completion.CompleteHereAction
+import troth.jetbrains.completion.TrothCompletionContributor
 import troth.jetbrains.completion.TrothLookupObject
 import troth.jetbrains.stub.STUB_COLUMN
 import troth.jetbrains.stub.STUB_DOLLAR
@@ -73,6 +74,18 @@ class TrothCompletionTest : TrothPlatformTestBase() {
     fun testNowdocWithoutInjection() {
         injectionOff()
         checkForm("d.php", nowdoc, 2, false, STUB_DOLLAR, "<?php\n\$sql = <<<'SQL'\nSELECT o.Total\$ FROM Orders o\nSQL;\n")
+    }
+
+    /** Where the IDE has no SQL support of its own, SQL files are Troth's without a setting. */
+    fun testWhoSuggestsAutomatically() {
+        val auto = TrothCompletionContributor::automatic
+        assertTrue(auto(TrothFiles.SQL, null, false, true, false))
+        assertFalse(auto(TrothFiles.SQL, null, false, true, true))
+        assertTrue(auto(TrothFiles.SQL, null, true, true, true))
+        assertTrue(auto(TrothFiles.PHP, true, false, true, true))
+        assertFalse(auto(TrothFiles.PHP, false, false, true, false)) // PHP code, not a string
+        assertFalse(auto(TrothFiles.PHP, true, false, false, false))
+        assertFalse(auto(null, null, true, true, false))
     }
 
     fun testSqlFileWhenAutomaticIsOn() {

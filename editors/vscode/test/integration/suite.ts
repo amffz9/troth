@@ -188,11 +188,27 @@ test('regression: the alias of Archive.dbo.Orders completes Archive\'s columns o
   for (const c of ['PlacedAt', 'CustomerId', 'Total']) assert.ok(!labels.includes(c), 'Billing column offered: ' + c);
 });
 
-test('SQL file: automatic suggestions are off by default, Troth answers when asked directly', async (api, _u, bound) => {
+test('unbound folder: a SQL file gets keywords and functions, and no names', async (_api, unbound) => {
+  const editor = await open(sql(unbound));
+  const end = editor.document.lineAt(editor.document.lineCount - 1).range.end;
+  await editor.edit((b) => b.insert(end, '\nSELECT dated'));
+  const pos = editor.document.lineAt(editor.document.lineCount - 1).range.end;
+  const labels = await until('functions', async () => {
+    const l = await complete(editor.document.uri, pos);
+    return l.includes('DATEDIFF') ? l : undefined;
+  });
+  assert.ok(!labels.includes('CustomerId'), 'a name without a database: ' + labels.join(','));
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+});
+
+test('SQL file: Troth suggests automatically, and answers when asked directly', async (api, _u, bound) => {
   const editor = await open(sql(bound));
   const pos = afterDot(editor.document, 'SELECT o.');
-  const labels = await complete(editor.document.uri, pos);
-  assert.ok(!labels.includes('CustomerId'), 'Troth suggested automatically in sql');
+  const labels = await until('automatic names', async () => {
+    const l = await complete(editor.document.uri, pos);
+    return l.includes('CustomerId') ? l : undefined;
+  });
+  assert.ok(labels.includes('CustomerId'));
   const res = await until('explicit completion', async () => {
     const r = await api.request('textDocument/completion', { textDocument: { uri: api.uriOf(editor.document.uri) }, position: { line: pos.line, character: pos.character }, context: { triggerKind: 1 } });
     const items = Array.isArray(r) ? r : (r?.items ?? []);

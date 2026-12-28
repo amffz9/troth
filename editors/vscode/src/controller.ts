@@ -142,7 +142,7 @@ export class Troth implements vscode.Disposable {
   private suggestions(language: string): boolean {
     const key = language === 'php' ? 'php' : 'sql';
     const v = this.settings().inspect<boolean>('suggestions.' + key);
-    return v?.globalValue ?? v?.defaultValue ?? key === 'php';
+    return v?.globalValue ?? v?.defaultValue ?? true;
   }
 
   private async wslWindowsPaths(): Promise<{ wslWindowsLocalAppData?: string; wslWindowsProgramFiles?: string }> {

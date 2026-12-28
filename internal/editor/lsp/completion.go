@@ -36,7 +36,8 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 		if b.state == StateUnbound && b.root != nil {
 			sess.srv.ask(b.root.id, snap.client, "")
 		}
-		return emptyList(false), nil
+		// No database gives this file names: the text alone still does.
+		return CompletionWithoutNames(snap.doc.lang, snap.uri, snap.doc.text, p.Position, snap.enc), nil
 	}
 	off := Offset(snap.doc.text, p.Position, snap.enc)
 	ex := extract(snap.doc, off, snap.builders)
@@ -48,7 +49,7 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 		return emptyList(false), nil
 	}
 	got := complete.At(api.CompletionWanted{Text: ex.sql, At: sqltext.UnitsAt(ex.sql, ex.at), FullNames: snap.opts.FullNames}, catalog)
-	list := sess.items(snap, ex, got, catalog, info)
+	list := itemsOf(snap.doc.text, snap.enc, ex, got, catalog, info)
 
 	sess.beforeAnswer("textDocument/completion")
 	if ctx.Err() != nil || !sess.current(snap) || !sess.stillTrue(b.target, info.Generations) {
@@ -59,8 +60,27 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 	return list, nil
 }
 
-// items turns suggestions into LSP items whose edits are checked.
-func (sess *session) items(snap snapshot, ex extraction, got api.Completion, catalog complete.Catalog, info api.EditorCatalogInfo) CompletionList {
+// CompletionWithoutNames is what Troth suggests from the text alone, with no
+// database: the keywords, data types and functions of the engine the text
+// looks written for (guessDialect), by where the cursor stands. It is the
+// answer for a folder no database is approved for, and the proxy's while
+// Troth is not running. In PHP it answers in marked SQL only, as keywords
+// do everywhere (offerable).
+func CompletionWithoutNames(languageID, uri, text string, at Position, enc Encoding) CompletionList {
+	doc := &document{uri: uri, lang: languageID, text: text}
+	ex := extract(doc, Offset(text, at, enc), nil)
+	if ex.conf == silent {
+		return emptyList(false)
+	}
+	catalog := complete.WithoutNames(guessDialect(ex.sql))
+	got := complete.At(api.CompletionWanted{Text: ex.sql, At: sqltext.UnitsAt(ex.sql, ex.at)}, catalog)
+	got.Notes = nil // they speak of tables that are not known, and none is
+	return itemsOf(text, enc, ex, got, catalog, api.EditorCatalogInfo{})
+}
+
+// itemsOf turns suggestions into LSP items whose edits are checked. text is
+// the document's.
+func itemsOf(text string, enc Encoding, ex extraction, got api.Completion, catalog complete.Catalog, info api.EditorCatalogInfo) CompletionList {
 	list := emptyList(got.More > 0)
 	from, to := sqltext.ByteAt(ex.sql, got.From), sqltext.ByteAt(ex.sql, got.To)
 	if ex.frag != nil {
@@ -77,11 +97,11 @@ func (sess *session) items(snap snapshot, ex extraction, got api.Completion, cat
 			list.IsIncomplete = true
 			break
 		}
-		edit, ok := sess.editFor(snap, ex, from, to, item.Insert)
+		edit, ok := editFor(text, enc, ex, from, to, item.Insert)
 		if !ok {
 			continue // the edit would not stay inside one string literal (X20)
 		}
-		list.Items = append(list.Items, sess.item(item, edit, len(list.Items), catalog, info, got.Notes))
+		list.Items = append(list.Items, itemOf(item, edit, len(list.Items), catalog, info, got.Notes))
 	}
 	return list
 }
@@ -94,7 +114,7 @@ func offerable(item api.Suggestion, ex extraction) bool {
 	if strings.Contains(item.Label, holeName) || strings.Contains(item.Insert, holeName) {
 		return false
 	}
-	if ex.conf != marked && (item.Kind == api.SuggestKeyword || item.Kind == api.SuggestType) {
+	if ex.conf != marked && (item.Kind == api.SuggestKeyword || item.Kind == api.SuggestType || item.BuiltIn) {
 		return false
 	}
 	if ex.dynamic && (item.Kind == api.SuggestColumn || item.Kind == api.SuggestColumns) && !afterQualifier(ex) {
@@ -129,10 +149,9 @@ func isWordByte(c byte) bool {
 // Fragment.Edit, which escapes the insertion for the literal's quoting form,
 // applies it to a copy and reads the string again; it is then checked once
 // more that the edit stays inside one literal.
-func (sess *session) editFor(snap snapshot, ex extraction, from, to int, insert string) (TextEdit, bool) {
-	text := snap.doc.text
+func editFor(text string, enc Encoding, ex extraction, from, to int, insert string) (TextEdit, bool) {
 	if ex.frag == nil {
-		return TextEdit{Range: Range{Start: PositionAt(text, from, snap.enc), End: PositionAt(text, to, snap.enc)}, NewText: insert}, true
+		return TextEdit{Range: Range{Start: PositionAt(text, from, enc), End: PositionAt(text, to, enc)}, NewText: insert}, true
 	}
 	e, err := ex.frag.Edit(from, to, insert)
 	if err != nil {
@@ -145,7 +164,7 @@ func (sess *session) editFor(snap snapshot, ex extraction, from, to int, insert 
 	if !inside {
 		return TextEdit{}, false
 	}
-	return TextEdit{Range: Range{Start: PositionAt(text, e.From, snap.enc), End: PositionAt(text, e.To, snap.enc)}, NewText: e.Text}, true
+	return TextEdit{Range: Range{Start: PositionAt(text, e.From, enc), End: PositionAt(text, e.To, enc)}, NewText: e.Text}, true
 }
 
 var lspKinds = map[api.SuggestionKind]int{
@@ -155,7 +174,7 @@ var lspKinds = map[api.SuggestionKind]int{
 	api.SuggestJoin: kindSnippet, api.SuggestKeyword: kindKeyword, api.SuggestType: kindTypeParameter,
 }
 
-func (sess *session) item(s api.Suggestion, edit TextEdit, n int, catalog complete.Catalog, info api.EditorCatalogInfo, notes []string) CompletionItem {
+func itemOf(s api.Suggestion, edit TextEdit, n int, catalog complete.Catalog, info api.EditorCatalogInfo, notes []string) CompletionItem {
 	origin := originOf(s, info.DatabaseName)
 	fresh := freshnessOf(origin, s.Kind, catalog)
 	detail := s.Type

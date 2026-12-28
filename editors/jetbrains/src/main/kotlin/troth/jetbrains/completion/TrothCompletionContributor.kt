@@ -9,6 +9,7 @@ import troth.jetbrains.HostContext
 import troth.jetbrains.TrothFiles
 import troth.jetbrains.TrothProjectService
 import troth.jetbrains.TrothSettings
+import troth.jetbrains.highlight.TrothColours
 
 /**
  * Adds Troth's names to the IDE's completion in PHP strings and SQL files,
@@ -37,14 +38,21 @@ class TrothCompletionContributor : CompletionContributor() {
     }
 
     companion object {
-        /** Automatic suggestions: on for PHP strings and off for SQL files by default. */
+        /** Whether Troth suggests here without being asked. */
         fun wanted(ctx: HostContext): Boolean {
             val settings = TrothSettings.get()
-            return when (ctx.language) {
-                TrothFiles.SQL -> settings.autoSql
-                TrothFiles.PHP -> settings.autoPhp && ctx.inString() != false
-                else -> false
-            }
+            return automatic(ctx.language, ctx.inString(), settings.autoSql, settings.autoPhp, TrothColours.ideHasSqlSupport())
+        }
+
+        /**
+         * Automatic suggestions are on in PHP strings. In SQL files they are
+         * the IDE's where it has SQL support of its own, unless the setting
+         * gives them to Troth; where it has none, they are Troth's.
+         */
+        fun automatic(language: String?, inString: Boolean?, autoSql: Boolean, autoPhp: Boolean, ideHasSql: Boolean): Boolean = when (language) {
+            TrothFiles.SQL -> autoSql || !ideHasSql
+            TrothFiles.PHP -> autoPhp && inString != false
+            else -> false
         }
     }
 }

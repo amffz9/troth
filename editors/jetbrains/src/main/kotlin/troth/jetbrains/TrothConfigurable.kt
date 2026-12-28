@@ -37,7 +37,7 @@ class TrothConfigurable : BoundConfigurable("Troth") {
             }
             row {
                 checkBox("In SQL files").bindSelected(edited::autoSql)
-                    .comment("Off by default, so the IDE's own SQL support supplies them. Troth: Complete Here always asks Troth.")
+                    .comment("Off by default where the IDE's own SQL support supplies them; without that support Troth always does. Troth: Complete Here always asks Troth.")
             }
             row {
                 checkBox("Also suggest after a space").bindSelected(edited::spaceTrigger)

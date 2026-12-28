@@ -10,6 +10,7 @@ type wordSet struct {
 	afterValue         map[sqltext.Clause][]string
 	inside             map[sqltext.Clause][]string
 	types              []string
+	functions          []string // the engine's own (functions.go)
 }
 
 func wordsOf(d *sqltext.Dialect) *wordSet {
@@ -24,7 +25,7 @@ func wordsOf(d *sqltext.Dialect) *wordSet {
 	return tsqlWords
 }
 
-var tsqlWords = &wordSet{start: startWords, any: anyWords, source: sourceWords, afterValue: wordsAfterValue, inside: wordsInside, types: dataTypes}
+var tsqlWords = &wordSet{start: startWords, any: anyWords, source: sourceWords, afterValue: wordsAfterValue, inside: wordsInside, types: dataTypes, functions: tsqlFunctions}
 
 // standardAfter is what follows a value in the three other dialects: LIMIT
 // instead of OFFSET ... FETCH, and no OPTION.
@@ -66,6 +67,7 @@ var pgWords = &wordSet{
 	},
 	types: []string{"integer", "bigint", "smallint", "boolean", "numeric(18, 2)", "real", "double precision", "text", "varchar(50)",
 		"char(10)", "date", "timestamp", "timestamptz", "time", "interval", "uuid", "bytea", "json", "jsonb", "serial", "bigserial"},
+	functions: pgFunctions,
 }
 
 var mysqlWords = &wordSet{
@@ -87,6 +89,7 @@ var mysqlWords = &wordSet{
 	},
 	types: []string{"int", "bigint", "smallint", "tinyint", "decimal(18, 2)", "double", "float", "varchar(50)", "char(10)", "text",
 		"longtext", "date", "datetime", "timestamp", "time", "json", "blob", "varbinary(255)", "enum('a', 'b')", "int AUTO_INCREMENT"},
+	functions: mysqlFunctions,
 }
 
 var sqliteWords = &wordSet{
@@ -106,5 +109,6 @@ var sqliteWords = &wordSet{
 		sqltext.ClauseOrder:  {"BY", "CASE"},
 		sqltext.ClauseSet:    {"NULL", "DEFAULT", "CASE", "COALESCE"},
 	},
-	types: []string{"INTEGER", "INTEGER PRIMARY KEY", "REAL", "TEXT", "BLOB", "NUMERIC"},
+	types:     []string{"INTEGER", "INTEGER PRIMARY KEY", "REAL", "TEXT", "BLOB", "NUMERIC"},
+	functions: sqliteFunctions,
 }

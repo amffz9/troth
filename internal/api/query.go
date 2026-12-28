@@ -424,6 +424,9 @@ type Suggestion struct {
 	// Again is set when more has to follow, as after a schema: ask again once
 	// it is inserted.
 	Again bool `json:"again"`
+	// BuiltIn marks a function the engine has of its own, which is known
+	// without a database.
+	BuiltIn bool `json:"builtIn,omitempty"`
 }
 
 type LeftOut struct {

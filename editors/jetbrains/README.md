@@ -14,7 +14,9 @@ In PhpStorm, replace `o.OrderDate` with `o.` to see columns from `Orders` in you
 
 - **See SQL as SQL.** Where the IDE does not colour SQL itself (Database Tools off, or an IDE without it), Troth colours keywords, text, numbers and comments in `.sql` files and in SQL inside PHP strings, right after installing: no database, no Troth Desktop. **Settings › Tools › Troth › Colours** turns it on everywhere or off.
 
-**Names need Troth Desktop.** Colours do not. Database Tools is optional. If you already use its SQL suggestions, choose **Troth: Complete Here** whenever you want suggestions from Troth.
+- **Keywords and functions without a database.** SQL keywords, data types and the built-in functions of SQL Server, PostgreSQL, MySQL or SQLite are suggested by where the caret stands, also right after installing.
+
+**Names need Troth Desktop.** Colours, keywords and functions do not. Database Tools is optional. If you already use its SQL suggestions, choose **Troth: Complete Here** whenever you want suggestions from Troth.
 
 The plugin sends open document text to Troth locally. It never logs that text, writes to your project, connects to a database or changes IDE-wide settings. Desktop manages credentials and approvals.
 
@@ -39,7 +41,7 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 ## Completion
 
 - **In PHP strings** Troth's names are offered automatically (setting *Suggest automatically in PHP strings*, on by default). Outside strings Troth is not asked.
-- **In `.sql` files** automatic suggestions are off by default, so the IDE's own SQL completion stays as it is. Turn on *Suggest automatically in .sql files*, or use **Troth: Complete Here**, which asks Troth alone.
+- **In `.sql` files** automatic suggestions are Troth's where the IDE has no SQL support of its own (Database Tools off, or an IDE without it). Where it has, they stay the IDE's: turn on *Suggest automatically in .sql files*, or use **Troth: Complete Here**, which asks Troth alone.
 - Each name shows its type, and on the right where it comes from (`Billing.dbo.Orders`) and how current it is. A name picked in a double-quoted or heredoc string has `$` escaped.
 
 ## Status bar

@@ -133,7 +133,6 @@ type proxy struct {
 	initDone     bool            // the editor got its initialize answer
 	initialized  bool            // the editor sent initialized
 	selfAnswered bool            // the proxy answered initialize itself
-	registered   bool
 	enc          lsp.Encoding
 	caps         lsp.ClientCapabilities
 	folders      []lsp.WorkspaceFolder
@@ -327,15 +326,20 @@ func notRunning() lsp.LinkStatus {
 }
 
 // answerInitialize answers the editor's initialize while Troth is not
-// running: document sync only, so that the documents can be handed over
-// later, and the status.
+// running, with all that Troth itself offers: the proxy answers from the
+// text alone until Troth comes (answerNotRunning), and the editor need not
+// be told anything new then.
 func (p *proxy) answerInitialize(id json.RawMessage) {
 	p.selfAnswered, p.initDone = true, true
+	var params lsp.InitializeParams
+	var opts lsp.Options
+	if json.Unmarshal(p.initParams, &params) == nil && len(params.InitializationOptions) > 0 {
+		_ = json.Unmarshal(params.InitializationOptions, &opts)
+	}
 	_ = p.editor.Reply(id, lsp.InitializeResult{
-		Capabilities: lsp.ServerCapabilities{PositionEncoding: string(p.enc), TextDocumentSync: lsp.TextDocumentSyncOptions{OpenClose: true, Change: 2},
-			SemanticTokensProvider: lsp.TokensOptions()},
-		ServerInfo: lsp.ServerInfo{Name: "troth-proxy", Version: p.cfg.Version},
-		Troth:      notRunning(),
+		Capabilities: lsp.Capabilities(p.enc, opts),
+		ServerInfo:   lsp.ServerInfo{Name: "troth-proxy", Version: p.cfg.Version},
+		Troth:        notRunning(),
 	})
 }
 
@@ -347,7 +351,7 @@ func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.
 	case "shutdown":
 		_ = p.editor.Reply(id, nil)
 	case "textDocument/completion":
-		_ = p.editor.Reply(id, lsp.CompletionList{Items: []lsp.CompletionItem{}})
+		_ = p.editor.Reply(id, p.complete(params))
 	case "completionItem/resolve":
 		_ = p.editor.Reply(id, params)
 	case "textDocument/hover", "textDocument/definition":
@@ -375,6 +379,20 @@ func (p *proxy) start() StartResult {
 		return StartResult{Reason: err.Error()}
 	}
 	return StartResult{Started: true}
+}
+
+// complete answers completion from the text the proxy holds: keywords,
+// data types and functions, no names.
+func (p *proxy) complete(raw json.RawMessage) lsp.CompletionList {
+	var params lsp.CompletionParams
+	if json.Unmarshal(raw, &params) != nil {
+		return lsp.CompletionList{Items: []lsp.CompletionItem{}}
+	}
+	doc := p.docs[params.TextDocument.URI]
+	if doc == nil {
+		return lsp.CompletionList{Items: []lsp.CompletionItem{}}
+	}
+	return lsp.CompletionWithoutNames(doc.lang, params.TextDocument.URI, doc.text, params.Position, p.enc)
 }
 
 // colour answers the colouring of a document without Troth: it needs the
@@ -454,9 +472,6 @@ func (p *proxy) connect() bool {
 		p.disconnect()
 		return false
 	}
-	if p.selfAnswered && !p.registered {
-		p.register()
-	}
 	_ = p.editor.Notify("troth/statusChanged", map[string]string{"reason": "link", "state": "running"})
 	return true
 }
@@ -524,30 +539,6 @@ func (p *proxy) await(id string) (json.RawMessage, error) {
 			return nil, fmt.Errorf("link: Troth did not answer initialize")
 		}
 	}
-}
-
-// register adds the features the proxy's own initialize answer left out. An
-// editor that cannot register them later is asked to restart the server.
-func (p *proxy) register() {
-	tc := p.caps.TextDocument
-	if !tc.Completion.DynamicRegistration {
-		_ = p.editor.Notify("troth/statusChanged", map[string]string{"reason": "link", "state": "restart-needed",
-			"message": "Troth is running now. Restart the Troth language server to get suggestions."})
-		p.registered = true
-		return
-	}
-	regs := []lsp.Registration{{ID: "troth-completion", Method: "textDocument/completion",
-		RegisterOptions: map[string]any{"documentSelector": nil, "triggerCharacters": []string{"."}, "resolveProvider": true}}}
-	if tc.Hover.DynamicRegistration {
-		regs = append(regs, lsp.Registration{ID: "troth-hover", Method: "textDocument/hover", RegisterOptions: map[string]any{"documentSelector": nil}})
-	}
-	if tc.Definition.DynamicRegistration {
-		regs = append(regs, lsp.Registration{ID: "troth-definition", Method: "textDocument/definition", RegisterOptions: map[string]any{"documentSelector": nil}})
-	}
-	id, _ := p.ownID()
-	p.ownIDs[`"`+id+`"`] = true
-	_ = p.editor.Request(id, "client/registerCapability", lsp.RegistrationParams{Registrations: regs})
-	p.registered = true
 }
 
 // replayParams is the editor's initialize with the encoding already in use

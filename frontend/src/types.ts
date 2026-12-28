@@ -600,6 +600,8 @@ export interface Suggestion {
   source: string;
   facts: string[] | null;
   again: boolean;
+  /** A function the engine has of its own, known without a database. */
+  builtIn?: boolean;
 }
 export interface LeftOut {
   what: string;

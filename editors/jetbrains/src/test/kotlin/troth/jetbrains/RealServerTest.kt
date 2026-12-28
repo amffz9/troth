@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -187,13 +188,17 @@ class RealServerTest {
         val folder = WorkspaceFolder(FileUris.fromPath(project.absolutePath.replace('\\', '/')), "shop")
         val init = s.initialize(ProcessHandle.current().pid(), "JetBrains test", "0", listOf(folder), TrothOptions())
         assumeTrue("a `troth --demo` of the user's is running; it would answer instead", init.child("troth").str("state") == "not-running")
-        assertNull("no completion until Troth runs", init.child("capabilities")?.get("completionProvider"))
+        assertNotNull("the proxy offers completion from the start", init.child("capabilities")?.get("completionProvider"))
         assertEquals("utf-16", init.child("capabilities").str("positionEncoding"))
 
         val sqlUri = FileUris.fromPath(File(project, "src/report.sql").absolutePath.replace('\\', '/'))
         val text = "SELECT o.\nFROM Orders o"
         s.didOpen(sqlUri, "sql", 1, text)
         assertTrue(get(s.completion(sqlUri, Position(0, 9), true)) { CompletionAnswer.fromJson(it) }.items.isEmpty())
+        // Keywords and the engine's functions need no Troth, and are never names.
+        val wordsUri = FileUris.fromPath(File(project, "src/words.sql").absolutePath.replace('\\', '/'))
+        s.didOpen(wordsUri, "sql", 1, "SELECT dated")
+        assertEquals(listOf("DATEDIFF"), get(s.completion(wordsUri, Position(0, 12), true)) { CompletionAnswer.fromJson(it) }.items.map { it.label })
         // SQL is coloured while Troth is not running: the proxy reads the text itself.
         assertEquals("SELECT:keyword FROM:keyword", colours(s, sqlUri, text))
         val notRunning = get(s.status(sqlUri)) { TrothStatus.fromJson(it)!! }
@@ -202,13 +207,12 @@ class RealServerTest {
         assertEquals(ResponseError.NOT_RUNNING, errorOf(s.explainTarget(sqlUri)))
         println("E2E not running: status=${notRunning.state} action=${notRunning.action}")
 
-        // --- Troth starts: the proxy hands over and registers completion. -----
+        // --- Troth starts: the proxy hands over; it offered everything already. -----
         val desktop = env(ProcessBuilder(devExe.path, "--demo", "--serve", "127.0.0.1:0")).redirectErrorStream(true).start()
         processes += desktop
         val desktopOut = CopyOnWriteArrayList<String>()
         Thread({ desktop.inputStream.bufferedReader().forEachLine { desktopOut += it } }, "troth-dev-out").apply { isDaemon = true }.start()
         waitFor("the proxy's hand-over (statusChanged running)") { "link/running" in changes }
-        waitFor("client/registerCapability") { "client/registerCapability" in serverRequests }
         // The text typed meanwhile reaches Troth as a change of the handed-over document.
         s.didChange(sqlUri, 2, troth.jetbrains.protocol.Range(Position(0, 9), Position(0, 9)), "I")
         println("E2E hand-over: notifications=$changes requests=$serverRequests")
@@ -224,7 +228,8 @@ class RealServerTest {
         assertEquals("sql", unbound.language)
         println("E2E running: ${first.state} -> ${unbound.state} (${unbound.reason}) root=${unbound.rootLabel}")
 
-        // Completion in an unbound folder: no names.
+        // Completion in an unbound folder: no names, and the same words from Troth itself.
+        assertEquals(listOf("DATEDIFF"), get(s.completion(wordsUri, Position(0, 12), true)) { CompletionAnswer.fromJson(it) }.items.map { it.label })
         assertTrue(get(s.completion(sqlUri, Position(0, 10), true)) { CompletionAnswer.fromJson(it) }.items.isEmpty())
         assertNull(get(s.hover(sqlUri, Position(0, 7))) { it })
         assertNull(get(s.definition(sqlUri, Position(0, 7))) { it })

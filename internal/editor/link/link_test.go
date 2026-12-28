@@ -260,8 +260,10 @@ func TestProxyBeforeDesktop(t *testing.T) {
 
 	var init lsp.InitializeResult
 	e.call("initialize", initParams(true), &init)
-	if init.Troth.State != "not-running" || init.Troth.Message != "Troth is not running." || init.Capabilities.CompletionProvider != nil ||
-		init.Capabilities.PositionEncoding != "utf-8" {
+	// The proxy offers all that Troth does, so nothing is added when it comes.
+	caps := init.Capabilities
+	if init.Troth.State != "not-running" || init.Troth.Message != "Troth is not running." || caps.PositionEncoding != "utf-8" ||
+		caps.CompletionProvider == nil || !caps.HoverProvider || !caps.DefinitionProvider || caps.Workspace == nil {
 		t.Fatalf("own initialize: %+v", init)
 	}
 	e.notify("initialized", map[string]any{})
@@ -275,6 +277,15 @@ func TestProxyBeforeDesktop(t *testing.T) {
 	at := lsp.Position{Line: 1, Character: 9}
 	if got := e.complete(uri, at); len(got) != 0 {
 		t.Fatalf("names while Troth is away: %v", got)
+	}
+	// Keywords and the engine's functions need no Troth: the proxy reads the text itself.
+	words := root + "/words.sql"
+	e.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": words, "languageId": "sql", "version": 1, "text": "SEL\nSELECT dated"}})
+	if got := e.complete(words, lsp.Position{Line: 0, Character: 3}); !slices.Contains(got, "SELECT") {
+		t.Fatalf("keywords while Troth is away: %v", got)
+	}
+	if got := e.complete(words, lsp.Position{Line: 1, Character: 12}); !slices.Equal(got, []string{"DATEDIFF"}) {
+		t.Fatalf("functions while Troth is away: %v", got)
 	}
 	// SQL is coloured while Troth is away: the proxy reads the text itself.
 	if init.Capabilities.SemanticTokensProvider == nil || len(init.Capabilities.SemanticTokensProvider.Legend.TokenTypes) == 0 {
@@ -295,13 +306,6 @@ func TestProxyBeforeDesktop(t *testing.T) {
 	}
 
 	tr.up.Store(true)
-	reg := e.until("registration", func(m lsp.Message) bool { return m.Method == "client/registerCapability" })
-	var regs lsp.RegistrationParams
-	_ = json.Unmarshal(reg.Params, &regs)
-	if len(regs.Registrations) != 3 || regs.Registrations[0].Method != "textDocument/completion" {
-		t.Fatalf("registrations: %+v", regs)
-	}
-	_ = e.w.Reply(reg.ID, nil)
 	e.until("running", statusNote("running"))
 
 	var res struct {
@@ -337,17 +341,18 @@ func TestProxyBeforeDesktop(t *testing.T) {
 	}
 }
 
-// An editor that cannot register features later is told to restart.
-func TestProxyAsksForRestart(t *testing.T) {
+// An editor that cannot register features later needs no restart: the proxy
+// offered everything from the start, and only says that Troth runs now.
+func TestProxyNeedsNoRestart(t *testing.T) {
 	tr := newTroth(t)
 	e, _ := startProxy(t, ProxyConfig{Dial: tr.dial, Retry: 20 * time.Millisecond})
 	e.call("initialize", initParams(false), nil)
 	e.notify("initialized", map[string]any{})
 	tr.up.Store(true)
-	e.until("restart-needed", statusNote("restart-needed"))
+	e.until("running", statusNote("running"))
 	for _, m := range e.seen {
-		if m.Method == "client/registerCapability" {
-			t.Fatal("registered with an editor that cannot")
+		if m.Method == "client/registerCapability" || statusNote("restart-needed")(m) {
+			t.Fatalf("the editor was asked for more: %s", m.Method)
 		}
 	}
 }

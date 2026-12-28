@@ -26,7 +26,7 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
         /** Automatic suggestions from Troth inside PHP strings. */
         var autoPhp: Boolean = true
 
-        /** Automatic suggestions from Troth in SQL files, where the IDE may have its own SQL support. */
+        /** Automatic suggestions from Troth in SQL files also where the IDE has SQL support of its own; without that support they are always Troth's. */
         var autoSql: Boolean = false
 
         /**

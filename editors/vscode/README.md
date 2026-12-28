@@ -6,15 +6,16 @@
 $sql = 'SELECT o.OrderDate FROM Orders AS o';
 ~~~
 
-Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. Suggestions appear automatically inside PHP strings. In `.sql` files, run **Troth: Complete here** or enable `troth.suggestions.sql` for automatic suggestions.
+Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. Suggestions appear automatically in `.sql` files and inside PHP strings. If another SQL extension supplies suggestions in `.sql` files, turn off `troth.suggestions.sql` and run **Troth: Complete here** to ask Troth alone.
 
 - **Explore your schema.** Hover over a name for details or use **Go to Definition** to inspect a table’s columns and keys.
 - **Work across databases.** Choose a default for a folder and override it for individual files.
 - **Check a query.** Preview the statement at the cursor in Troth Desktop without running it.
 
 - **See SQL as SQL.** Keywords, text, numbers and comments are coloured in `.sql` files and in SQL inside PHP strings, right after installing: no database, no Troth Desktop.
+- **Keywords and functions without a database.** SQL keywords, data types and the built-in functions of SQL Server, PostgreSQL, MySQL or SQLite are suggested by where the cursor stands, also right after installing.
 
-**Names need Troth Desktop.** Desktop manages credentials and approvals. Colours do not need it. The extension works alongside other SQL extensions and writes nothing to your workspace.
+**Names need Troth Desktop.** Desktop manages credentials and approvals. Colours, keywords and functions do not need it. The extension works alongside other SQL extensions and writes nothing to your workspace.
 
 ## Install
 
@@ -85,7 +86,7 @@ All are user-level (application scope).
 | Setting | Default | |
 |---|---|---|
 | `troth.path` | empty | Full path of the Troth program |
-| `troth.suggestions.sql` | `false` | Offer Troth names automatically in `.sql` files. Off so another SQL extension can own suggestions; **Complete here** still works |
+| `troth.suggestions.sql` | `true` | Offer Troth's suggestions automatically in `.sql` files. Turn it off to leave them to another SQL extension; **Complete here** still works |
 | `troth.suggestions.php` | `true` | Offer Troth names automatically in SQL strings of PHP files |
 | `troth.builders` | `[]` | Query builder methods whose argument holds SQL: `{ "method": "where", "argument": 0, "kind": "condition" }`; `kind` is `table`, `columns`, `condition` or `raw`. Nothing is assumed to take SQL unless listed |
 

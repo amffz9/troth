@@ -96,8 +96,8 @@
         "troth.suggestions.sql": {
           "type": "boolean",
           "scope": "application",
-          "default": false,
-          "markdownDescription": "Offer Troth names automatically in SQL files. Off by default so another SQL extension can own suggestions; use **Troth: Complete here** to ask Troth alone."
+          "default": true,
+          "markdownDescription": "Offer Troth's suggestions automatically in SQL files: keywords and functions always, names once a folder is bound. Turn it off to leave suggestions to another SQL extension; **Troth: Complete here** still asks Troth alone."
         },
         "troth.suggestions.php": {
           "type": "boolean",

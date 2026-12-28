@@ -371,3 +371,43 @@ func TestOutputOf(t *testing.T) {
 		}
 	}
 }
+
+// The engine's own functions are offered where a value stands, by the engine
+// and from the first letter, and need no database.
+func TestBuiltInFunctions(t *testing.T) {
+	labels := func(d *sqltext.Dialect, text string) []string {
+		at := strings.Index(text, "|")
+		got := At(api.CompletionWanted{Text: strings.Replace(text, "|", "", 1), At: at}, WithoutNames(d))
+		var out []string
+		for _, item := range got.Items {
+			if item.BuiltIn {
+				out = append(out, item.Insert)
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		d    *sqltext.Dialect
+		text string
+		want []string
+	}{
+		{sqltext.TSQL, "SELECT dated| FROM t", []string{"DATEDIFF("}},
+		{sqltext.TSQL, "SELECT * FROM t WHERE x = getu|", []string{"GETUTCDATE("}},
+		{sqltext.MySQL, "select group_c| from t", []string{"group_concat("}}, // written as the keywords are
+		{sqltext.PostgreSQL, "SELECT date_t| FROM t", []string{"date_trunc("}},
+		{sqltext.SQLite, "SELECT strf| FROM t", []string{"strftime("}},
+		{sqltext.PostgreSQL, "SELECT dated| FROM t", nil},            // SQL Server's, not PostgreSQL's
+		{sqltext.TSQL, "SELECT cou| FROM t", []string{"COUNT_BIG("}}, // COUNT is offered as a keyword already
+		{sqltext.TSQL, "SELECT | FROM t", nil},                       // nothing typed yet
+		{sqltext.TSQL, "SELECT * FROM dat|", nil},                    // a table stands here
+	} {
+		if got := labels(c.d, c.text); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.text, got, c.want)
+		}
+	}
+	// Keywords and types come without a database too.
+	got := At(api.CompletionWanted{Text: "SEL", At: 3}, WithoutNames(sqltext.TSQL))
+	if len(got.Items) == 0 || got.Items[0].Label != "SELECT" {
+		t.Errorf("keywords without a database: %+v", got.Items)
+	}
+}

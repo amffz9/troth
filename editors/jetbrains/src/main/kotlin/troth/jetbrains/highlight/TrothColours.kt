@@ -120,7 +120,7 @@ class TrothColours(private val project: Project, parent: Disposable) {
             TrothSettings.COLOUR_NEVER -> false
             else -> when (TrothFiles.languageOf(file)) {
                 TrothFiles.SQL -> isPlainText(file)
-                TrothFiles.PHP -> !hasDatabaseSupport()
+                TrothFiles.PHP -> !ideHasSqlSupport()
                 else -> false
             }
         }
@@ -130,7 +130,8 @@ class TrothColours(private val project: Project, parent: Disposable) {
             return language == PlainTextLanguage.INSTANCE
         }
 
-        private fun hasDatabaseSupport(): Boolean {
+        /** Whether the IDE's database support, which knows SQL, is installed and on. */
+        fun ideHasSqlSupport(): Boolean {
             val plugin = PluginManagerCore.getPlugin(DATABASE_PLUGIN) ?: return false
             return !PluginManagerCore.isDisabled(plugin.pluginId)
         }

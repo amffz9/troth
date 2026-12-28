@@ -290,31 +290,38 @@ func (sess *session) initialize(msg Message) {
 	sess.setOptionsLocked(opts)
 	sess.mu.Unlock()
 
+	_ = sess.w.Reply(msg.ID, InitializeResult{
+		Capabilities: Capabilities(enc, opts),
+		ServerInfo:   ServerInfo{Name: "troth", Version: sess.srv.cfg.Version},
+		Troth:        LinkStatus{State: "running", Message: "Troth is running."},
+	})
+}
+
+// Capabilities are what Troth offers an editor. The proxy offers the same
+// while Troth is not running, and answers with what the text alone allows,
+// so nothing has to be added when Troth comes.
+func Capabilities(enc Encoding, opts Options) ServerCapabilities {
 	triggers := []string{"."}
 	if opts.SpaceTrigger {
 		triggers = append(triggers, " ")
 	}
-	result := InitializeResult{
-		Capabilities: ServerCapabilities{
-			PositionEncoding:       string(enc),
-			TextDocumentSync:       TextDocumentSyncOptions{OpenClose: true, Change: 2},
-			CompletionProvider:     &CompletionOptions{TriggerCharacters: triggers, ResolveProvider: true},
-			HoverProvider:          true,
-			DefinitionProvider:     true,
-			SemanticTokensProvider: TokensOptions(),
-		},
-		ServerInfo: ServerInfo{Name: "troth", Version: sess.srv.cfg.Version},
-		Troth:      LinkStatus{State: "running", Message: "Troth is running."},
+	caps := ServerCapabilities{
+		PositionEncoding:       string(enc),
+		TextDocumentSync:       TextDocumentSyncOptions{OpenClose: true, Change: 2},
+		CompletionProvider:     &CompletionOptions{TriggerCharacters: triggers, ResolveProvider: true},
+		HoverProvider:          true,
+		DefinitionProvider:     true,
+		SemanticTokensProvider: TokensOptions(),
 	}
-	result.Capabilities.Workspace = &struct {
+	caps.Workspace = &struct {
 		WorkspaceFolders struct {
 			Supported           bool `json:"supported"`
 			ChangeNotifications bool `json:"changeNotifications"`
 		} `json:"workspaceFolders"`
 	}{}
-	result.Capabilities.Workspace.WorkspaceFolders.Supported = true
-	result.Capabilities.Workspace.WorkspaceFolders.ChangeNotifications = true
-	_ = sess.w.Reply(msg.ID, result)
+	caps.Workspace.WorkspaceFolders.Supported = true
+	caps.Workspace.WorkspaceFolders.ChangeNotifications = true
+	return caps
 }
 
 func (sess *session) newRoot(uri string) *root {
