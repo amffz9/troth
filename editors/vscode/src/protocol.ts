@@ -101,3 +101,10 @@ export interface Builder {
 export const ERROR_NOT_RUNNING = -32901;
 export const ERROR_CONTENT_MODIFIED = -32801;
 export const ERROR_REFUSED = -32902;
+
+/** The answer to troth/startProgram, which the proxy gives itself (internal/editor/link/start.go). */
+export interface StartResult {
+  started: boolean;
+  /** Why Troth was not started, as a sentence for the user. */
+  reason?: string;
+}

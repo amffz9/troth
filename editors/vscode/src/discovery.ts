@@ -1,6 +1,8 @@
-// Finding the Troth program. The path comes from the user's own settings or
-// from fixed install locations, never from a workspace or folder setting and
-// never from anything in the checkout.
+// Finding the program to talk to. It is troth-editor, the small part of Troth
+// that this extension carries, unless the user's own settings name another;
+// where the extension has none for the system, an installed Troth is looked
+// for. The path never comes from a workspace or folder setting, nor from
+// anything in the checkout.
 
 import * as path from 'node:path';
 
@@ -73,7 +75,28 @@ function pathEntries(e: Environment, name: string, p: typeof path.posix): string
 
 export interface Found {
   path: string;
-  source: 'setting' | 'default';
+  source: 'setting' | 'bundled' | 'default';
+  /** troth-editor, which is started as it is; Troth itself is started as `troth editor`. */
+  helper: boolean;
+}
+
+const HELPER = 'troth-editor';
+
+/** Whether a program is troth-editor, by its name. */
+export function isHelper(file: string): boolean {
+  return path.win32.basename(file).toLowerCase().startsWith(HELPER);
+}
+
+/**
+ * Where the extension keeps troth-editor for a system, as
+ * editors/helper/build.go lays it out: bin/<system>-<processor>/. Undefined
+ * for a system it is not built for.
+ */
+export function bundledHelper(extensionRoot: string, platform: NodeJS.Platform, arch: string): string | undefined {
+  const system = { win32: 'windows', darwin: 'darwin', linux: 'linux' }[platform as string];
+  const processor = { x64: 'amd64', arm64: 'arm64' }[arch];
+  if (!system || !processor) return undefined;
+  return path.join(extensionRoot, 'bin', `${system}-${processor}`, system === 'windows' ? HELPER + '.exe' : HELPER);
 }
 
 export interface NotFound {
@@ -85,18 +108,30 @@ export interface NotFound {
 /**
  * Chooses the executable: the user-level setting if set (it must be absolute
  * and exist; no fallback past a bad setting, so a typo is not hidden), else
- * the first default location that exists.
+ * the extension's own troth-editor (`bundled`, from bundledHelper), else the
+ * first default location that exists.
+ *
+ * In WSL an installed Windows Troth comes before the extension's own: the
+ * Linux troth-editor cannot reach a Troth that runs on Windows, the Windows
+ * program started through interop can.
  */
-export function findExecutable(settings: SettingsReader, e: Environment, probe: Probe, extra?: Parameters<typeof defaultCandidates>[1]): Found | NotFound {
+export function findExecutable(
+  settings: SettingsReader,
+  e: Environment,
+  probe: Probe,
+  extra?: Parameters<typeof defaultCandidates>[1],
+  bundled?: string,
+): Found | NotFound {
   const set = userPathSetting(settings);
   if (set !== '') {
     const abs = e.platform === 'win32' ? path.win32.isAbsolute(set) : path.posix.isAbsolute(set);
-    if (abs && probe.exists(set)) return { path: set, source: 'setting' };
+    if (abs && probe.exists(set)) return { path: set, source: 'setting', helper: isHelper(set) };
     return { path: undefined, badSetting: set };
   }
-  for (const c of defaultCandidates(e, extra)) {
-    if (probe.exists(c)) return { path: c, source: 'default' };
-  }
+  const installed = defaultCandidates(e, extra).find((c) => probe.exists(c));
+  if (isWsl(e) && installed) return { path: installed, source: 'default', helper: false };
+  if (bundled && probe.exists(bundled)) return { path: bundled, source: 'bundled', helper: true };
+  if (installed) return { path: installed, source: 'default', helper: false };
   return { path: undefined };
 }
 

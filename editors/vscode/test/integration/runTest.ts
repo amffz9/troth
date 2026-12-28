@@ -1,4 +1,5 @@
-// Integration run: builds the real Go program into a temp folder, starts
+// Integration run: builds the real Go program into a temp folder and the
+// troth-editor the extension carries into its bin folder, starts
 // `troth --demo` (the desktop window, with made-up data) against an isolated
 // settings folder, and runs the suite inside VS Code with the extension
 // loaded. Nothing is written into the repository or the user's own Troth
@@ -57,6 +58,8 @@ async function main(): Promise<void> {
     const exe = path.join(tmp, 'troth.exe');
     console.log('building', exe);
     execFileSync('go', ['build', '-o', exe, './cmd/troth'], { cwd: repoRoot, stdio: 'inherit' });
+    // The extension under test carries troth-editor, as a packaged one does, and is given no path to Troth.
+    execFileSync('go', ['run', 'editors/helper/build.go', path.join(extensionRoot, 'bin')], { cwd: repoRoot, stdio: 'inherit' });
 
     const ws = path.join(tmp, 'ws');
     copyDir(path.join(extensionRoot, 'test', 'fixture'), ws);
@@ -114,7 +117,6 @@ async function main(): Promise<void> {
     fs.writeFileSync(
       path.join(userData, 'User', 'settings.json'),
       JSON.stringify({
-        'troth.path': exe,
         'security.workspace.trust.enabled': false,
         'telemetry.telemetryLevel': 'off',
         'update.mode': 'none',

@@ -1,8 +1,8 @@
 {
   "name": "troth",
   "displayName": "Troth",
-  "description": "Complete table and column names, inspect schema details, and jump to definitions in SQL files and PHP strings. Requires Troth Desktop.",
-  "version": "0.1.0",
+  "description": "SQL colours in SQL files and PHP strings, with nothing else to install. With Troth Desktop: table and column names, schema details and definitions from your database.",
+  "version": "0.2.0",
   "publisher": "troth",
   "license": "MIT",
   "private": true,
@@ -143,10 +143,11 @@
   },
   "scripts": {
     "build": "node esbuild.mjs",
+    "helpers": "cd ../.. && go run editors/helper/build.go editors/vscode/bin",
     "lint": "tsc --noEmit -p .",
     "test": "node --no-warnings --test \"test/unit/*.test.ts\"",
-    "test:integration": "node esbuild.mjs --tests && node out/test/runTest.js",
-    "package": "npm run build && node -e \"require('fs').mkdirSync('package',{recursive:true})\" && vsce package --no-dependencies --skip-license --allow-missing-repository -o package/troth-vscode.vsix"
+    "test:integration": "node esbuild.mjs && node esbuild.mjs --tests && node out/test/runTest.js",
+    "package": "npm run build && npm run helpers && node -e \"require('fs').mkdirSync('package',{recursive:true})\" && vsce package --no-dependencies --skip-license --allow-missing-repository -o package/troth-vscode.vsix"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"

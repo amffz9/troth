@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { LanguageClient, State as ClientState } from 'vscode-languageclient/node';
 import type { CompletionItem, CompletionList, ProvideCompletionItemsSignature } from 'vscode-languageclient/node';
-import { findExecutable, isWsl, proxyEnv, type Found } from './discovery.ts';
+import { bundledHelper, findExecutable, isWsl, proxyEnv, type Found } from './discovery.ts';
 import {
   ERROR_CONTENT_MODIFIED,
   ERROR_NOT_RUNNING,
@@ -16,6 +16,7 @@ import {
   type Builder,
   type Explain,
   type PreviewResult,
+  type StartResult,
   type Status,
   type StatusChanged,
 } from './protocol.ts';
@@ -36,6 +37,8 @@ export class Troth implements vscode.Disposable {
   private starting: Promise<void> | undefined;
   private off: Off;
   private badSetting: string | undefined;
+  /** Where this extension is installed; it carries troth-editor in bin/. */
+  private extensionRoot = '';
   private found: Found | undefined;
   private linkState: 'running' | 'not-running' | 'restart-needed' = 'running';
   private linkMessage = '';
@@ -76,6 +79,7 @@ export class Troth implements vscode.Disposable {
 
   register(context: vscode.ExtensionContext): void {
     this.testMode = context.extensionMode === vscode.ExtensionMode.Test;
+    this.extensionRoot = context.extensionPath;
     const reg = (id: string, fn: () => unknown) => this.subs.push(vscode.commands.registerCommand(id, fn));
     reg('troth.showActions', () => this.showActions());
     reg('troth.explainTarget', () => this.explainTarget());
@@ -177,15 +181,24 @@ export class Troth implements vscode.Disposable {
     const env = { platform: process.platform, env: process.env as Record<string, string | undefined> };
     const userSet = !!this.settings().inspect<string>('path')?.globalValue;
     const extra = isWsl(env) && !userSet ? await this.wslWindowsPaths() : undefined;
-    const result = findExecutable(this.settings(), env, { exists: (f) => fs.existsSync(f) }, extra);
+    const bundled = bundledHelper(this.extensionRoot, process.platform, process.arch);
+    const result = findExecutable(this.settings(), env, { exists: (f) => fs.existsSync(f) }, extra, bundled);
     if (!result.path) {
       this.off = 'no-exe';
       this.badSetting = 'badSetting' in result ? result.badSetting : undefined;
       return this.refresh();
     }
     this.found = result;
+    // A package made on Windows does not mark the program as one that can be run.
+    if (result.source === 'bundled' && process.platform !== 'win32') {
+      try {
+        fs.chmodSync(result.path, 0o755);
+      } catch {
+        // Starting it says so if it cannot be run.
+      }
+    }
 
-    const args = ['editor'];
+    const args = result.helper ? [] : ['editor'];
     if (this.demo()) args.push('--demo');
     const folders = vscode.workspace.workspaceFolders ?? [];
     const client = new LanguageClient(
@@ -433,6 +446,7 @@ export class Troth implements vscode.Disposable {
       statusText: () => (this.shown ? this.shown.text : ''),
       clientState: () => (this.client ? ClientState[this.client.state] : 'none'),
       off: () => this.off ?? '',
+      program: () => this.found?.source ?? '',
       status: async (uri: vscode.Uri) => this.statusOf(await vscode.workspace.openTextDocument(uri)),
       refresh: () => this.refresh(),
       request: (method: string, params: unknown): Promise<unknown> => (this.client ? this.client.sendRequest(method, params) : Promise.reject(new Error('not started'))),
@@ -510,8 +524,28 @@ export class Troth implements vscode.Disposable {
     }
   }
 
+  /**
+   * Starts the Troth program. The proxy does it: it knows where Troth ran
+   * from last, which this extension does not. A proxy of an older Troth does
+   * not know the request, and that Troth is then started as the program
+   * the proxy is.
+   */
   async startTroth(): Promise<void> {
     if (!this.found) return this.notReady();
+    try {
+      const answer = await this.client?.sendRequest<StartResult>('troth/startProgram', {});
+      if (answer?.started) return;
+      if (answer?.reason) {
+        void vscode.window.showWarningMessage(answer.reason);
+        return;
+      }
+    } catch {
+      // An older proxy: start it below.
+    }
+    if (this.found.helper) {
+      void vscode.window.showWarningMessage('Troth could not be started.');
+      return;
+    }
     try {
       const child = spawn(this.found.path, this.demo() ? ['--demo'] : [], { detached: true, stdio: 'ignore' });
       child.on('error', () => undefined);

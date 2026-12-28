@@ -12,19 +12,23 @@ Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. S
 - **Work across databases.** Choose a default for a folder and override it for individual files.
 - **Check a query.** Preview the statement at the cursor in Troth Desktop without running it.
 
-**Requires Troth Desktop.** Desktop manages credentials and approvals. The extension works alongside other SQL extensions and writes nothing to your workspace.
+- **See SQL as SQL.** Keywords, text, numbers and comments are coloured in `.sql` files and in SQL inside PHP strings, right after installing: no database, no Troth Desktop.
+
+**Names need Troth Desktop.** Desktop manages credentials and approvals. Colours do not need it. The extension works alongside other SQL extensions and writes nothing to your workspace.
 
 ## Install
 
-1. Install Troth (the desktop app) and start it. The extension looks for `troth.exe` in `%LOCALAPPDATA%\Programs\Troth` and `%ProgramFiles%\Troth`, then on `PATH` (macOS: `/Applications/Troth.app`; Linux: `troth` on `PATH`). To use another copy, set `troth.path` in your **user** settings. Workspace and folder settings are never read for this: a repository cannot choose the program that runs.
-2. Install the `.vsix`: `code --install-extension troth-vscode.vsix`.
-3. Trust the workspace. In Restricted Mode the extension is off and starts nothing.
+1. Install the `.vsix`: `code --install-extension troth-vscode.vsix`.
+2. Trust the workspace. In Restricted Mode the extension is off and starts nothing. SQL is coloured from here on.
+3. For names from your database, get Troth (the desktop app) and start it once, from wherever you keep it. Troth remembers where it runs from, and **Start Troth** in the status item starts it from there afterwards.
+
+The extension carries `troth-editor`, the small part of Troth it talks through, for Windows, macOS and Linux (x64 and ARM). To talk through another program, set `troth.path` in your **user** settings to a `troth-editor` or to Troth itself. Workspace and folder settings are never read for this: a repository cannot choose the program that runs.
 
 ### Remote and WSL windows
 
 The extension is a *workspace* extension (`extensionKind: ["workspace"]`) and must run where the files are, because Troth places folders by their paths.
 
-- **WSL**: open the folder in WSL, then in the Extensions view choose **Install in WSL: <distribution>**. The extension runs inside the distribution, starts the Windows `troth.exe` through WSL interop (it looks in `/mnt/c/.../AppData/Local/Programs/Troth` and `/mnt/c/Program Files/Troth`, then `PATH`; or set `troth.path` to a `/mnt/c/...` path) and adds `WSL_DISTRO_NAME/u` to `WSLENV` so Troth knows the distribution. The working folder is also given as the workspace folder, which tells the proxy the distribution as well. If neither is known, the status says **Connect workspace** and no names are given.
+- **WSL**: open the folder in WSL, then in the Extensions view choose **Install in WSL: <distribution>**. The extension runs inside the distribution, starts an installed Windows `troth.exe` through WSL interop if there is one (it looks in `/mnt/c/.../AppData/Local/Programs/Troth` and `/mnt/c/Program Files/Troth`, then `PATH`; or set `troth.path` to a `/mnt/c/...` path) and adds `WSL_DISTRO_NAME/u` to `WSLENV` so Troth knows the distribution. The working folder is also given as the workspace folder, which tells the proxy the distribution as well. If neither is known, the status says **Connect workspace** and no names are given.
 - Do **not** install it as a UI (local) extension for a WSL window: documents then arrive as `vscode-remote:` addresses, which Troth does not accept (only `file:` paths are placed).
 - SSH, containers and other remote hosts are not supported; the status item says so.
 - Virtual workspaces are not supported.
@@ -56,7 +60,7 @@ For shared folder rules, use `.troth/scope.toml`. The extension sends the rules 
 | `Troth · Connect workspace` | Troth cannot place the folder (path or WSL distribution unknown) | See the tooltip |
 | `Troth · No names for this file` | Not a SQL or PHP file Troth reads | Nothing |
 | `Troth · Restart needed` | Troth started after VS Code asked | **Troth: Restart the language server** |
-| `Troth · Not found` | `troth.exe` was not found | Install Troth or set `troth.path` |
+| `Troth · Not found` | `troth.path` names a program that is not there, or the extension has no `troth-editor` for this system | Correct `troth.path`, or set it to an installed Troth |
 
 Untitled documents get nothing until they are saved as a file.
 

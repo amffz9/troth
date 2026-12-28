@@ -12,6 +12,7 @@ interface Api {
   statusText(): string;
   clientState(): string;
   off(): string;
+  program(): string;
   status(uri: vscode.Uri): Promise<{ state: string; action: string; request?: string; target?: { connection?: string; databaseName?: string } } | undefined>;
   request(method: string, params: unknown): Promise<any>;
   uriOf(uri: vscode.Uri): string;
@@ -62,6 +63,8 @@ async function complete(uri: vscode.Uri, pos: vscode.Position): Promise<string[]
 test('starts the real proxy and reaches the demo app', async (api) => {
   await until('client running', () => api.clientState() === 'Running');
   assert.equal(api.off(), '');
+  // No path is set: the extension talks through the troth-editor it carries.
+  assert.equal(api.program(), 'bundled');
 });
 
 test('unbound folder: status is unbound with action bind-folder, status bar says so', async (api, unbound) => {
