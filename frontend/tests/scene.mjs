@@ -76,8 +76,15 @@ export async function closePalette(page) {
  * beginning of what it is about, for an action that many things have.
  */
 export async function command(page, label, where = "") {
-  await page.press("p", ["Ctrl", "Shift"]);
-  await page.waitFor(`document.activeElement?.id === 'palette-input'`, 3000, "action input focused");
+  // Right after the page has loaded, the first key can come before the window
+  // listens for keys. A user would press again, and so does this.
+  const isOpen = `document.activeElement?.id === 'palette-input'`;
+  for (let attempt = 1; !(await page.eval(isOpen)); attempt++) {
+    await page.press("p", ["Ctrl", "Shift"]);
+    await page.waitFor(isOpen, 1500, "action input focused").catch((error) => {
+      if (attempt === 3) throw error;
+    });
+  }
   await page.type(`${label} ${where}`.trim());
   // Others can have the same words; move down to the one asked for.
   const position = await page.waitFor(
