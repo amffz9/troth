@@ -94,6 +94,12 @@ func notReading(statement Statement) (Finding, bool) {
 	if statement.First == "SET" {
 		return badSetting(statement)
 	}
+	// A statement can begin like one that reads and still change something:
+	// END CONVERSATION, or IF ... DISABLE TRIGGER, where no word of its own
+	// begins the second statement.
+	if statement.MayChange() {
+		return at(first, "This statement can change something on the server, so it is not sent to a read-only database."), true
+	}
 	return Finding{}, false
 }
 
@@ -141,7 +147,7 @@ func (s Statement) MayChange() bool {
 		return false
 	case len(s.Tokens) == 2 && s.Tokens[1].IsOp(":"): // the place that a GOTO names
 		return false
-	case s.Is("BEGIN", "END", "WAITFOR", "IF", "WHILE") && s.Has("CONVERSATION", "RECEIVE", "SEND"):
+	case s.Is("BEGIN", "END", "WAITFOR", "IF", "WHILE") && s.Has("CONVERSATION", "DIALOG", "RECEIVE", "SEND"):
 		return true // the messages of Service Broker are data too
 	}
 	return s.Has(changing...) || !starters[s.First] // a procedure can be called without EXEC

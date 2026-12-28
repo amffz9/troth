@@ -70,11 +70,15 @@ type scanned struct {
 // lock taken on the rows read.
 func (s scanned) scan(tokens []Token) (Finding, bool) {
 	for i, token := range tokens {
+		calls := i+1 < len(tokens) && tokens[i+1].IsOp("(")
+		// "set_config"(...) calls the same function as set_config(...).
+		if token.Kind == Quoted && calls && s.functions[strings.ToUpper(token.Name)] {
+			return at(token, "%s changes something on the server, so it is not sent to a read-only database.", token.Name), true
+		}
 		if token.Kind != Word {
 			continue
 		}
 		word := strings.ToUpper(token.Text)
-		calls := i+1 < len(tokens) && tokens[i+1].IsOp("(")
 		switch {
 		case s.functions[word] && calls:
 			return at(token, "%s changes something on the server, so it is not sent to a read-only database.", token.Text), true

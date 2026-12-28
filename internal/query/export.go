@@ -230,12 +230,16 @@ func (held heldCopy) insertTarget(typed string) (string, []insertColumn, bool, e
 		return table, columns, false, nil
 	}
 	identity := false
-	seen := map[string]bool{}
+	seen := map[*m.OutlineColumn]bool{} // a column that was selected twice goes in once
 	for i, column := range held.origin.columns {
-		if column == nil || seen[strings.ToLower(column.Name)] || (held.origin.columnFixed(column) != "" && !column.Identity) {
+		if column == nil {
+			// Left out silently, its values would be missing from every row.
+			return "", nil, false, fmt.Errorf("column %d of the result, %s, has another name than a column of the table, so an INSERT cannot say where it belongs; select it under its own name", i+1, held.columns[i].Name)
+		}
+		if seen[column] || (held.origin.columnFixed(column) != "" && !column.Identity) {
 			continue
 		}
-		seen[strings.ToLower(column.Name)] = true
+		seen[column] = true
 		identity = identity || column.Identity
 		columns = append(columns, insertColumn{at: i, name: column.Name})
 	}

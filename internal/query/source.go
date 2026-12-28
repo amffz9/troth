@@ -111,6 +111,9 @@ func sourceOf(statement sqltext.Statement, columns []m.QueryColumn, in where) (*
 		return nil, why
 	}
 	shown := objectShown(object.Schema, object.Name)
+	if twin := capitalsTwin(outline); twin != "" {
+		return nil, fmt.Sprintf("%s has columns whose names differ only in capitals (%s), so Troth cannot tell which of them the result holds.", shown, twin)
+	}
 	found := &origin{database: neighbour.Name, view: api.ResultSource{Database: neighbour.ID, DatabaseName: neighbour.Name, Object: object}, dialect: in.target.dialect()}
 	var mapped []*m.OutlineColumn
 	for _, item := range reading.Blocks[0].Items {
@@ -137,7 +140,38 @@ func sourceOf(statement sqltext.Statement, columns []m.QueryColumn, in where) (*
 	found.view.Key = keyIn(outline, found.view.Columns)
 	found.links, found.view.Links = linksOf(in.held[neighbour.ID].Names, object, found.view.Columns)
 	found.view.Fixed = fixedWhy(object, found.view.Key, neighbour, in.target)
+	if found.view.Fixed == "" {
+		found.view.Fixed = in.unprovenWhy(source, object)
+	}
 	return found, ""
+}
+
+// unprovenWhy says why a table that was found is still not proven to be the
+// one the server read. A PostgreSQL session looks a bare name up along its
+// search_path, which a statement can change and which a temporary table of
+// the same name comes before; Troth does not read either. So the rows of a
+// table written without its schema are shown but not changed: the change
+// could reach the table of that name in another schema.
+func (in where) unprovenWhy(source *sqltext.Source, object m.Object) string {
+	if in.target.dialect().Text() != sqltext.PostgreSQL || len(source.Parts) > 1 {
+		return ""
+	}
+	return fmt.Sprintf("The SELECT names %s without its schema, and which table that is depends on this session's search_path. Write %s to change its rows.",
+		object.Name, objectShown(object.Schema, object.Name))
+}
+
+// capitalsTwin returns two column names of a table that differ only in
+// capitals, as "Code and code", or "".
+func capitalsTwin(outline m.Outline) string {
+	seen := map[string]string{}
+	for _, column := range outline.Columns {
+		folded := strings.ToLower(column.Name)
+		if other, ok := seen[folded]; ok && other != column.Name {
+			return other + " and " + column.Name
+		}
+		seen[folded] = column.Name
+	}
+	return ""
 }
 
 // onlySource returns the one table of a plain SELECT.
@@ -199,6 +233,9 @@ func (in where) find(parts []string) (Neighbour, m.Object, m.Outline, string) {
 	}
 	for _, schema := range schemas {
 		if object, ok := objectNamed(held.Names, schema, name); ok {
+			if twins := objectsNamedAlike(held.Names, object); twins > 1 {
+				return neighbour, m.Object{}, m.Outline{}, fmt.Sprintf("%s has %d objects whose names differ from %s only in capitals, so Troth cannot tell which of them the SELECT reads.", neighbour.Name, twins, written)
+			}
 			if object.Key.Class != m.ClassTable && object.Key.Class != m.ClassView {
 				return neighbour, m.Object{}, m.Outline{}, fmt.Sprintf("%s is a %s, not a table or a view.", written, object.Key.Class)
 			}
@@ -225,6 +262,18 @@ func objectNamed(names *m.NamesAndEdges, schema, name string) (m.Object, bool) {
 		return m.Object{}, false
 	}
 	return close[0], true
+}
+
+// objectsNamedAlike counts the objects of a schema whose names are that
+// object's but for capitals, itself included.
+func objectsNamedAlike(names *m.NamesAndEdges, object m.Object) int {
+	alike := 0
+	for _, other := range names.Objects {
+		if strings.EqualFold(other.Name, object.Name) && strings.EqualFold(other.Schema, object.Schema) {
+			alike++
+		}
+	}
+	return alike
 }
 
 // itemColumns returns the table's columns that one entry of the select list
