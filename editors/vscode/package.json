@@ -1,7 +1,7 @@
 {
   "name": "troth",
   "displayName": "Troth",
-  "description": "Names from the database a folder is bound to in Troth: completion, hover and definition for SQL files and SQL in PHP strings.",
+  "description": "Complete table and column names, inspect schema details, and jump to definitions in SQL files and PHP strings. Requires Troth Desktop.",
   "version": "0.1.0",
   "publisher": "troth",
   "license": "MIT",

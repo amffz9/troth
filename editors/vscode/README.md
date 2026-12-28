@@ -1,6 +1,18 @@
 # Troth for VS Code
 
-Names from the database a folder is bound to in Troth: completion, hover and go to definition for `.sql` files and for SQL inside ordinary PHP strings. The extension is a thin client. Troth holds the catalog, the approvals and every rule; the extension never connects to a database, never sends anything over the network, and writes nothing into your workspace.
+**Complete table and column names as you write SQL, even inside PHP strings.** Troth uses the database you choose for your project or file.
+
+~~~php
+$sql = 'SELECT o.OrderDate FROM Orders AS o';
+~~~
+
+Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. Suggestions appear automatically inside PHP strings. In `.sql` files, run **Troth: Complete here** or enable `troth.suggestions.sql` for automatic suggestions.
+
+- **Explore your schema.** Hover over a name for details or use **Go to Definition** to inspect a table’s columns and keys.
+- **Work across databases.** Choose a default for a folder and override it for individual files.
+- **Check a query.** Preview the statement at the cursor in Troth Desktop without running it.
+
+**Requires Troth Desktop.** Desktop manages credentials and approvals. The extension works alongside other SQL extensions and writes nothing to your workspace.
 
 ## Install
 
@@ -24,7 +36,9 @@ The extension is a *workspace* extension (`extensionKind: ["workspace"]`) and mu
 3. In Troth, approve the request: a strip at the top of the window says that an editor waits; **Review in Settings** opens the **Editors** section, where you choose the connection and database for the folder. Nothing is approved from the editor.
 4. The status bar becomes, for example, `Troth · Local SQL / Billing · Read-only`.
 
-A shared `.troth/scope.toml` in the folder can map paths to targets; the extension sends its content to Troth when it opens and whenever it changes. Changed rules must be reviewed in Troth before they take effect.
+Each file uses one connection. For example, you can use SQL Server for the project and MySQL for a particular file with **Bind this file...**. All SQL strings in that file use the same connection. Use **Explain target for this file** to check which database applies.
+
+For shared folder rules, use `.troth/scope.toml`. The extension sends the rules to Desktop when the folder opens and whenever they change. Review changes in Desktop before they take effect.
 
 ## What the status bar says
 

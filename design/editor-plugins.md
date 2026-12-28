@@ -1,5 +1,7 @@
 # Troth for JetBrains and VS Code
 
+See the [extension roadmap](standalone-extensions.md) for offline highlighting, bundled language support and a shorter Desktop approval flow. Independent database access remains an open decision.
+
 Proposed companion plugins. This restores the editor workflows from v2.2 §§1.2 and 7, subject to v2.3 §10.4. The first deliverable is an editor experiment. All host integration choices below need verification in real installations.
 
 ## The experience

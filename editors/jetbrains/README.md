@@ -1,8 +1,20 @@
 # Troth for JetBrains IDEs
 
-Names from the database a folder is bound to in Troth: completion, hover and Go to Declaration for `.sql` files and for SQL inside ordinary PHP strings (single and double quotes, heredoc, nowdoc). Made for PhpStorm; the base plugin also loads in IDEs without PHP support, for `.sql` files.
+**Complete table and column names as you write SQL, even inside PHP strings.** Troth uses the database you choose for your project or file.
 
-The plugin is a thin client. Troth holds the catalog, the approvals and every rule. The plugin never connects to a database, sends nothing over the network, writes nothing into your project, changes no IDE-wide settings and logs no document text. It does not need the Database Tools plugin or any paid feature, and it works beside it.
+~~~php
+$sql = 'SELECT o.OrderDate FROM Orders AS o';
+~~~
+
+In PhpStorm, replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. Suggestions work inside single and double quotes, heredoc and nowdoc. You can also use Troth in `.sql` files in IDEs without PHP support.
+
+- **Explore your schema.** Hover over a name for details or use **Go to Declaration** to inspect its definition.
+- **Work across databases.** Choose a default for a folder and override it for individual files.
+- **Check a query.** Preview the statement at the caret in Troth Desktop without running it.
+
+**Requires Troth Desktop.** Database Tools is optional. If you already use its SQL suggestions, choose **Troth: Complete Here** whenever you want suggestions from Troth.
+
+The plugin sends open document text to Troth locally. It never logs that text, writes to your project, connects to a database or changes IDE-wide settings. Desktop manages credentials and approvals.
 
 ## Install
 
@@ -16,7 +28,9 @@ The plugin is a thin client. Troth holds the catalog, the approvals and every ru
 3. In Troth, approve the request under **Settings › Editors** and choose the connection and database. Nothing is approved from the IDE.
 4. The status bar becomes, for example, `Troth · Billing ▾`.
 
-A shared `.troth/scope.toml` can map paths to targets. The plugin sends its content to Troth when the project opens and whenever it changes; changed rules must be reviewed in Troth.
+Each file uses one connection. For example, you can use SQL Server for the project and MySQL for a particular file with **Bind This File…**. All SQL strings in that file use the same connection. Use **Explain Target** to check which database applies.
+
+For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to Desktop when the project opens and whenever they change. Review changes in Desktop before they take effect.
 
 ## Completion
 

@@ -3,13 +3,20 @@
   <name>Troth</name>
   <vendor>Troth</vendor>
   <description><![CDATA[
-    <p>Names from the database a folder is bound to in Troth, the desktop database tool:
-    completion, hover and go to definition in SQL files and in ordinary PHP strings.</p>
-    <p>The plugin starts <code>troth editor</code> and speaks LSP to it. Troth never runs anything
-    for the editor and never sends anything to a database server because of it. No credentials,
-    no network, nothing written into the project.</p>
-    <p>Needs no Database Tools and works beside them: choose in Settings | Tools | Troth who supplies
-    automatic SQL suggestions, and use <b>Troth: Complete Here</b> to ask Troth only.</p>
+    <p>Complete table and column names as you write SQL, even inside PHP strings.
+    Troth uses the database you choose for your project or file.</p>
+    <ul>
+      <li><b>Find the right column.</b> Type <code>o.</code> in a query that uses
+      <code>Orders AS o</code> to see columns from Orders.</li>
+      <li><b>Explore your schema.</b> Hover over a name for details or use
+      <b>Go to Declaration</b> to inspect its definition.</li>
+      <li><b>Check a query.</b> Preview the statement at the caret in Troth Desktop
+      without running it.</li>
+    </ul>
+    <p><b>Requires Troth Desktop.</b> Start the app, choose <b>Tools &gt; Troth &gt; Bind Folder</b>
+    in your IDE, then approve the database in Desktop. Credentials stay in Desktop.</p>
+    <p>Works with or without Database Tools. Use <b>Troth: Complete Here</b> in SQL files.
+    PHP support enables automatic suggestions inside PHP strings.</p>
   ]]></description>
 
   <depends>com.intellij.modules.platform</depends>
