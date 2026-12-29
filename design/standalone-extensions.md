@@ -81,15 +81,15 @@ Only report unknown names on current, complete coverage for the relevant scope. 
 
 ## Where milestones 1–4 stand
 
-Built and tested, not yet released (the released version is 0.5.1; plugin builds are 0.2.0):
+Released with Troth 0.6.0 (plugins 0.2.0):
 
 | Milestone | State | What was left out |
 |---|---|---|
-| 1. Highlighting | Done in both editors, from text alone. | |
+| 1. Highlighting | Done in both editors, from text alone, in SQL files and in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go. | |
 | 2. Bundled helper | Done. `troth-editor` is 4.1–4.8 MB per platform, six platforms in each plugin; the VS Code package is 11 MB. | Signing of the helper on macOS and Windows. |
 | 3. Local completion | Done: keywords, types and each engine's built-in functions with no database. | |
-| 4a. Connect a folder | Done: **Connect Folder…** starts Troth, files the request, and Troth comes forward at the approval, where a closed connection can be opened and a new one added. | Install guidance when Troth is not installed at all; a status text that counts further databases. |
-| 4b. Many databases | Search, **Tick all shown** and **Clear all shown** in the approval. | Changing an approved folder's databases in place (today: remove the folder and connect again, see [decisions](decisions.md#editors)); saved groups; pasting a list. |
+| 4a. Connect a folder | Done: **Connect Folder…** starts Troth, files the request, and Troth comes forward at the approval, where a closed connection can be opened and a new one added. | A status text that counts further databases. |
+| 4b. Many databases | Search, **Tick all shown** and **Clear all shown** in the approval; **Change…** gives an approved folder other databases in place; saved groups. | Pasting a list. |
 | 4c. Colours and warnings | Tables and columns the database has are coloured; names it lacks are warned of, only where the names are fully known. | Quick fixes; colours for aliases, parameters and functions. |
 
 The link reconnects by itself: the helper looks for Troth every second and offers everything from the start, so neither editor is restarted when Troth comes or goes.

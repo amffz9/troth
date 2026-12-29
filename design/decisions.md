@@ -72,7 +72,7 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **An editor may take its own access away.** `troth/disconnectFolder` revokes the folder's grant and drops its requests at once, without asking in Troth: removing access cannot widen anything. It can name only the editor's own workspace folders.
 
-**The folder default is chosen once.** The Editors settings can set and clear aliases and file overrides, accept changed rules and remove a folder, but not change a folder's default database; remove the folder and let the editor ask again. A request is shown as a strip above the page, not a dialog, and "Later" puts it away until another one comes.
+**Databases change in place.** The Editors settings change the databases of a folder, an alias and a file with Change…, set and clear aliases and file overrides, accept changed rules and remove a folder. Groups of databases are the window's own, a copy to tick from; they approve nothing. A request is shown as a strip above the page, not a dialog, and "Later" puts it away until another one comes.
 
 **Busy is refused, not queued.** An editor gets at most 8 requests answered at a time, as MCP does; the ninth is refused at once (-32803) rather than waiting, so a runaway client holds neither goroutines nor its own cancellations behind a queue. Documents beyond 512 or 64 MiB together are forgotten, as one Troth and the editor disagree about.
 

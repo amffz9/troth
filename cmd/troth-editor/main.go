@@ -15,7 +15,7 @@ import (
 )
 
 // version is Troth's, the same as in cmd/troth/main.go (RELEASING.md).
-const version = "0.5.1"
+const version = "0.6.0"
 
 // instance is the name the desktop program runs under (cmd/troth/main.go).
 const instance = "troth"
