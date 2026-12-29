@@ -34,6 +34,10 @@ func (r *recorder) RevokeEditorGrant(_ context.Context, root string) error {
 	return r.note("RevokeEditorGrant", root)
 }
 
+func (r *recorder) SetEditorTarget(_ context.Context, root string, target api.EditorTarget) (api.EditorGrant, error) {
+	return api.EditorGrant{Root: "SetEditorTarget"}, r.note("SetEditorTarget", root, target.Profile, target.Database, target.Also)
+}
+
 func (r *recorder) SetEditorAlias(_ context.Context, root, alias string, target *api.EditorTarget) (api.EditorGrant, error) {
 	return api.EditorGrant{Root: "SetEditorAlias"}, r.note("SetEditorAlias", root, alias, target != nil)
 }
@@ -55,6 +59,7 @@ func init() {
 		"approveEditorRequest":  {args: `{"request":"r1","target":{"profile":"p","database":"d","also":["e"]}}`, call: "ApproveEditorRequest(r1, p, d, [e])", reply: `"root":"ApproveEditorRequest"`, fails: true},
 		"dismissEditorRequest":  {args: `{"request":"r1"}`, call: "DismissEditorRequest(r1)", fails: true},
 		"revokeEditorGrant":     {args: `{"root":"local:c:/w"}`, call: "RevokeEditorGrant(local:c:/w)", fails: true},
+		"setEditorTarget":       {args: `{"root":"local:c:/w","target":{"profile":"p","database":"d","also":["e"]}}`, call: "SetEditorTarget(local:c:/w, p, d, [e])", reply: `"root":"SetEditorTarget"`, fails: true},
 		"setEditorAlias":        {args: `{"root":"local:c:/w","alias":"billing","target":null}`, call: "SetEditorAlias(local:c:/w, billing, false)", reply: `"root":"SetEditorAlias"`, fails: true},
 		"setEditorFileOverride": {args: `{"root":"local:c:/w","file":"a.sql","target":{"profile":"p","database":"d","also":[]}}`, call: "SetEditorFileOverride(local:c:/w, a.sql, true)", reply: `"root":"SetEditorFileOverride"`, fails: true},
 		"reviewEditorRules":     {args: `{"root":"local:c:/w","fingerprint":"f1"}`, call: "ReviewEditorRules(local:c:/w, f1)", reply: `"root":"ReviewEditorRules"`, fails: true},
@@ -71,7 +76,7 @@ func TestEditorCallsWithoutTheLink(t *testing.T) {
 	if problem != "" || view.Off != editorsOff || view.Requests == nil || view.Grants == nil {
 		t.Fatalf("editors without the link: %+v %q", view, problem)
 	}
-	for _, name := range []string{"approveEditorRequest", "dismissEditorRequest", "revokeEditorGrant", "setEditorAlias", "setEditorFileOverride", "reviewEditorRules"} {
+	for _, name := range []string{"approveEditorRequest", "dismissEditorRequest", "revokeEditorGrant", "setEditorTarget", "setEditorAlias", "setEditorFileOverride", "reviewEditorRules"} {
 		if reply := bridge.Invoke(context.Background(), name, nil); reply.Error != editorsOff || reply.Value != nil {
 			t.Errorf("%s without the link: %+v", name, reply)
 		}

@@ -519,6 +519,16 @@ func (s *Server) edit(root string, change func(g *grant) error) (api.EditorGrant
 	return view, nil
 }
 
+func (s *Server) SetEditorTarget(ctx context.Context, root string, target api.EditorTarget) (api.EditorGrant, error) {
+	if err := s.checkTargetExists(target); err != nil {
+		return api.EditorGrant{}, err
+	}
+	return s.edit(root, func(g *grant) error {
+		g.target = cloneTarget(target)
+		return nil
+	})
+}
+
 func (s *Server) SetEditorAlias(ctx context.Context, root, alias string, target *api.EditorTarget) (api.EditorGrant, error) {
 	if !validAlias(alias) {
 		return api.EditorGrant{}, errors.New("an alias has letters, digits, '-', '_' and '.' only")

@@ -33,6 +33,9 @@ type Editors interface {
 	// RevokeEditorGrant ends a grant. Editors lose its names at once, and
 	// answers still being worked out are dropped.
 	RevokeEditorGrant(ctx context.Context, root string) error
+	// SetEditorTarget changes the default target of an approved root. Its
+	// aliases, file overrides and reviewed rules stay.
+	SetEditorTarget(ctx context.Context, root string, target EditorTarget) (EditorGrant, error)
 	// SetEditorAlias binds an alias of .troth/scope.toml to a target, or
 	// removes it when target is nil.
 	SetEditorAlias(ctx context.Context, root, alias string, target *EditorTarget) (EditorGrant, error)

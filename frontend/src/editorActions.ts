@@ -79,6 +79,16 @@ export async function revokeGrant(grant: EditorGrant) {
     say(`Editors no longer get names for ${grant.rootLabel}.`, { about: "editors" });
 }
 
+/** Gives an approved folder another database, or other further ones. */
+export async function setTarget(grant: EditorGrant, target: EditorTarget): Promise<boolean> {
+  const done = await change("Changing the folder's databases", "setEditorTarget", {
+    root: grant.root,
+    target,
+  });
+  if (done) say(`${grant.rootLabel} gets names from ${targetWords(target)}.`, { about: "editors" });
+  return done;
+}
+
 export const setAlias = (grant: EditorGrant, alias: string, target: EditorTarget | null) =>
   change(target ? "Binding the alias" : "Clearing the alias", "setEditorAlias", {
     root: grant.root,

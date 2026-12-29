@@ -37,6 +37,10 @@ type (
 	editorRootArgs struct {
 		Root string `json:"root"`
 	}
+	editorTargetArgs struct {
+		Root   string            `json:"root"`
+		Target *api.EditorTarget `json:"target"`
+	}
 	editorAliasArgs struct {
 		Root   string            `json:"root"`
 		Alias  string            `json:"alias"`
@@ -72,6 +76,12 @@ func init() {
 	})
 	methods["revokeEditorGrant"] = withEditors(func(ctx context.Context, e api.Editors, args editorRootArgs) (any, error) {
 		return nil, e.RevokeEditorGrant(ctx, args.Root)
+	})
+	methods["setEditorTarget"] = withEditors(func(ctx context.Context, e api.Editors, args editorTargetArgs) (any, error) {
+		if args.Target == nil {
+			return nil, errors.New("choose a database for the folder")
+		}
+		return e.SetEditorTarget(ctx, args.Root, *args.Target)
 	})
 	methods["setEditorAlias"] = withEditors(func(ctx context.Context, e api.Editors, args editorAliasArgs) (any, error) {
 		return e.SetEditorAlias(ctx, args.Root, args.Alias, args.Target)

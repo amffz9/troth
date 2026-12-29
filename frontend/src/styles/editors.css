@@ -61,6 +61,17 @@
   padding: 2px 0;
   overflow-wrap: anywhere;
 }
+.editors-bindings .actions {
+  flex: none;
+}
+.editors-bindings li.changing {
+  display: grid;
+  gap: 8px;
+}
+.editors-change {
+  display: grid;
+  gap: 8px;
+}
 .editors-missing {
   color: var(--warn);
 }

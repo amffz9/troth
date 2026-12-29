@@ -13,8 +13,10 @@ import {
   revokeGrant,
   setAlias,
   setOverride,
+  setTarget,
   targetWords,
 } from "./editorActions";
+import { deleteGroup, groupsOf, saveGroup } from "./databasegroups";
 import { Choice, Group, SelectField, TextField } from "./formfields";
 import type { State } from "./store";
 import { dateTime, hhmm, vis } from "./text";
@@ -161,24 +163,30 @@ function GrantItem(props: { grant: EditorGrant; conns: ConnectionView[] }) {
         Approved {dateTime(grant.approved)} for <T text={grant.client || "an editor without a name"} />.
       </p>
       {grant.changed && <RulesChanged grant={grant} />}
-      <dl class="editors-facts">
-        <dt>Folder default</dt>
-        <dd>
-          <T text={targetWords(grant.target)} />
-        </dd>
-      </dl>
+      <h4 class="editors-subhead">Folder default</h4>
+      <ul class="editors-bindings" aria-label={`Default of ${vis(grant.rootLabel)}`}>
+        <Binding
+          id={`default-${grant.root}`}
+          about={grant.rootLabel}
+          target={grant.target}
+          conns={props.conns}
+          onChange={(target) => setTarget(grant, target)}
+        />
+      </ul>
       <h4 class="editors-subhead">Aliases of the rule file</h4>
       {aliases.length || unbound.length ? (
         <ul class="editors-bindings" aria-label={`Aliases of ${vis(grant.rootLabel)}`}>
           {aliases.map(([alias, target]) => (
-            <li key={alias}>
-              <span>
-                <T text={alias} />: <T text={targetWords(target)} />
-              </span>
-              <Btn about={`alias ${alias}`} onClick={() => void setAlias(grant, alias, null)}>
-                Clear
-              </Btn>
-            </li>
+            <Binding
+              key={alias}
+              id={`alias-${grant.root}-${alias}`}
+              name={alias}
+              about={`alias ${alias}`}
+              target={target}
+              conns={props.conns}
+              onChange={(chosen) => setAlias(grant, alias, chosen)}
+              onClear={() => void setAlias(grant, alias, null)}
+            />
           ))}
           {unbound.map((alias) => (
             <li key={alias}>
@@ -206,14 +214,16 @@ function GrantItem(props: { grant: EditorGrant; conns: ConnectionView[] }) {
       {overrides.length ? (
         <ul class="editors-bindings" aria-label={`Files of ${vis(grant.rootLabel)}`}>
           {overrides.map(([file, target]) => (
-            <li key={file}>
-              <span>
-                <T text={file} />: <T text={targetWords(target)} />
-              </span>
-              <Btn about={file} onClick={() => void setOverride(grant, file, null)}>
-                Clear
-              </Btn>
-            </li>
+            <Binding
+              key={file}
+              id={`file-${grant.root}-${file}`}
+              name={file}
+              about={file}
+              target={target}
+              conns={props.conns}
+              onChange={(chosen) => setOverride(grant, file, chosen)}
+              onClear={() => void setOverride(grant, file, null)}
+            />
           ))}
         </ul>
       ) : (
@@ -248,6 +258,73 @@ function GrantItem(props: { grant: EditorGrant; conns: ConnectionView[] }) {
       </div>
     </li>
   );
+}
+
+/**
+ * What a folder, an alias or a file is bound to, with Change… to choose other
+ * databases in place. Nothing changes until Save.
+ */
+function Binding(props: {
+  id: string;
+  name?: string;
+  about: string;
+  target: EditorTarget;
+  conns: ConnectionView[];
+  onChange: (target: EditorTarget) => Promise<boolean>;
+  onClear?: () => void;
+}) {
+  const [draft, setDraft] = useState<EditorTarget | undefined>(undefined);
+  const save = async () => {
+    if (draft && (await props.onChange(draft))) setDraft(undefined);
+  };
+  return (
+    <li class={draft ? "editors-binding changing" : "editors-binding"}>
+      <span>
+        {props.name && (
+          <>
+            <T text={props.name} />:{" "}
+          </>
+        )}
+        <T text={targetWords(props.target)} />
+      </span>
+      {draft ? (
+        <div class="editors-change" role="group" aria-label={`Change: ${vis(props.about)}`}>
+          <TargetPicker id={props.id} target={draft} conns={props.conns} onChange={setDraft} />
+          <div class="actions">
+            <Btn cls="primary" about={props.about} disabled={!draft.database} onClick={() => void save()}>
+              Save
+            </Btn>
+            <Btn about={props.about} onClick={() => setDraft(undefined)}>
+              Cancel
+            </Btn>
+          </div>
+        </div>
+      ) : (
+        <div class="actions">
+          <Btn about={props.about} onClick={() => setDraft(stillThere(props.target, props.conns))}>
+            Change…
+          </Btn>
+          {props.onClear && (
+            <Btn about={props.about} onClick={props.onClear}>
+              Clear
+            </Btn>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The target without databases its open connection no longer has: they could not be saved, or unticked. */
+function stillThere(target: EditorTarget, conns: ConnectionView[]): EditorTarget {
+  const databases = conns.find((one) => one.profile.id === target.profile)?.databases ?? [];
+  if (!databases.length) return target; // not open: what it has is not known
+  const has = (id: string) => databases.some((database) => database.id === id);
+  return {
+    ...target,
+    database: has(target.database) ? target.database : "",
+    also: (target.also ?? []).filter(has),
+  };
 }
 
 /** "Rules changed — review": what the new rule file changes, and accepting it. */
@@ -408,6 +485,7 @@ function TargetPicker(props: {
           id={props.id}
           others={others}
           chosen={also}
+          target={target}
           onChange={(ids) => props.onChange({ ...target, also: ids })}
         />
       )}
@@ -427,6 +505,7 @@ function FurtherDatabases(props: {
   id: string;
   others: DatabaseView[];
   chosen: Set<string>;
+  target: EditorTarget;
   onChange: (ids: string[]) => void;
 }) {
   const [sought, setSought] = useState("");
@@ -441,6 +520,9 @@ function FurtherDatabases(props: {
   return (
     <div class="choices editors-also" role="group" aria-label="Further databases">
       <span class="label">Further databases its names may use, written in full</span>
+      {others.length > 1 && (
+        <SavedGroups id={props.id} target={props.target} others={others} onChange={props.onChange} />
+      )}
       {isMany && (
         <div class="editors-also-tools">
           <TextField
@@ -470,6 +552,64 @@ function FurtherDatabases(props: {
           />
         ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Sets of databases kept under a name, to tick them together for another
+ * folder. Choosing one replaces the ticks; it is a copy, so changing a group
+ * later changes no approved folder.
+ */
+function SavedGroups(props: {
+  id: string;
+  target: EditorTarget;
+  others: DatabaseView[];
+  onChange: (ids: string[]) => void;
+}) {
+  const [name, setName] = useState("");
+  const [chosen, setChosen] = useState("");
+  const { profile, database } = props.target;
+  const groups = groupsOf(profile);
+  const ticked = props.target.also ?? [];
+  const use = (wanted: string) => {
+    setChosen(wanted);
+    const group = groups.find((one) => one.name === wanted);
+    if (group)
+      props.onChange(props.others.filter((one) => group.databases.includes(one.id)).map((one) => one.id));
+  };
+  const save = () => {
+    saveGroup({ profile, name: name.trim(), databases: [database, ...ticked] });
+    setChosen(name.trim());
+    setName("");
+  };
+  const remove = () => {
+    deleteGroup(profile, chosen);
+    setChosen("");
+  };
+  return (
+    <div class="editors-also-tools editors-groups" role="group" aria-label="Saved groups">
+      {groups.length > 0 && (
+        <SelectField
+          id={`${props.id}-group`}
+          label="Saved group"
+          value={groups.some((one) => one.name === chosen) ? chosen : ""}
+          options={[
+            { value: "", label: "Choose…" },
+            ...groups.map((one) => ({ value: one.name, label: vis(one.name) })),
+          ]}
+          onChange={use}
+        />
+      )}
+      {groups.some((one) => one.name === chosen) && (
+        <Btn about={vis(chosen)} onClick={remove}>
+          Delete group
+        </Btn>
+      )}
+      <TextField id={`${props.id}-group-name`} label="Name for a group" value={name} onInput={setName} />
+      <Btn disabled={!name.trim() || !ticked.length} onClick={save}>
+        Save as group
+      </Btn>
     </div>
   );
 }

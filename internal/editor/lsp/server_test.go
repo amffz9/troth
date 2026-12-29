@@ -62,6 +62,37 @@ func TestPendingRequestsBoundedAndExpiring(t *testing.T) {
 	}
 }
 
+// The databases of an approved folder change in place: what else is set of it
+// stays, and its revision advances, so that answers worked out for the old
+// database are dropped.
+func TestSetEditorTarget(t *testing.T) {
+	ctx := context.Background()
+	const root = "local:/work/shop"
+	srv := newTestServer(t, shopStub(), false)
+	if _, err := srv.SetEditorTarget(ctx, root, billing); err == nil {
+		t.Fatal("a folder that is not approved got a database")
+	}
+	id, _ := scope.ParseRootIdentity(root)
+	if _, err := srv.ApproveEditorRequest(ctx, srv.ask(id, "Zed", ""), billing, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, err := srv.SetEditorAlias(ctx, root, "billing", &billing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := srv.SetEditorTarget(ctx, root, api.EditorTarget{Profile: "p1", Database: "a1", Also: []m.DatabaseID{"b1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Target.Database != "a1" || len(after.Target.Also) != 1 || after.Aliases["billing"].Database != "b1" ||
+		!after.Approved.Equal(before.Approved) || after.Revision <= before.Revision {
+		t.Fatalf("changed from %+v to %+v", before, after)
+	}
+	if _, err := srv.SetEditorTarget(ctx, root, api.EditorTarget{Profile: "p1", Database: "nope"}); err == nil {
+		t.Fatal("changed to a database Troth does not have")
+	}
+}
+
 // Grants are written beside state.json and read back by the next run; events
 // tell the window; a damaged file turns the link off and is left alone.
 func TestGrantsPersistAndNotify(t *testing.T) {

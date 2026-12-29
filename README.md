@@ -243,7 +243,9 @@ choose the connection, the database and any further databases of the same
 connection, or dismiss the request. Approved folders are listed there with
 their database, the aliases of their `.troth/scope.toml`, files that have a
 database of their own, and a changed rule file to review before the folder
-gets names again. Removing a folder, there or with "Disconnect this folder"
+gets names again. **Change…** gives a folder, an alias
+or a file other databases in place, and databases that are often used together
+can be saved as a group and ticked at once. Removing a folder, there or with "Disconnect this folder"
 in the editor, takes its names away at once. Approvals are kept in
 `editor-grants.json` in the settings folder.
 

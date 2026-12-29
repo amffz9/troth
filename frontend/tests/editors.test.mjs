@@ -133,6 +133,63 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
     await choose(`${request}.querySelector('select[id$=-connection]')`, "shop-dev");
   });
 
+  it("changes an approved folder's databases in place, and only on Save", async () => {
+    const shop = "C:\\work\\shop";
+    const change = `${grant(shop)}.querySelector('.editors-change')`;
+    const press = (label) =>
+      page.eval(
+        `[...${grant(shop)}.querySelectorAll('.btn')].find(b => b.textContent === '${label}').click()`,
+      );
+    await press("Change…");
+    await page.waitFor(`!!${change}`, 3000, "the choice");
+    await choose(`${change}.querySelector('select[id$=-database]')`, "Reports");
+    await press("Cancel");
+    await page.waitFor(`!${change}`, 3000, "the choice put away");
+    assert.match(await grantText(shop), /shop-dev › Billing, also Archive/);
+
+    await press("Change…");
+    await choose(`${change}.querySelector('select[id$=-database]')`, "Reports");
+    await press("Save");
+    await page.waitFor(
+      `${grant(shop)}.textContent.includes('shop-dev › Reports, also Archive')`,
+      5000,
+      "the folder changed",
+    );
+    assert.ok(await page.eval(`!${change}`));
+  });
+
+  it("keeps ticked databases as a group and ticks them again from it", async () => {
+    const request = `document.querySelector('.editors-request')`;
+    const ticked = () =>
+      page.eval(
+        `[...${request}.querySelectorAll('.editors-also-list label')].filter(l => l.querySelector('input').checked).map(l => l.textContent.trim())`,
+      );
+    const tick = (name) =>
+      page.eval(
+        `[...${request}.querySelectorAll('.editors-also-list label')].find(l => l.textContent.trim() === '${name}').querySelector('input').click()`,
+      );
+    await choose(`${request}.querySelector('select[id$=-database]')`, "Billing");
+    await tick("Archive");
+    await page.waitFor(`${request}.querySelectorAll('.editors-also-list input:checked').length === 1`);
+    await page.eval(`${request}.querySelector('input[id$=-group-name]').focus()`);
+    await page.type("Billing and its archive");
+    await pressButton(page, ".editors-request .editors-groups .btn", "Save as group");
+    await page.waitFor(`!!${request}.querySelector('select[id$=-group]')`, 3000, "the group");
+    await tick("Archive");
+    await page.waitFor(`!${request}.querySelector('.editors-also-list input:checked')`);
+
+    // From the other database of the group, its first one is the further one.
+    await choose(`${request}.querySelector('select[id$=-database]')`, "Archive");
+    await choose(`${request}.querySelector('select[id$=-group]')`, "Choose…");
+    await choose(`${request}.querySelector('select[id$=-group]')`, "Billing and its archive");
+    await page.waitFor(`!!${request}.querySelector('.editors-also-list input:checked')`, 3000, "ticks");
+    assert.deepEqual(await ticked(), ["Billing"]);
+
+    await pressButton(page, ".editors-request .editors-groups .btn", "Delete group");
+    await page.waitFor(`!${request}.querySelector('select[id$=-group]')`, 3000, "no group");
+    assert.deepEqual(await ticked(), ["Billing"], "deleting a group unticks nothing");
+  });
+
   it("dismisses a request, and then nothing waits", async () => {
     await pressButton(page, ".editors-request .btn", "Dismiss");
     await page.waitFor(`!document.querySelector('.editors-request')`, 5000, "no request");
