@@ -4,13 +4,14 @@
 // about it. What each state means, and every refusal, comes from the program
 // (internal/editor/lsp).
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { connect } from "./connectionActions";
 import { DatabasePicker, TargetName } from "./databasepicker";
 import {
   approveRequest,
   dismissRequest,
   grantsOf,
+  missingPaths,
   requestsOf,
   requestWords,
   reviewRules,
@@ -28,6 +29,7 @@ import { dateTime, hhmm, vis } from "./text";
 import type {
   ConnectionView,
   EditorGrant,
+  EditorMissing,
   EditorPath,
   EditorRequest,
   EditorRule,
@@ -375,10 +377,34 @@ function ownName({ path, folder }: EditorPath, above?: string): string {
   return path.slice(above ? above.length + 1 : 0) + (folder ? "/" : "");
 }
 
+/** Looks at the disk for the files and folders with a database of their own, again after each change. */
+function useMissing(grant: EditorGrant): EditorMissing | undefined {
+  const [missing, setMissing] = useState<EditorMissing>();
+  const { root, revision } = grant;
+  const hasOwn = ownRows(grant).length > 0;
+  useEffect(() => {
+    let isCurrent = true;
+    if (!hasOwn) setMissing(undefined);
+    else void missingPaths(root).then((found) => isCurrent && setMissing(found));
+    return () => {
+      isCurrent = false;
+    };
+  }, [root, revision, hasOwn]);
+  return missing;
+}
+
 function OwnRows(props: { grant: EditorGrant; conns: ConnectionView[] }) {
   const { grant } = props;
+  const missing = useMissing(grant);
+  const isMissing = ({ path, folder }: EditorPath) =>
+    missing?.paths.some((one) => one.path === path && one.folder === folder);
   return (
     <>
+      {missing?.unchecked && (
+        <li class="field-hint">
+          Whether these files and folders are still there could not be checked. {missing.unchecked}
+        </li>
+      )}
       {ownRows(grant).map(({ path, target, name, depth }) => {
         const about = path.path === "." ? "the whole folder" : ownName(path);
         return (
@@ -387,7 +413,13 @@ function OwnRows(props: { grant: EditorGrant; conns: ConnectionView[] }) {
             icon={path.folder ? "folder" : "query"}
             name={name}
             depth={depth}
-            note={path.path === "." ? "chosen in the editor, instead of the above" : undefined}
+            note={
+              path.path === "." ? (
+                "chosen in the editor, instead of the above"
+              ) : isMissing(path) ? (
+                <span class="editors-missing">not there now; clear it if it is gone for good</span>
+              ) : undefined
+            }
           >
             <DatabasePicker
               id={`own-${grant.root}-${about}`}

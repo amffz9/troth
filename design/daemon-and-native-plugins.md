@@ -42,7 +42,7 @@ Needs no daemon. The menu offers the targets already approved for the root; anyt
 - [x] 1.1 A root keeps personal choices for its subfolders beside those for single files. A choice covers everything below the folder, by whole path parts (`reports` does not cover `reports-old`); the nearest folder wins.
 - [x] 1.2 Order, highest first: personal choice for the file; for the nearest folder; shared exact rule; shared glob; personal choice for the whole root; default of the root. As today, a winner that cannot be used gives no names; nothing lower is tried.
 - [x] 1.3 Explain Target names the winning folder and every candidate it beat.
-- [ ] 1.4 A choice belongs to a path. Settings › Editors lists those whose folder is gone, and says "could not be checked" where the disk or WSL distribution is not there. A choice is never moved or deleted by itself.
+- [x] 1.4 A choice belongs to a path. Settings › Editors lists those whose folder is gone, and says "could not be checked" where the disk or WSL distribution is not there. A choice is never moved or deleted by itself.
 - [x] 1.5 The grants file gets a new format version, written only once a folder choice needs it, under the single-owner lock; the old file is kept beside it before the new one replaces it. The demo's own file likewise.
 - [ ] 1.6 An older Troth refuses the new file and runs with its editor link off, as it does today with a warning in the log only. The release notes say how to go back, and what is lost by it: every change made since the conversion.
 

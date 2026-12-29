@@ -864,6 +864,12 @@ export interface EditorGrant {
   changed: EditorRulesChange | null;
   revision: number;
 }
+/** The files and folders with a database of their own that are not on disk now. */
+export interface EditorMissing {
+  paths: EditorPath[];
+  /** Why nothing could be looked at. */
+  unchecked?: string;
+}
 /** A file or folder of an approved folder, by its path inside it. */
 export interface EditorPath {
   path: string;

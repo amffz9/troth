@@ -17,6 +17,10 @@ func (r *recorder) EditorGrants(context.Context) []api.EditorGrant {
 	return []api.EditorGrant{{Root: "EditorGrants"}}
 }
 
+func (r *recorder) MissingEditorPaths(_ context.Context, root string) (api.EditorMissing, error) {
+	return api.EditorMissing{Unchecked: "MissingEditorPaths"}, r.note("MissingEditorPaths", root)
+}
+
 func (r *recorder) EditorRequests(context.Context) []api.EditorRequest {
 	_ = r.note("EditorRequests")
 	return []api.EditorRequest{{Root: "EditorRequests"}}
@@ -60,6 +64,7 @@ func (r *recorder) OnEditorOpen(func(api.EditorOpen)) (cancel func())      { ret
 func init() {
 	for name, c := range map[string]dispatchCase{
 		"editors":              {args: `null`, call: "EditorRequests(); EditorGrants()", reply: `"root":"EditorGrants"`},
+		"missingEditorPaths":   {args: `{"root":"local:c:/w"}`, call: "MissingEditorPaths(local:c:/w)", reply: `"unchecked":"MissingEditorPaths"`, fails: true},
 		"approveEditorRequest": {args: `{"request":"r1","target":{"profile":"p","database":"d","also":["e"]}}`, call: "ApproveEditorRequest(r1, p, d, [e])", reply: `"root":"ApproveEditorRequest"`, fails: true},
 		"dismissEditorRequest": {args: `{"request":"r1"}`, call: "DismissEditorRequest(r1)", fails: true},
 		"revokeEditorGrant":    {args: `{"root":"local:c:/w"}`, call: "RevokeEditorGrant(local:c:/w)", fails: true},

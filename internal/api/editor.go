@@ -18,6 +18,9 @@ import (
 type Editors interface {
 	// EditorGrants lists the approved roots.
 	EditorGrants(ctx context.Context) []EditorGrant
+	// MissingEditorPaths looks which files and folders of a root with a target
+	// of their own are gone. It reads the disk, unlike the other calls here.
+	MissingEditorPaths(ctx context.Context, root string) (EditorMissing, error)
 	// EditorRequests lists roots that an editor asked to use and that wait for
 	// the user. Requests are few (at most 16) and expire after 15 minutes.
 	EditorRequests(ctx context.Context) []EditorRequest
@@ -123,6 +126,13 @@ type EditorGrant struct {
 	Connected []string `json:"connected"`
 	// Revision advances with every change to the grant.
 	Revision uint64 `json:"revision"`
+}
+
+// EditorMissing are the files and folders of a grant that are not on disk.
+type EditorMissing struct {
+	Paths []EditorPath `json:"paths"`
+	// Unchecked says why nothing could be looked at, as a sentence.
+	Unchecked string `json:"unchecked,omitempty"`
 }
 
 type EditorRequestID string

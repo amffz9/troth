@@ -63,7 +63,8 @@ type Server struct {
 	closed    bool
 	grants    map[string]*grant
 	requests  []*request
-	seen      map[string]*seenRules // per root: the rule file editors sent last
+	look      func(name string) (isFolder bool, err error) // at the disk; the demo has a made-up one
+	seen      map[string]*seenRules                        // per root: the rule file editors sent last
 	sessions  map[*session]struct{}
 	revision  uint64 // advances with every change of any grant
 	nextID    int
@@ -104,7 +105,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, grants: grants, seen: map[string]*seenRules{}, sessions: map[*session]struct{}{},
+	s := &Server{cfg: cfg, grants: grants, look: isFolder, seen: map[string]*seenRules{}, sessions: map[*session]struct{}{},
 		subs: map[int]func(api.EditorEvent){}, openers: map[int]func(api.EditorOpen){}, revision: 1}
 	for _, g := range grants {
 		g.revision = s.revision

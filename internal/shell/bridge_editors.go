@@ -69,6 +69,9 @@ func init() {
 		}
 		return EditorsView{Requests: editors.EditorRequests(ctx), Grants: editors.EditorGrants(ctx)}, nil
 	})
+	methods["missingEditorPaths"] = withEditors(func(ctx context.Context, e api.Editors, args editorRootArgs) (any, error) {
+		return e.MissingEditorPaths(ctx, args.Root)
+	})
 	methods["approveEditorRequest"] = withEditors(func(ctx context.Context, e api.Editors, args approveEditorArgs) (any, error) {
 		if args.Target == nil {
 			return nil, errors.New("choose a database for the folder")

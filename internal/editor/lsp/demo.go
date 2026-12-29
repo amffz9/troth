@@ -2,6 +2,8 @@ package lsp
 
 import (
 	"context"
+	"io/fs"
+	"strings"
 
 	"troth/internal/api"
 	m "troth/internal/model"
@@ -37,9 +39,25 @@ func (s *Server) SeedDemo(profile m.ProfileID, billing, archive m.DatabaseID) er
 		}
 	}
 	s.sawRules(site, readRules(&changed))
+	s.mu.Lock()
+	s.look = demoLook
+	s.mu.Unlock()
 	if _, err := s.Ask("local:c:/work/shop", "PhpStorm"); err != nil {
 		return err
 	}
 	_, err := s.Ask("local:c:/work/reports", "Visual Studio Code", api.EditorPath{Path: "monthly/totals.sql"})
 	return err
+}
+
+// demoLook makes up the demo's approved folder, in which tools/archive is
+// gone. Folders that a real editor asked for are looked at as they are.
+func demoLook(name string) (bool, error) {
+	below, isDemo := strings.CutPrefix(name, `C:\work\billing-site`)
+	switch {
+	case !isDemo:
+		return isFolder(name)
+	case below == `\tools\archive`:
+		return false, fs.ErrNotExist
+	}
+	return !strings.HasSuffix(below, ".sql"), nil
 }

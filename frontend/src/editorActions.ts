@@ -9,7 +9,15 @@ import { openObject } from "./objectActions";
 import { placeName } from "./places";
 import { newQuery } from "./queryActions";
 import { changed, conn, heldNames, state } from "./store";
-import type { EditorGrant, EditorOpen, EditorPath, EditorRequest, EditorsView, EditorTarget } from "./types";
+import type {
+  EditorGrant,
+  EditorMissing,
+  EditorOpen,
+  EditorPath,
+  EditorRequest,
+  EditorsView,
+  EditorTarget,
+} from "./types";
 import { waitFor } from "./waits";
 import { openSettings } from "./windowactions";
 
@@ -23,6 +31,11 @@ export async function refetchEditors() {
   if (round !== fetches || reply.noAnswer) return; // the banner says that the program did not answer
   state.editors = reply.error ? { error: reply.error } : { view: reply.value };
   changed();
+}
+
+/** Looks which files and folders of a grant are gone; undefined when there is no answer, which is no news. */
+export async function missingPaths(root: string): Promise<EditorMissing | undefined> {
+  return (await invoke<EditorMissing>("missingEditorPaths", { root })).value;
 }
 
 export const requestsOf = (view: EditorsView | undefined): EditorRequest[] => view?.requests ?? [];

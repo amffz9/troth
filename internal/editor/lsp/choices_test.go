@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"troth/internal/api"
+	"troth/internal/editor/scope"
 	m "troth/internal/model"
 )
 
@@ -176,6 +177,54 @@ func TestShareRule(t *testing.T) {
 	}
 	if state := c.menu("troth/choices", "", "reports/").State; state != StateBound {
 		t.Fatalf("after it: %s", state)
+	}
+}
+
+// The settings mark choices whose file or folder is gone, and say when they
+// could not look. No choice is taken away by it.
+func TestMissingEditorPaths(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "reports"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.sql"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t, shopStub(), false)
+	approve := func(root string) string {
+		t.Helper()
+		id, err := srv.Ask(root, "PhpStorm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := srv.ApproveEditorRequest(ctx, id, billing, nil); err != nil {
+			t.Fatal(err)
+		}
+		paths := []api.EditorPath{{Path: "reports", Folder: true}, {Path: "old/x", Folder: true}, {Path: "a.sql"}, {Path: "b.sql"}, {Path: ".", Folder: true}}
+		if _, err := srv.SetEditorPaths(ctx, root, paths, &archive); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	id, _ := scope.FromWindowsPath(filepath.ToSlash(dir))
+	root := approve(id.String())
+	got, err := srv.MissingEditorPaths(ctx, root)
+	if want := []api.EditorPath{{Path: "b.sql"}, {Path: "old/x", Folder: true}}; err != nil || got.Unchecked != "" || !slices.Equal(got.Paths, want) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := srv.MissingEditorPaths(ctx, root); got.Unchecked != whyRootAway || len(got.Paths) != 0 {
+		t.Fatalf("without the folder: %+v", got)
+	}
+	// A distribution that no editor uses is not started to look.
+	if got, _ := srv.MissingEditorPaths(ctx, approve("wsl://Ubuntu/home/me/shop")); got.Unchecked != whyNotStarted {
+		t.Fatalf("in WSL: %+v", got)
+	}
+	if g := srv.grantFor(root); len(g.folders) != 3 || len(g.overrides) != 2 {
+		t.Fatalf("choices were taken away: %+v", g)
 	}
 }
 

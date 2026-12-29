@@ -268,6 +268,7 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
 
   it("shows files and folders as a tree, adds one, and takes choices away", async () => {
     assert.match(await grantText(site), /reports\/old-orders\.sql.*shop-dev › Archive/);
+    await siteSays("tools/archive/not there now", "the folder that is gone marked");
     const add = async (path, hint, database) => {
       await press(grant(site), "Add a file or folder…");
       await page.eval(`${grant(site)}.querySelector('.editors-add input').focus()`);
