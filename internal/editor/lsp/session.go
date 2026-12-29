@@ -85,6 +85,7 @@ func (s *Server) Serve(conn io.ReadWriteCloser, peer Peer) error {
 		delete(s.sessions, sess)
 		s.mu.Unlock()
 		sess.close()
+		s.editorsChanged()
 	}()
 	go sess.notifier()
 
@@ -289,6 +290,7 @@ func (sess *session) initialize(msg Message) {
 	}
 	sess.setOptionsLocked(opts)
 	sess.mu.Unlock()
+	sess.srv.editorsChanged()
 
 	_ = sess.w.Reply(msg.ID, InitializeResult{
 		Capabilities: Capabilities(enc, opts),
@@ -334,7 +336,24 @@ func (sess *session) newRoot(uri string) *root {
 	return r
 }
 
+// openRoots returns the editor's name and the folders it has open.
+func (sess *session) openRoots() (client string, roots []string) {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	client = sess.client
+	if client == "" {
+		client = "An editor"
+	}
+	for _, r := range sess.roots {
+		if r.key != "" {
+			roots = append(roots, r.key)
+		}
+	}
+	return client, roots
+}
+
 func (sess *session) changeFolders(ev WorkspaceFoldersChangeEvent) {
+	defer sess.srv.editorsChanged() // after the lock is given back
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	kept := sess.roots[:0]

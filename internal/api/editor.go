@@ -118,6 +118,9 @@ type EditorGrant struct {
 	// Changed is set while an editor has sent a rule file other than the
 	// reviewed one. The root gives no names until it is reviewed.
 	Changed *EditorRulesChange `json:"changed"`
+	// Connected are the editors that have the folder open now, as they name
+	// themselves.
+	Connected []string `json:"connected"`
 	// Revision advances with every change to the grant.
 	Revision uint64 `json:"revision"`
 }

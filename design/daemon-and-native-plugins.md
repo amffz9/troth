@@ -48,12 +48,12 @@ Needs no daemon. The menu offers the targets already approved for the root; anyt
 
 **The menu**
 
-- [ ] 1.7 **Troth** in the right-click menu of the project tree, for files and folders. It lists the whole targets approved for the root: its default, its aliases and its earlier choices. It never offers a further database as a target or builds a new combination. Choosing needs no trip to Troth, since it gives no name that was not approved; Settings › Editors shows it at once.
-- [ ] 1.8 A tick marks an own choice; an inherited one is shown as "from reports". Choosing the ticked one, or **Clear choice**, removes the own choice after showing what then applies. The root's default is changed in Troth.
+- [x] 1.7 **Troth** in the right-click menu of the project tree, for files and folders. It lists the whole targets approved for the root: its default, its aliases and its earlier choices. It never offers a further database as a target or builds a new combination. Choosing needs no trip to Troth, since it gives no name that was not approved; Settings › Editors shows it at once.
+- [x] 1.8 A tick marks an own choice; an inherited one is shown as "from reports". Choosing the ticked one, or **Clear choice**, removes the own choice after showing what then applies. The root's default is changed in Troth.
 - [x] 1.9 The same checks as for names apply to the list: none while the rule file waits for review, and none of a database that changed or cannot be confirmed.
 - [x] 1.10 Several files and folders of one root change in one step, all or none. A selection over several roots is refused with a sentence.
-- [ ] 1.11 **Other database…** asks Troth for the selected paths together, as one request, approved or dismissed as a whole. If the root is not approved yet, the request says first that the whole folder will be approved, and with which default.
-- [ ] 1.12 The menu works on closed files, and says why it is off for a file outside every root or not on disk. The status bar item opens it for the open file.
+- [x] 1.11 **Other database…** asks Troth for the selected paths together, as one request, approved or dismissed as a whole. If the root is not approved yet, the request says first that the whole folder will be approved, and with which default.
+- [x] 1.12 The menu works on closed files, and says why it is off for a file outside every root or not on disk. The status bar item opens it for the open file.
 - [ ] 1.13 **SQL dialect only** sets a dialect for a path without a database. It is the plugin's own setting, kept outside the checkout, follows the nearest-folder rule, and is used by the bundled helper too. A database's own dialect always wins.
 - [ ] 1.14 **Share with team…** needs an alias. It shows the change to `.troth/scope.toml` as a diff, keeps comments and order, and writes only if the file is still the one shown. A path with characters that a glob would read is refused. The change is then reviewed in Troth as any other.
 

@@ -858,6 +858,8 @@ export interface EditorGrant {
   folders: Record<string, EditorTarget> | null;
   /** Further databases the editor's menu may give to files and folders. */
   choices: EditorTarget[] | null;
+  /** The editors that have the folder open now. */
+  connected: string[] | null;
   rules: EditorRules;
   changed: EditorRulesChange | null;
   revision: number;

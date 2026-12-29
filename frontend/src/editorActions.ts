@@ -28,13 +28,24 @@ export async function refetchEditors() {
 export const requestsOf = (view: EditorsView | undefined): EditorRequest[] => view?.requests ?? [];
 export const grantsOf = (view: EditorsView | undefined): EditorGrant[] => view?.grants ?? [];
 
+/** The change being made. The next waits for it, so that quick clicks arrive in their order. */
+let changing: Promise<unknown> = Promise.resolve();
+
 /** Makes one change, says why it was refused if it was, and fetches the list again. */
-async function change(what: string, method: string, args: Record<string, unknown>): Promise<boolean> {
-  const reply = await waitFor(what, undefined, invoke<unknown>(method, args));
-  void refetchEditors();
-  if (reply.error) sayError(reply.error, "editors");
-  return !reply.error;
+function change(what: string, method: string, args: Record<string, unknown>): Promise<boolean> {
+  const done = changing.then(async () => {
+    const reply = await waitFor(what, undefined, invoke<unknown>(method, args));
+    await refetchEditors();
+    if (reply.error) sayError(reply.error, "editors");
+    return !reply.error;
+  });
+  changing = done.catch(() => undefined);
+  return done;
 }
+
+/** Says what a change did, with the way back. */
+const sayDone = (text: string, undo: () => Promise<unknown>) =>
+  say(text, { about: "editors", action: { label: "Undo", run: () => void undo() } });
 
 /** The words for a target: "connection / database", and its further databases. */
 export function targetWords(target: EditorTarget): string {
@@ -87,31 +98,52 @@ export async function revokeGrant(grant: EditorGrant) {
 
 /** Gives an approved folder another database, or other further ones. */
 export async function setTarget(grant: EditorGrant, target: EditorTarget): Promise<boolean> {
-  const done = await change("Changing the folder's databases", "setEditorTarget", {
-    root: grant.root,
-    target,
-  });
-  if (done) say(`${grant.rootLabel} gets names from ${targetWords(target)}.`, { about: "editors" });
+  const { root, rootLabel, target: before } = grant;
+  const give = (to: EditorTarget) =>
+    change("Changing the folder's databases", "setEditorTarget", { root, target: to });
+  const done = await give(target);
+  if (done) sayDone(`${rootLabel} gets names from ${targetWords(target)}.`, () => give(before));
   return done;
 }
 
-export const setAlias = (grant: EditorGrant, alias: string, target: EditorTarget | null) =>
-  change(target ? "Binding the alias" : "Clearing the alias", "setEditorAlias", {
-    root: grant.root,
-    alias,
-    target,
-  });
+/** Gives an alias of the rule file a database, or with null none. */
+export async function setAlias(
+  grant: EditorGrant,
+  alias: string,
+  target: EditorTarget | null,
+): Promise<boolean> {
+  const before = grant.aliases?.[alias] ?? null;
+  const give = (to: EditorTarget | null) =>
+    change("Changing the alias", "setEditorAlias", { root: grant.root, alias, target: to });
+  const done = await give(target);
+  const now = target ? `is ${targetWords(target)}` : "has no database";
+  if (done) sayDone(`The alias ${alias} ${now} now.`, () => give(before));
+  return done;
+}
 
-export const setPath = (grant: EditorGrant, path: EditorPath, target: EditorTarget | null) =>
-  change(target ? "Setting its database" : "Clearing its database", "setEditorPaths", {
-    root: grant.root,
-    paths: [path],
-    target,
-  });
+/** Gives a file or folder a database of its own, or with null takes that away. */
+export async function setPath(
+  grant: EditorGrant,
+  path: EditorPath,
+  target: EditorTarget | null,
+): Promise<boolean> {
+  const before = (path.folder ? grant.folders : grant.overrides)?.[path.path] ?? null;
+  const give = (to: EditorTarget | null) =>
+    change("Changing its database", "setEditorPaths", { root: grant.root, paths: [path], target: to });
+  const done = await give(target);
+  const now = target ? `gets names from ${targetWords(target)}` : "has no database of its own now";
+  if (done) sayDone(`${pathWords([path])} ${now}.`, () => give(before));
+  return done;
+}
 
 /** Replaces the further databases that the editor's menu may offer for a folder. */
-export const setChoices = (grant: EditorGrant, choices: EditorTarget[]) =>
-  change("Changing the databases of the editor's menu", "setEditorChoices", { root: grant.root, choices });
+export async function setChoices(grant: EditorGrant, choices: EditorTarget[]) {
+  const before = grant.choices ?? [];
+  const offer = (some: EditorTarget[]) =>
+    change("Changing the editor's menu", "setEditorChoices", { root: grant.root, choices: some });
+  const done = await offer(choices);
+  if (done) sayDone(`The editor's menu for ${grant.rootLabel} has changed.`, () => offer(before));
+}
 
 export async function reviewRules(grant: EditorGrant) {
   if (!grant.changed) return;
@@ -128,7 +160,7 @@ export function openEditorSettings() {
   requestAnimationFrame(() => {
     const section = document.getElementById("editors");
     section?.scrollIntoView({ block: "start" });
-    (section?.querySelector<HTMLElement>("select, button") ?? section)?.focus();
+    (section?.querySelector<HTMLElement>(".picker-button") ?? section)?.focus();
   });
 }
 

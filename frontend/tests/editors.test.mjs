@@ -31,6 +31,22 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
       select.selectedIndex = [...select.options].findIndex(o => o.textContent === ${JSON.stringify(text)});
       select.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
+  /** The picker whose button says what it is for, such as "alias billing". */
+  const picker = (about) =>
+    `[...document.querySelectorAll('.picker')].find(p => p.querySelector('.picker-button').ariaLabel.startsWith(${JSON.stringify(`Database for ${about}:`)}))`;
+  const chosen = (about) => page.eval(`${picker(about)}.querySelector('.picker-button').textContent`);
+  const openPicker = async (about) => {
+    await page.eval(`${picker(about)}.querySelector('.picker-button').click()`);
+    await page.waitFor(`document.activeElement?.classList.contains('picker-search')`, 3000, "the search box");
+  };
+  /** Opens a picker, types a part of a name and presses Enter. */
+  const pick = async (about, typed) => {
+    await openPicker(about);
+    await page.type(typed);
+    await page.press("Enter");
+  };
+  const press = (scope, label) =>
+    page.eval(`[...${scope}.querySelectorAll('.btn')].find(b => b.textContent === '${label}').click()`);
 
   it("says wherever the user is that editors wait, and puts that away until later", async () => {
     await page.waitFor(`!!document.querySelector('.editor-notice')`, 5000, "the notice");
@@ -57,24 +73,30 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
     );
   });
 
-  it("approves a folder for a database chosen by the user, with a further one", async () => {
-    const first = `document.querySelectorAll('.editors-request')[0]`;
-    await choose(`${first}.querySelector('select[id$=-connection]')`, "shop-dev");
-    await choose(`${first}.querySelector('select[id$=-database]')`, "Billing");
-    await page.waitFor(`!!${first}.querySelector('.editors-also')`, 3000, "further databases");
-    await page.eval(`(() => {
-      const box = [...${first}.querySelectorAll('.editors-also label')].find(l => l.textContent.includes('Archive')).querySelector('input');
-      box.focus();
-    })()`);
+  it("approves a folder for a database found by typing, with a further one", async () => {
+    const shop = "C:\\work\\shop";
+    await pick(shop, "shop-dev bil");
+    await page.waitFor(`!${picker(shop)}.querySelector('.picker-panel')`, 3000, "the list closed");
+    assert.match(await chosen(shop), /shop-dev › Billing/);
+    await openPicker(shop);
+    await page.eval(`${picker(shop)}.querySelector('.editors-also summary').click()`);
+    await page.eval(
+      `[...${picker(shop)}.querySelectorAll('.editors-also label')].find(l => l.textContent.includes('Archive')).querySelector('input').focus()`,
+    );
     await page.press(" ");
     await page.waitFor(
-      `[...${first}.querySelectorAll('.editors-also input')].some(i => i.checked)`,
+      `${picker(shop)}.querySelector('.editors-also input:checked')`,
       3000,
-      "Archive chosen",
+      "Archive ticked",
     );
+    // Escape closes the list and gives the focus back to its button.
+    await page.press("Escape");
+    await page.waitFor(`document.activeElement === ${picker(shop)}.querySelector('.picker-button')`);
+
     await pressButton(page, ".editors-request:first-child .btn.primary", "Approve");
-    await page.waitFor(`!!${grant("C:\\work\\shop")}`, 5000, "the folder approved");
-    assert.match(await grantText("C:\\work\\shop"), /Folder defaultshop-dev › Billing, also Archive/);
+    await page.waitFor(`!!${grant(shop)}`, 5000, "the folder approved");
+    assert.match(await grantText(shop), /shop-dev › Billing, also Archive/);
+    assert.match(await grantText(shop), /Gets names/);
     assert.match(
       await page.text(".messages"),
       /C:\\work\\shop gets names from shop-dev › Billing, also Archive\./,
@@ -84,110 +106,129 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
     ]);
   });
 
-  it("searches a connection's many databases and ticks or clears all that the search shows", async () => {
-    const request = `document.querySelector('.editors-request')`;
-    const status = () =>
-      page.eval(`${request}.querySelector('.editors-also-tools [role=status]')?.textContent ?? ''`);
-    const shown = () => page.eval(`${request}.querySelectorAll('.editors-also-list input').length`);
+  const reports = "C:\\work\\reports";
+  const alsoOf = (about, rest) => `${picker(about)}.querySelector${rest}`;
+
+  it("lists only some of many databases, finds the others, and goes through them by keyboard", async () => {
+    await openPicker(reports);
+    const rows = () => page.eval(`${picker(reports)}.querySelectorAll('.picker-row').length`);
+    assert.ok((await rows()) <= 60, "too many rows at once");
+    assert.match(await page.eval(`${picker(reports)}.textContent`), /\d+ more\. Type a part of the name/);
+    await page.type("fleet tenant_02");
+    await page.waitFor(`${picker(reports)}.querySelectorAll('.picker-row').length === 10`, 3000, "ten found");
+    await page.press("ArrowDown");
+    await page.press("ArrowDown");
+    assert.equal(await page.eval(`document.activeElement.textContent`), "Tenant_021");
+    await page.press("Enter");
+    await page.waitFor(`!${picker(reports)}.querySelector('.picker-panel')`);
+    assert.match(await chosen(reports), /fleet-dev › Tenant_021/);
+  });
+
+  it("offers to open a connection that is not open, and does not list databases for it", async () => {
+    await openPicker(reports);
+    await page.type("qa-box");
+    await page.waitFor(`${picker(reports)}.querySelectorAll('.picker-connection').length === 1`);
+    assert.match(await page.eval(`${picker(reports)}.querySelector('.picker-list').textContent`), /not open/);
+    assert.equal(await page.eval(`${picker(reports)}.querySelectorAll('.picker-row').length`), 0);
+    await page.press("Escape");
+  });
+
+  it("searches the further databases and ticks or clears all that the search shows", async () => {
+    await openPicker(reports);
+    await page.eval(`${alsoOf(reports, "('.editors-also summary')")}.click()`);
+    const status = () => page.eval(alsoOf(reports, "('.editors-also-tools [role=status]')") + ".textContent");
+    const shown = (count) =>
+      page.waitFor(
+        `${alsoOf(reports, "All('.editors-also-list input')")}.length === ${count}`,
+        3000,
+        `${count} shown`,
+      );
     const search = async (text) => {
       await page.eval(
-        `(() => { const box = ${request}.querySelector('input[id$=-also-search]'); box.focus(); box.select(); })()`,
+        `(() => { const box = ${alsoOf(reports, "('input[id$=-also-search]')")}; box.focus(); box.select(); })()`,
       );
       await (text ? page.type(text) : page.press("Backspace"));
     };
-    await choose(`${request}.querySelector('select[id$=-connection]')`, "fleet-dev");
-    // fleet-dev has 300 databases: one is the folder's own, 299 are further ones.
-    await page.waitFor(`!!${request}.querySelector('.editors-also-tools')`, 5000, "the search");
-    assert.equal(await shown(), 299);
+    await shown(299); // fleet-dev has 300: one is the folder's own
     assert.equal(await status(), "0 of 299 ticked");
-
-    await search("tenant_02");
+    await search("tenant_03");
+    await shown(10);
+    await press(alsoOf(reports, "('.editors-also')"), "Tick all shown");
     await page.waitFor(
-      `${request}.querySelectorAll('.editors-also-list input').length === 10`,
-      3000,
-      "ten found",
-    );
-    await pressButton(page, ".editors-request .editors-also-tools .btn", "Tick all shown");
-    await page.waitFor(
-      `${request}.querySelectorAll('.editors-also-list input:checked').length === 10`,
+      `${alsoOf(reports, "All('.editors-also-list input:checked')")}.length === 10`,
       3000,
       "ten ticked",
     );
     assert.equal(await status(), "10 of 299 ticked, 10 shown");
-
     // What is ticked stays ticked when the search no longer shows it.
-    await search("tenant_021");
-    await page.waitFor(
-      `${request}.querySelectorAll('.editors-also-list input').length === 1`,
-      3000,
-      "one found",
-    );
-    await pressButton(page, ".editors-request .editors-also-tools .btn", "Clear all shown");
+    await search("tenant_031");
+    await shown(1);
+    await press(alsoOf(reports, "('.editors-also')"), "Clear all shown");
     await search("");
-    await page.waitFor(
-      `${request}.querySelectorAll('.editors-also-list input').length === 299`,
-      3000,
-      "all shown again",
-    );
+    await shown(299);
     assert.equal(await status(), "9 of 299 ticked");
-    await choose(`${request}.querySelector('select[id$=-connection]')`, "shop-dev");
+    await press(picker(reports), "Done");
   });
 
-  it("changes an approved folder's databases in place, and only on Save", async () => {
+  it("changes an approved folder at once, keeps two quick ticks, and takes a change back", async () => {
     const shop = "C:\\work\\shop";
-    const change = `${grant(shop)}.querySelector('.editors-change')`;
-    const press = (label) =>
-      page.eval(
-        `[...${grant(shop)}.querySelectorAll('.btn')].find(b => b.textContent === '${label}').click()`,
-      );
-    await press("Change…");
-    await page.waitFor(`!!${change}`, 3000, "the choice");
-    await choose(`${change}.querySelector('select[id$=-database]')`, "Reports");
-    await press("Cancel");
-    await page.waitFor(`!${change}`, 3000, "the choice put away");
-    assert.match(await grantText(shop), /shop-dev › Billing, also Archive/);
-
-    await press("Change…");
-    await choose(`${change}.querySelector('select[id$=-database]')`, "Reports");
-    await press("Save");
+    await pick(shop, "shop-dev reports");
     await page.waitFor(
       `${grant(shop)}.textContent.includes('shop-dev › Reports, also Archive')`,
       5000,
       "the folder changed",
     );
-    assert.ok(await page.eval(`!${change}`));
+    await page.waitFor(`document.querySelector('.messages')?.textContent.includes('Reports')`);
+    await press("document.querySelector('.messages')", "Undo");
+    await page.waitFor(
+      `${grant(shop)}.textContent.includes('shop-dev › Billing, also Archive')`,
+      5000,
+      "the change taken back",
+    );
+    await openPicker(shop);
+    const boxes = alsoOf(shop, "All('.editors-also-list input')");
+    await page.eval(`${alsoOf(shop, "('.editors-also summary')")}.click()`);
+    // Untick Archive and tick it and Reports again without waiting for an answer.
+    await page.eval(`${boxes}[0].click()`);
+    await page.eval(`${boxes}[0].click()`);
+    await page.eval(`${boxes}[1].click()`);
+    await page.press("Escape");
+    await page.waitFor(
+      `${grant(shop)}.textContent.includes('shop-dev › Billing, also Archive, Reports')`,
+      5000,
+      "both ticks kept",
+    );
   });
 
   it("keeps ticked databases as a group and ticks them again from it", async () => {
-    const request = `document.querySelector('.editors-request')`;
-    const ticked = () =>
-      page.eval(
-        `[...${request}.querySelectorAll('.editors-also-list label')].filter(l => l.querySelector('input').checked).map(l => l.textContent.trim())`,
-      );
+    await pick(reports, "shop-dev billing");
+    await openPicker(reports);
+    await page.eval(`${alsoOf(reports, "('.editors-also summary')")}.click()`);
+    const list = alsoOf(reports, "('.editors-also-list')");
     const tick = (name) =>
       page.eval(
-        `[...${request}.querySelectorAll('.editors-also-list label')].find(l => l.textContent.trim() === '${name}').querySelector('input').click()`,
+        `[...${list}.querySelectorAll('label')].find(l => l.textContent.trim() === '${name}').querySelector('input').click()`,
       );
-    await choose(`${request}.querySelector('select[id$=-database]')`, "Billing");
+    const ticked = () =>
+      page.eval(
+        `[...${list}.querySelectorAll('label')].filter(l => l.querySelector('input').checked).map(l => l.textContent.trim())`,
+      );
     await tick("Archive");
-    await page.waitFor(`${request}.querySelectorAll('.editors-also-list input:checked').length === 1`);
-    await page.eval(`${request}.querySelector('input[id$=-group-name]').focus()`);
+    await page.waitFor(`!!${alsoOf(reports, "('input[id$=-group-name]')")}`, 3000, "a name for the group");
+    await page.eval(`${alsoOf(reports, "('input[id$=-group-name]')")}.focus()`);
     await page.type("Billing and its archive");
-    await pressButton(page, ".editors-request .editors-groups .btn", "Save as group");
-    await page.waitFor(`!!${request}.querySelector('select[id$=-group]')`, 3000, "the group");
+    await press(picker(reports), "Save as group");
+    await page.waitFor(`!!${alsoOf(reports, "('select[id$=-group]')")}`, 3000, "the group");
     await tick("Archive");
-    await page.waitFor(`!${request}.querySelector('.editors-also-list input:checked')`);
-
-    // From the other database of the group, its first one is the further one.
-    await choose(`${request}.querySelector('select[id$=-database]')`, "Archive");
-    await choose(`${request}.querySelector('select[id$=-group]')`, "Choose…");
-    await choose(`${request}.querySelector('select[id$=-group]')`, "Billing and its archive");
-    await page.waitFor(`!!${request}.querySelector('.editors-also-list input:checked')`, 3000, "ticks");
-    assert.deepEqual(await ticked(), ["Billing"]);
-
-    await pressButton(page, ".editors-request .editors-groups .btn", "Delete group");
-    await page.waitFor(`!${request}.querySelector('select[id$=-group]')`, 3000, "no group");
-    assert.deepEqual(await ticked(), ["Billing"], "deleting a group unticks nothing");
+    await page.waitFor(`!${list}.querySelector('input:checked')`);
+    const groups = alsoOf(reports, "('select[id$=-group]')");
+    await choose(groups, "Choose…");
+    await choose(groups, "Billing and its archive");
+    await page.waitFor(`!!${list}.querySelector('input:checked')`, 3000, "ticks");
+    assert.deepEqual(await ticked(), ["Archive"]);
+    await press(picker(reports), "Delete group");
+    await page.waitFor(`!${groups}`, 3000, "no group");
+    assert.deepEqual(await ticked(), ["Archive"], "deleting a group unticks nothing");
   });
 
   it("dismisses a request, and then nothing waits", async () => {
@@ -208,45 +249,60 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
     await pressButton(page, ".editors-changed .btn", "Accept the new rules");
     await page.waitFor(`!${grant(site)}.querySelector('.editors-changed')`, 5000, "the rules accepted");
     // The new rule names an alias that has no database yet.
-    assert.match(await grantText(site), /archive: no database yet/);
+    assert.match(await grantText(site), /archive\/\*\*team rule, alias archive: no database yet/);
   });
 
-  it("binds and clears aliases and files' own databases", async () => {
-    const site = "C:\\work\\billing-site";
-    const form = (kind) =>
-      `${grant(site)}.querySelector('[id^=${kind}-][id$=-name]').closest('.editors-bind')`;
-    await page.eval(`${form("alias")}.querySelector('input').focus()`);
-    await page.type("archive");
-    await choose(`${form("alias")}.querySelector('select[id$=-database]')`, "Archive");
-    await pressButton(page, ".editors-bind .btn", "Bind the alias");
-    await page.waitFor(
-      `${grant(site)}.textContent.includes('archive: shop-dev › Archive')`,
-      5000,
-      "alias bound",
-    );
-    await pressButton(page, `.editors-bindings .btn[aria-label='Clear: alias billing']`, "Clear");
-    await page.waitFor(`!${grant(site)}.textContent.includes('billing: shop-dev')`, 5000, "alias cleared");
+  const site = "C:\\work\\billing-site";
+  const siteSays = (text, what) =>
+    page.waitFor(`${grant(site)}.textContent.includes(${JSON.stringify(text)})`, 5000, what);
+  const siteLost = (text, what) =>
+    page.waitFor(`!${grant(site)}.textContent.includes(${JSON.stringify(text)})`, 5000, what);
 
-    assert.match(await grantText(site), /reports\/old-orders\.sql: shop-dev › Archive/);
-    await pressButton(page, `.editors-bindings .btn[aria-label='Clear: reports/old-orders.sql']`, "Clear");
-    await page.waitFor(`!${grant(site)}.textContent.includes('old-orders')`, 5000, "file cleared");
-    // A folder is shown as one, and changes and clears the same way.
-    assert.match(await grantText(site), /tools\/archive\/: shop-dev › Archive/);
-    await pressButton(page, `.editors-bindings .btn[aria-label='Clear: tools/archive/']`, "Clear");
-    await page.waitFor(`!${grant(site)}.textContent.includes('tools/archive')`, 5000, "folder cleared");
-    await page.eval(`${form("file")}.querySelector('input').focus()`);
-    await page.type("reports/daily.sql");
-    await choose(`${form("file")}.querySelector('select[id$=-database]')`, "Reports");
-    await pressButton(page, ".editors-bind .btn", "Set the file's database");
+  it("gives aliases a database and takes it away", async () => {
+    await pick("alias archive", "shop-dev archive");
+    await siteLost("no database yet", "alias bound");
+    assert.match(await chosen("alias archive"), /shop-dev › Archive/);
+    await pressButton(page, `.editors-row .btn[aria-label='Clear: alias billing']`, "Clear");
+    await siteSays("alias billing: no database yet", "alias cleared");
+  });
+
+  it("shows files and folders as a tree, adds one, and takes choices away", async () => {
+    assert.match(await grantText(site), /reports\/old-orders\.sql.*shop-dev › Archive/);
+    const add = async (path, hint, database) => {
+      await press(grant(site), "Add a file or folder…");
+      await page.eval(`${grant(site)}.querySelector('.editors-add input').focus()`);
+      await page.type(path);
+      await siteSays(hint, "what the path means");
+      await pick(path, database);
+    };
+    await add("reports", "Everything in the folder reports", "shop-dev reports");
+    // The file now stands below its folder, without the folder's name.
     await page.waitFor(
-      `${grant(site)}.textContent.includes('reports/daily.sql: shop-dev › Reports')`,
+      `[...${grant(site)}.querySelectorAll('.editors-row')].some(r => r.style.getPropertyValue('--depth') === '2' && r.textContent.startsWith('old-orders.sql'))`,
       5000,
-      "file set",
+      "the file below its folder",
     );
+    await add("daily.sql", "Only the file daily.sql", "shop-dev archive");
+    assert.match(await chosen("daily.sql"), /shop-dev › Archive/);
+    for (const path of ["reports/old-orders.sql", "tools/archive/", "reports/"])
+      await pressButton(page, `.editors-row .btn[aria-label='Clear: ${path}']`, "Clear");
+    await siteLost("tools/archive", "the choices taken away");
+    await siteLost("old-orders", "the choices taken away");
+  });
+
+  it("offers further databases in the editor's menu, and removes them", async () => {
+    await page.eval(`${grant(site)}.querySelector('.editors-menu summary').click()`);
+    await page.eval(`${grant(site)}.querySelector('.editors-menu .picker-button').click()`);
+    await page.waitFor(`document.activeElement?.classList.contains('picker-search')`);
+    await page.type("notebook");
+    await page.press("Enter");
+    await page.waitFor(`!!${grant(site)}.querySelector('.editors-chips li')`, 5000, "the database offered");
+    assert.match(await page.eval(`${grant(site)}.querySelector('.editors-chips').textContent`), /notebook ›/);
+    await press(`${grant(site)}.querySelector('.editors-chips')`, "Remove");
+    await page.waitFor(`!${grant(site)}.querySelector('.editors-chips li')`, 5000, "no longer offered");
   });
 
   it("removes a folder only after saying what that does", async () => {
-    const site = "C:\\work\\billing-site";
     await pressButton(page, ".editors-grant .btn", "Remove…");
     await page.waitFor(`!!document.querySelector('.editors-confirm')`, 3000, "the confirmation");
     assert.match(await page.text(".editors-confirm"), /Editors lose the names of/);

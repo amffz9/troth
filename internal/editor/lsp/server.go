@@ -160,6 +160,39 @@ func (s *Server) sessionListLocked() []*session {
 	return out
 }
 
+// openRoots says which editors have each root open now, each name once.
+func (s *Server) openRoots() map[string][]string {
+	s.mu.Lock()
+	sessions := s.sessionListLocked()
+	s.mu.Unlock()
+	open := map[string][]string{}
+	for _, sess := range sessions {
+		client, roots := sess.openRoots()
+		for _, root := range roots {
+			if !slices.Contains(open[root], client) {
+				open[root] = append(open[root], client)
+			}
+		}
+	}
+	for _, clients := range open {
+		slices.Sort(clients)
+	}
+	return open
+}
+
+// editorsChanged tells the window that an editor came, went or opened other folders.
+func (s *Server) editorsChanged() {
+	s.mu.Lock()
+	subs := make([]func(api.EditorEvent), 0, len(s.subs))
+	for _, fn := range s.subs {
+		subs = append(subs, fn)
+	}
+	s.mu.Unlock()
+	for _, fn := range subs {
+		fn(api.EditorEvent{})
+	}
+}
+
 func (s *Server) notifyAll(reason string) {
 	s.mu.Lock()
 	sessions := s.sessionListLocked()
@@ -341,11 +374,14 @@ func (s *Server) viewLocked(g *grant) api.EditorGrant {
 }
 
 func (s *Server) EditorGrants(ctx context.Context) []api.EditorGrant {
+	open := s.openRoots()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []api.EditorGrant{}
 	for _, g := range s.grants {
-		out = append(out, s.viewLocked(g))
+		view := s.viewLocked(g)
+		view.Connected = append([]string{}, open[g.root]...)
+		out = append(out, view)
 	}
 	slices.SortFunc(out, func(a, b api.EditorGrant) int { return compareStrings(a.Root, b.Root) })
 	return out

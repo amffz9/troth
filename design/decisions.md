@@ -78,7 +78,7 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **The grants file keeps version 1 until it needs version 2.** Only folder choices and kept choices need the new format, so whoever makes none can go back to an older Troth. The last version 1 file is kept beside it as `editor-grants.v1.json`.
 
-**Databases change in place.** The Editors settings change the databases of a folder, an alias and a file with Change…, set and clear aliases and file overrides, accept changed rules and remove a folder. Groups of databases are the window's own, a copy to tick from; they approve nothing. A request is shown as a strip above the page, not a dialog, and "Later" puts it away until another one comes.
+**Databases change in place.** In the Editors settings a folder is one card: each place in it stands beside the database it uses, and pressing that opens one list over the databases of all connections. A choice takes effect at once and can be undone from the message about it; only removing a folder asks first, since it forgets what was chosen. A request keeps its choice until Approve is pressed. Groups of databases are the window's own, a copy to tick from; they approve nothing. A request is shown as a strip above the page, not a dialog, and "Later" puts it away until another one comes.
 
 **Busy is refused, not queued.** An editor gets at most 8 requests answered at a time, as MCP does; the ninth is refused at once (-32803) rather than waiting, so a runaway client holds neither goroutines nor its own cancellations behind a queue. Documents beyond 512 or 64 MiB together are forgotten, as one Troth and the editor disagree about.
 

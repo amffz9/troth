@@ -47,7 +47,7 @@ Troth does not warn about names in text passed to `append` and the like, or in `
 
 1. Open a `.sql` or `.php` file. (In other program files the status item appears once the folder is connected.) The status bar shows `Troth · Not connected`.
 2. Click it and choose **Connect Folder…** (or run **Troth: Connect Folder…**). Troth starts if it is not running and comes forward at your request.
-3. Troth shows the request in **Settings › Editors**: choose the connection and database for the folder, tick further databases whose names it may use (a connection with many has a search), and press **Approve**. To change the databases later, press **Change…** beside the folder there. Databases you often use together can be saved as a group and ticked at once. Nothing is approved from the editor.
+3. Troth shows the request in **Settings › Editors**: press the database to choose another one if it is not the right one, tick further databases whose names it may use, and press **Approve**. To change the databases later, press the one beside the folder there. Databases you often use together can be saved as a group and ticked at once. Nothing is approved from the editor.
 4. The status bar becomes, for example, `Troth · Local SQL / Billing · Read-only`.
 
 ## Use several databases in one project

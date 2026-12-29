@@ -3,7 +3,6 @@
 .editors {
   display: grid;
   gap: 8px;
-  max-width: 78ch;
 }
 .editors:focus {
   outline: none;
@@ -12,66 +11,164 @@
   margin-top: 12px;
   font: var(--t-strong);
 }
-.editors-subhead {
-  margin-top: 4px;
-  font: var(--t-small);
-  color: var(--muted);
-}
 .editors-list {
   display: grid;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.editors-item {
+/* One folder, or one request for one */
+.editors-card {
   display: grid;
-  gap: 8px;
-  padding: 10px 0 14px;
-  border-bottom: 1px solid var(--hair);
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.editors-request {
+  border-color: var(--warn);
+  box-shadow: inset 4px 0 var(--warn);
 }
 .editors-ask,
 .editors-folder {
   font: var(--t-strong);
   overflow-wrap: anywhere;
 }
-.editors-facts {
+.editors-card-head {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 2px 16px;
-  margin: 0;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px 12px;
 }
-.editors-facts dt {
-  color: var(--muted);
+.editors-card-head > :is(.field-hint, .editors-confirm) {
+  grid-column: 1 / -1;
 }
-.editors-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.editors-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--t-small);
 }
-.editors-bindings {
+.editors-state.good {
+  color: var(--connected);
+}
+.editors-state.bad {
+  color: var(--warn);
+}
+
+/* What gets its names from where: the places at the left, standing in as in a tree, each with its database */
+.editors-rows {
   display: grid;
   margin: 0;
   padding: 0;
+  border-top: 1px solid var(--hair);
   list-style: none;
 }
-.editors-bindings li {
+.editors-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 4px 16px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.editors-row-name {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 2px 0;
+  gap: 8px;
+  min-width: 0;
+  padding-block-start: 5px;
+  padding-inline-start: calc(var(--depth) * 22px);
   overflow-wrap: anywhere;
 }
-.editors-bindings .actions {
+.editors-row-name > .icon {
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+/* The button that says the database, and the list it opens (databasepicker.tsx) */
+.picker {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.picker-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.picker-button {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.target-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.picker-panel {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--nav);
+}
+.picker-find {
+  display: grid;
+  gap: 6px;
+}
+.picker-search {
+  height: var(--input-h);
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--muted) 70%, transparent);
+  border-radius: var(--radius);
+  background: var(--page);
+}
+.picker-list {
+  max-height: 17em;
+  overflow-y: auto;
+}
+.picker-connection-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 2px;
+  color: var(--muted);
+  font: var(--t-small);
+}
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.picker-row:hover {
+  background: var(--hover);
+}
+.picker-row[aria-current="true"] {
+  background: var(--sel);
+}
+.picker-row:focus-visible {
+  outline-offset: -2px;
+}
+.picker-no-tick {
   flex: none;
+  width: var(--icon-size);
 }
-.editors-bindings li.changing {
-  display: grid;
-  gap: 8px;
-}
-.editors-change {
-  display: grid;
-  gap: 8px;
-}
+
 .editors-missing {
   color: var(--warn);
 }
@@ -82,23 +179,31 @@
   font: var(--t-code);
   overflow-wrap: anywhere;
 }
-.editors-bind,
-.editors-target {
+.editors-add {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.editors-add > :is(.form-field, .picker) {
+  width: 100%;
+}
+.editors-menu > :not(summary) {
+  margin-top: 8px;
+}
+.editors-chips {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px 12px;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.editors-also {
-  flex-basis: 100%;
-}
-.editors-closed {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
+.editors-chips li {
+  display: inline-flex;
   align-items: center;
-  gap: 8px 12px;
+  gap: 8px;
 }
+
 .editors-also-tools {
   display: flex;
   flex-wrap: wrap;
@@ -107,7 +212,7 @@
 }
 .editors-also-list {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 /* Many databases stand in columns and scroll in their own box, so that Approve stays in sight. */
 .editors-also-list.many {
@@ -116,6 +221,9 @@
   overflow-y: auto;
   padding: 6px 8px;
   border: 1px solid var(--line);
+}
+.editors-rules .field-hint {
+  display: inline;
 }
 .editors-changed {
   display: grid;
@@ -150,4 +258,10 @@
   flex: 1 1 40ch;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+@container work (max-width: 760px) {
+  .editors-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

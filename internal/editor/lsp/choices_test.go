@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"troth/internal/api"
 	m "troth/internal/model"
@@ -157,6 +158,26 @@ func TestRequestBindingForSeveralPaths(t *testing.T) {
 	grant, err := srv.ApproveEditorRequest(ctx, requests[0].ID, archive, nil)
 	if err != nil || grant.Folders["reports"].Database != "a1" || grant.Overrides["b.sql"].Database != "a1" || grant.Target.Database != "b1" {
 		t.Fatalf("%+v %v", grant, err)
+	}
+}
+
+// The settings show which editors have an approved folder open.
+func TestGrantsSayWhoIsConnected(t *testing.T) {
+	srv := newTestServer(t, shopStub(), false)
+	c := boundClient(t, srv, billing, nil)
+	if g := srv.EditorGrants(context.Background())[0]; !slices.Equal(g.Connected, []string{"PhpStorm"}) {
+		t.Fatalf("connected: %v", g.Connected)
+	}
+	told := make(chan struct{}, 8)
+	defer srv.SubscribeEditors(func(api.EditorEvent) { told <- struct{}{} })()
+	c.notify("exit", nil)
+	select {
+	case <-told:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the window was not told that the editor left")
+	}
+	if g := srv.EditorGrants(context.Background())[0]; len(g.Connected) != 0 {
+		t.Fatalf("after it left: %v", g.Connected)
 	}
 }
 
