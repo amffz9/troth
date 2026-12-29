@@ -3,8 +3,9 @@
 // calls: the caller passes the bytes of .troth/scope.toml and its own local
 // settings.
 //
-// A file is bound by, in order: a local override for that file, an exact shared
-// rule, the last matching shared glob, then the local folder default. If the
+// A file is bound by, in order: a local override for that file, the local choice
+// for the nearest folder above it, an exact shared rule, the last matching shared
+// glob, the local choice for the whole root, then the local folder default. If the
 // winning alias has no binding on this machine the answer is "unbound alias" and
 // no lower candidate is tried, so a missing binding can never quietly send a
 // file's queries to another database.

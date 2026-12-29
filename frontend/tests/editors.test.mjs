@@ -230,6 +230,10 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
     assert.match(await grantText(site), /reports\/old-orders\.sql: shop-dev › Archive/);
     await pressButton(page, `.editors-bindings .btn[aria-label='Clear: reports/old-orders.sql']`, "Clear");
     await page.waitFor(`!${grant(site)}.textContent.includes('old-orders')`, 5000, "file cleared");
+    // A folder is shown as one, and changes and clears the same way.
+    assert.match(await grantText(site), /tools\/archive\/: shop-dev › Archive/);
+    await pressButton(page, `.editors-bindings .btn[aria-label='Clear: tools/archive/']`, "Clear");
+    await page.waitFor(`!${grant(site)}.textContent.includes('tools/archive')`, 5000, "folder cleared");
     await page.eval(`${form("file")}.querySelector('input').focus()`);
     await page.type("reports/daily.sql");
     await choose(`${form("file")}.querySelector('select[id$=-database]')`, "Reports");

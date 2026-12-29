@@ -143,7 +143,8 @@ func TestGrantsFile(t *testing.T) {
 	path := filepath.Join(dir, grantsFile)
 	data, _ := os.ReadFile(path)
 	for name, bad := range map[string]string{
-		"newer version":  strings.Replace(string(data), `"version": 1`, `"version": 2`, 1),
+		"newer version":  strings.Replace(string(data), `"version": 1`, `"version": 3`, 1),
+		"part of two":    strings.Replace(string(data), `"overrides"`, `"folders": {"src": {"profile": "p1", "database": "b1", "also": []}}, "overrides"`, 1),
 		"changed rules":  strings.Replace(string(data), `"src/**"`, `"lib/**"`, 1),
 		"unknown field":  strings.Replace(string(data), `"version": 1`, `"version": 1, "x": 1`, 1),
 		"trailing data":  string(data) + "{}",

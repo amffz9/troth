@@ -108,6 +108,16 @@ func TestResolvePrecedence(t *testing.T) {
 		{"earlier glob alone", "src/Other/a.php", Local{}, "billing", SourceSharedGlob, 1},
 		{"glob beats folder default", "src/Other/a.php", Local{FolderDefault: "scratch"}, "billing", SourceSharedGlob, 2},
 		{"folder default last", "docs/a.md", Local{FolderDefault: "scratch"}, "scratch", SourceFolderDefault, 1},
+		{"nearest folder wins, whole path parts only", "reports/a/b.sql", Local{FolderDefault: "scratch",
+			FolderChoices: map[string]string{"reports": "scratch", "reports/a": "billing", "rep": "scratch", "reports/a/b": "scratch"}},
+			"billing", SourceLocalFolder, 3},
+		{"folder choice beats an exact rule", "src/Reports/special.php", Local{FolderChoices: map[string]string{"src": "billing"}}, "billing", SourceLocalFolder, 4},
+		{"override beats folder choice", "a/b.sql", Local{FolderChoices: map[string]string{"a": "scratch"}, FileOverrides: map[string]string{"a/b.sql": "billing"}},
+			"billing", SourceLocalOverride, 2},
+		{"choice for the whole root loses to a rule", "src/Other/a.php", Local{FolderDefault: "scratch", FolderChoices: map[string]string{WholeRoot: "scratch"}},
+			"billing", SourceSharedGlob, 3},
+		{"choice for the whole root beats the default", "docs/a.md", Local{FolderDefault: "scratch", FolderChoices: map[string]string{WholeRoot: "billing"}},
+			"billing", SourceLocalRoot, 2},
 		{"override alone", "docs/a.md", Local{FileOverrides: map[string]string{"docs/a.md": "billing"}}, "billing", SourceLocalOverride, 1},
 	}
 	for _, tt := range tests {
@@ -172,6 +182,10 @@ func TestResolveUnboundAliasBlocksFallback(t *testing.T) {
 	bindings["scratch"] = Binding{Profile: "p2"}
 	if got := Resolve("src/Reports/special.php", rules, Local{}, bindings); got.Status != StatusUnboundAlias {
 		t.Errorf("status = %v", got.Status)
+	}
+	// Nor is a folder choice that cannot be used.
+	if got := Resolve("a/b.sql", nil, Local{FolderDefault: "billing", FolderChoices: map[string]string{"a": "nobody"}}, bindings); got.Status != StatusUnboundAlias {
+		t.Errorf("result = %+v", got)
 	}
 	// An unbound folder default is not rescued by anything either.
 	if got := Resolve("docs/a.md", rules, Local{FolderDefault: "nobody"}, bindings); got.Status != StatusUnboundAlias || got.NeedsAlias != "nobody" {

@@ -72,6 +72,12 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **An editor may take its own access away.** `troth/disconnectFolder` revokes the folder's grant and drops its requests at once, without asking in Troth: removing access cannot widen anything. It can name only the editor's own workspace folders.
 
+**An editor may choose among what is approved.** `troth/choose` gives files and folders one of the databases approved for their root, without asking in Troth, because no name comes out that the user had not approved for that folder. It offers whole targets only: a further database is not a choice, since "also Archive" was approved as a place to read names from, not as the default of a file. What drops out of use stays on the menu until the user removes it in Troth.
+
+**A personal choice beats a shared rule, except the one for the whole folder.** A choice for a file or a subfolder is the more deliberate one, made on this computer. A choice on the root itself only stands in for its default, or it would switch the whole rule file off.
+
+**The grants file keeps version 1 until it needs version 2.** Only folder choices and kept choices need the new format, so whoever makes none can go back to an older Troth. The last version 1 file is kept beside it as `editor-grants.v1.json`.
+
 **Databases change in place.** The Editors settings change the databases of a folder, an alias and a file with Change…, set and clear aliases and file overrides, accept changed rules and remove a folder. Groups of databases are the window's own, a copy to tick from; they approve nothing. A request is shown as a strip above the page, not a dialog, and "Later" puts it away until another one comes.
 
 **Busy is refused, not queued.** An editor gets at most 8 requests answered at a time, as MCP does; the ninth is refused at once (-32803) rather than waiting, so a runaway client holds neither goroutines nor its own cancellations behind a queue. Documents beyond 512 or 64 MiB together are forgotten, as one Troth and the editor disagree about.

@@ -12,7 +12,8 @@ import {
   reviewRules,
   revokeGrant,
   setAlias,
-  setOverride,
+  setChoices,
+  setPath,
   setTarget,
   targetWords,
 } from "./editorActions";
@@ -24,6 +25,7 @@ import type {
   ConnectionView,
   DatabaseView,
   EditorGrant,
+  EditorPath,
   EditorRequest,
   EditorRule,
   EditorTarget,
@@ -86,10 +88,10 @@ function RequestItem(props: { request: EditorRequest; granted: boolean; conns: C
   const [target, setTarget] = useState<EditorTarget | undefined>(undefined);
   const chosen = target ?? firstTarget(props.conns);
   const rules = request.rules?.rules ?? [];
-  const consequence = !request.file
+  const consequence = !request.paths?.length
     ? "Its files then get names from the database chosen here, unless a rule says otherwise."
     : props.granted
-      ? "Only this file changes; the folder keeps its database."
+      ? "Only what is named changes; the rest of the folder keeps its database."
       : "Approving also approves the folder, with the same database for its other files.";
   return (
     <li class="editors-item editors-request">
@@ -151,7 +153,7 @@ function GrantItem(props: { grant: EditorGrant; conns: ConnectionView[] }) {
   const { grant } = props;
   const [confirm, setConfirm] = useState(false);
   const aliases = Object.entries(grant.aliases ?? {});
-  const overrides = Object.entries(grant.overrides ?? {});
+  const own = ownDatabases(grant);
   const named = new Set((grant.rules.rules ?? []).flatMap((rule) => [rule.target, ...(rule.also ?? [])]));
   const unbound = [...named].filter((alias) => !grant.aliases?.[alias]).sort();
   return (
@@ -210,24 +212,24 @@ function GrantItem(props: { grant: EditorGrant; conns: ConnectionView[] }) {
         action="Bind the alias"
         onBind={(alias, target) => setAlias(grant, alias, target)}
       />
-      <h4 class="editors-subhead">Files with a database of their own</h4>
-      {overrides.length ? (
-        <ul class="editors-bindings" aria-label={`Files of ${vis(grant.rootLabel)}`}>
-          {overrides.map(([file, target]) => (
+      <h4 class="editors-subhead">Files and folders with a database of their own</h4>
+      {own.length ? (
+        <ul class="editors-bindings" aria-label={`Files and folders of ${vis(grant.rootLabel)}`}>
+          {own.map(({ path, target }) => (
             <Binding
-              key={file}
-              id={`file-${grant.root}-${file}`}
-              name={file}
-              about={file}
+              key={`${path.folder}-${path.path}`}
+              id={`${path.folder ? "folder" : "file"}-${grant.root}-${path.path}`}
+              name={ownWords(path)}
+              about={ownWords(path)}
               target={target}
               conns={props.conns}
-              onChange={(chosen) => setOverride(grant, file, chosen)}
-              onClear={() => void setOverride(grant, file, null)}
+              onChange={(chosen) => setPath(grant, path, chosen)}
+              onClear={() => void setPath(grant, path, null)}
             />
           ))}
         </ul>
       ) : (
-        <p class="field-hint">None. Such a file wins over every rule.</p>
+        <p class="field-hint">None. The nearest one wins, and wins over every rule.</p>
       )}
       <BindForm
         id={`file-${grant.root}`}
@@ -236,8 +238,9 @@ function GrantItem(props: { grant: EditorGrant; conns: ConnectionView[] }) {
         conns={props.conns}
         start={grant.target}
         action="Set the file's database"
-        onBind={(file, target) => setOverride(grant, file, target)}
+        onBind={(file, target) => setPath(grant, { path: file, folder: false }, target)}
       />
+      <Choices grant={grant} />
       <div class="actions">
         {confirm ? (
           <div class="editors-confirm" role="group" aria-label="Remove the folder">
@@ -257,6 +260,56 @@ function GrantItem(props: { grant: EditorGrant; conns: ConnectionView[] }) {
         )}
       </div>
     </li>
+  );
+}
+
+/** The files and folders of a grant that have a database of their own, by path. */
+const ownDatabases = (grant: EditorGrant): { path: EditorPath; target: EditorTarget }[] =>
+  [
+    ...Object.entries(grant.folders ?? {}).map(([path, target]) => ({
+      path: { path, folder: true },
+      target,
+    })),
+    ...Object.entries(grant.overrides ?? {}).map(([path, target]) => ({
+      path: { path, folder: false },
+      target,
+    })),
+  ].sort((a, b) => a.path.path.localeCompare(b.path.path));
+
+/** A path as the list shows it: a folder ends in a slash. */
+const ownWords = ({ path, folder }: EditorPath) =>
+  path === "." ? "the whole folder" : folder ? `${path}/` : path;
+
+/** Databases that nothing uses now but the editor's menu still offers, each to remove. */
+function Choices(props: { grant: EditorGrant }) {
+  const choices = props.grant.choices ?? [];
+  if (!choices.length) return null;
+  return (
+    <>
+      <h4 class="editors-subhead">Also offered in the editor's menu</h4>
+      <ul class="editors-bindings" aria-label={`Offered for ${vis(props.grant.rootLabel)}`}>
+        {choices.map((target) => (
+          <li key={targetWords(target)}>
+            <span>
+              <T text={targetWords(target)} />
+            </span>
+            <div class="actions">
+              <Btn
+                about={targetWords(target)}
+                onClick={() =>
+                  void setChoices(
+                    props.grant,
+                    choices.filter((one) => one !== target),
+                  )
+                }
+              >
+                Remove
+              </Btn>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

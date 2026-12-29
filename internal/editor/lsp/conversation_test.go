@@ -468,13 +468,13 @@ func TestRuleFileChangeSuspends(t *testing.T) {
 		t.Fatalf("explanation: %+v", ex)
 	}
 	// A local file override wins over the rule.
-	if _, err := srv.SetEditorFileOverride(ctx, "local:/work/shop", "src/Repo/A.php", &api.EditorTarget{Profile: "p1", Database: "a1"}); err != nil {
+	if _, err := srv.SetEditorPaths(ctx, "local:/work/shop", []api.EditorPath{{Path: "src/Repo/A.php"}}, &api.EditorTarget{Profile: "p1", Database: "a1"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := labels(c.complete(uri, pos)); !slices.Contains(got, "ArchiveId") {
 		t.Fatalf("with a file override: %v", got)
 	}
-	if _, err := srv.SetEditorFileOverride(ctx, "local:/work/shop", "src/Repo/A.php", nil); err != nil {
+	if _, err := srv.SetEditorPaths(ctx, "local:/work/shop", []api.EditorPath{{Path: "src/Repo/A.php"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 

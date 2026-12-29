@@ -209,13 +209,31 @@ Client to server, requests (`textDocument` is `{"uri": "..."}`):
   Troth first if it is not running (`troth/startProgram`) and waits for
   `troth/statusChanged` with `state: "running"`. The request that completion
   in an unapproved folder files by itself brings nothing forward.
-- `troth/requestBinding` `{"textDocument"}` → the same, for that one file: the
-  request names the file, and approving it gives the file a database of its
-  own (an override, which wins over every rule). In a folder that is not
-  approved yet, approving also approves the folder with the same database.
-  One request per folder and file; at most 16 in all; each expires after 15
-  minutes. Completion in a folder that is not approved asks for the folder by
-  itself.
+- `troth/requestBinding` `{"textDocument"}` or
+  `{"paths":[{"uri":"file:///...","folder":bool}]}` → the same, for that one
+  file, or for those files and folders of one root: the request names them,
+  and approving it gives them a database of their own. In a folder that is
+  not approved yet, approving also approves the folder with the same
+  database. One request per root and paths; at most 16 in all; each expires
+  after 15 minutes. Completion in a folder that is not approved asks for the
+  folder by itself.
+- `troth/choices` `{"paths":[{"uri","folder"}]}` →
+  `{"state","reason","action","root","rootLabel","choices":[...],"paths":[...]}`.
+  The databases the user has approved for the root, for a menu on files and
+  folders. The files need not be open. A choice is
+  `{"id","connection","database","also":[],"readOnly","default","aliases":[],"problem"}`
+  and is a whole approved target: a further database is named in `also` and
+  is never a choice of its own. A path is
+  `{"path","folder","own","applies","from","without","withoutFrom"}`: the id
+  of its own choice, what applies and where that comes from, and what would
+  apply without its own choice. State `bound` means there is a list; any
+  other has a reason and no choices, as for names. All paths must be in one
+  root (at most 500).
+- `troth/choose` `{"paths":[...],"choice":"<id>"|""}` → as `troth/choices`,
+  after the change. Gives the paths one of the approved databases, or with
+  `""` takes their own choice away; all or none. It needs no answer in Troth,
+  since it gives no name that was not approved. Error -32803 with a sentence
+  if it is refused. A Troth before 0.7.0 knows neither method (-32601).
 - `troth/disconnectFolder` `{"rootUri"}` or `{"textDocument"}` →
   `{"state":"unbound","reason","root"}`. Ends the folder's approval at once,
   with its aliases and file overrides, and drops its waiting requests. Taking

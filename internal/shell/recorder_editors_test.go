@@ -42,8 +42,12 @@ func (r *recorder) SetEditorAlias(_ context.Context, root, alias string, target 
 	return api.EditorGrant{Root: "SetEditorAlias"}, r.note("SetEditorAlias", root, alias, target != nil)
 }
 
-func (r *recorder) SetEditorFileOverride(_ context.Context, root, file string, target *api.EditorTarget) (api.EditorGrant, error) {
-	return api.EditorGrant{Root: "SetEditorFileOverride"}, r.note("SetEditorFileOverride", root, file, target != nil)
+func (r *recorder) SetEditorPaths(_ context.Context, root string, paths []api.EditorPath, target *api.EditorTarget) (api.EditorGrant, error) {
+	return api.EditorGrant{Root: "SetEditorPaths"}, r.note("SetEditorPaths", root, paths, target != nil)
+}
+
+func (r *recorder) SetEditorChoices(_ context.Context, root string, choices []api.EditorTarget) (api.EditorGrant, error) {
+	return api.EditorGrant{Root: "SetEditorChoices"}, r.note("SetEditorChoices", root, len(choices))
 }
 
 func (r *recorder) ReviewEditorRules(_ context.Context, root, fingerprint string) (api.EditorGrant, error) {
@@ -55,14 +59,15 @@ func (r *recorder) OnEditorOpen(func(api.EditorOpen)) (cancel func())      { ret
 
 func init() {
 	for name, c := range map[string]dispatchCase{
-		"editors":               {args: `null`, call: "EditorRequests(); EditorGrants()", reply: `"root":"EditorGrants"`},
-		"approveEditorRequest":  {args: `{"request":"r1","target":{"profile":"p","database":"d","also":["e"]}}`, call: "ApproveEditorRequest(r1, p, d, [e])", reply: `"root":"ApproveEditorRequest"`, fails: true},
-		"dismissEditorRequest":  {args: `{"request":"r1"}`, call: "DismissEditorRequest(r1)", fails: true},
-		"revokeEditorGrant":     {args: `{"root":"local:c:/w"}`, call: "RevokeEditorGrant(local:c:/w)", fails: true},
-		"setEditorTarget":       {args: `{"root":"local:c:/w","target":{"profile":"p","database":"d","also":["e"]}}`, call: "SetEditorTarget(local:c:/w, p, d, [e])", reply: `"root":"SetEditorTarget"`, fails: true},
-		"setEditorAlias":        {args: `{"root":"local:c:/w","alias":"billing","target":null}`, call: "SetEditorAlias(local:c:/w, billing, false)", reply: `"root":"SetEditorAlias"`, fails: true},
-		"setEditorFileOverride": {args: `{"root":"local:c:/w","file":"a.sql","target":{"profile":"p","database":"d","also":[]}}`, call: "SetEditorFileOverride(local:c:/w, a.sql, true)", reply: `"root":"SetEditorFileOverride"`, fails: true},
-		"reviewEditorRules":     {args: `{"root":"local:c:/w","fingerprint":"f1"}`, call: "ReviewEditorRules(local:c:/w, f1)", reply: `"root":"ReviewEditorRules"`, fails: true},
+		"editors":              {args: `null`, call: "EditorRequests(); EditorGrants()", reply: `"root":"EditorGrants"`},
+		"approveEditorRequest": {args: `{"request":"r1","target":{"profile":"p","database":"d","also":["e"]}}`, call: "ApproveEditorRequest(r1, p, d, [e])", reply: `"root":"ApproveEditorRequest"`, fails: true},
+		"dismissEditorRequest": {args: `{"request":"r1"}`, call: "DismissEditorRequest(r1)", fails: true},
+		"revokeEditorGrant":    {args: `{"root":"local:c:/w"}`, call: "RevokeEditorGrant(local:c:/w)", fails: true},
+		"setEditorTarget":      {args: `{"root":"local:c:/w","target":{"profile":"p","database":"d","also":["e"]}}`, call: "SetEditorTarget(local:c:/w, p, d, [e])", reply: `"root":"SetEditorTarget"`, fails: true},
+		"setEditorAlias":       {args: `{"root":"local:c:/w","alias":"billing","target":null}`, call: "SetEditorAlias(local:c:/w, billing, false)", reply: `"root":"SetEditorAlias"`, fails: true},
+		"setEditorPaths":       {args: `{"root":"local:c:/w","paths":[{"path":"a.sql","folder":false},{"path":"b","folder":true}],"target":{"profile":"p","database":"d","also":[]}}`, call: "SetEditorPaths(local:c:/w, [{a.sql false} {b true}], true)", reply: `"root":"SetEditorPaths"`, fails: true},
+		"setEditorChoices":     {args: `{"root":"local:c:/w","choices":[{"profile":"p","database":"d","also":[]}]}`, call: "SetEditorChoices(local:c:/w, 1)", reply: `"root":"SetEditorChoices"`, fails: true},
+		"reviewEditorRules":    {args: `{"root":"local:c:/w","fingerprint":"f1"}`, call: "ReviewEditorRules(local:c:/w, f1)", reply: `"root":"ReviewEditorRules"`, fails: true},
 	} {
 		dispatchCases[name] = c
 	}
@@ -76,7 +81,7 @@ func TestEditorCallsWithoutTheLink(t *testing.T) {
 	if problem != "" || view.Off != editorsOff || view.Requests == nil || view.Grants == nil {
 		t.Fatalf("editors without the link: %+v %q", view, problem)
 	}
-	for _, name := range []string{"approveEditorRequest", "dismissEditorRequest", "revokeEditorGrant", "setEditorTarget", "setEditorAlias", "setEditorFileOverride", "reviewEditorRules"} {
+	for _, name := range []string{"approveEditorRequest", "dismissEditorRequest", "revokeEditorGrant", "setEditorTarget", "setEditorAlias", "setEditorPaths", "setEditorChoices", "reviewEditorRules"} {
 		if reply := bridge.Invoke(context.Background(), name, nil); reply.Error != editorsOff || reply.Value != nil {
 			t.Errorf("%s without the link: %+v", name, reply)
 		}

@@ -31,11 +31,12 @@ const (
 	StateUnavailable  State = "unavailable"   // the target cannot be used now: not connected, another database, missing
 )
 
-// Internal alias names for the folder default and file overrides. They
+// Internal alias names for the folder default and the user's own choices. They
 // cannot clash with an alias of the rule file, which has no '~'.
 const (
-	defaultAlias  = "~folder"
+	defaultAlias  = "~default"
 	overrideAlias = "~file:"
+	folderAlias   = "~folder:"
 )
 
 // binding is where a document's names come from, or why there are none.
@@ -53,52 +54,82 @@ type binding struct {
 
 func (b binding) bound() bool { return b.state == StateBound }
 
-// bind resolves a document of snap. It does not look at the catalog.
-func (sess *session) bind(snap snapshot, uri string) binding {
+// placed is where a file or folder of the editor lies.
+type placed struct {
+	root *root
+	path string // root-relative; scope.WholeRoot for the root itself
+	// state and reason say why there is no root.
+	state  State
+	reason string
+}
+
+// place finds the workspace folder that holds uri, the innermost of several.
+func (sess *session) place(snap snapshot, uri string) placed {
 	id, why := placeOf(uri, sess.origin, sess.srv.cfg.DrivePaths)
 	if why != "" {
 		state := StateUnmapped
 		if why == whyNotFile {
 			state = StateUnsupported
 		}
-		return binding{state: state, reason: why}
+		return placed{state: state, reason: why}
 	}
-	var best *root
-	var rel string
+	at := placed{state: StateNoRoot, reason: "This file is in none of the editor's workspace folders, so it gets no names."}
 	for _, r := range snap.roots {
-		if r.problem != "" {
+		if r.problem != "" || (at.root != nil && len(r.id.Path) <= len(at.root.id.Path)) {
 			continue
 		}
-		if file, ok := within(r.id, id); ok && (best == nil || len(r.id.Path) > len(best.id.Path)) {
-			best, rel = r, file
+		if id == r.id {
+			at = placed{root: r, path: scope.WholeRoot}
+		} else if path, ok := within(r.id, id); ok {
+			at = placed{root: r, path: path}
 		}
 	}
-	if best == nil {
-		return binding{state: StateNoRoot, reason: "This file is in none of the editor's workspace folders, so it gets no names."}
-	}
-	b := binding{root: best, file: rel}
-	b.grant = sess.srv.grantFor(best.key)
+	return at
+}
+
+// approved finds the grant and the reviewed rules of a root. Without them the
+// binding's state says what is missing.
+func (sess *session) approved(snap snapshot, r *root) binding {
+	b := binding{root: r}
+	b.grant = sess.srv.grantFor(r.key)
 	if b.grant == nil {
 		b.state, b.reason = StateUnbound, "This folder is not approved in Troth. Use Bind folder to ask for it."
-		if sess.srv.pendingFor(best.key) != "" {
+		if sess.srv.pendingFor(r.key) != "" {
 			b.state, b.reason = StatePending, "Troth has been asked to approve this folder; the answer is given in Troth."
 		}
 		return b
 	}
-	b.rules = snap.rules[best.key]
+	b.rules = snap.rules[r.key]
 	switch {
 	case b.rules == nil:
 		b.state, b.reason = StateRulesUnknown, "The editor has not sent the folder's rule file yet."
-		return b
 	case b.rules.problem != "":
 		b.state, b.reason = StateRulesInvalid, "The rule file .troth/scope.toml cannot be read: "+b.rules.problem
-		return b
 	case b.rules.print != b.grant.print:
 		b.state, b.reason = StateSuspended, "The rule file .troth/scope.toml has changed. Review it in Troth to use this folder again."
-		return b
+	default:
+		b.state = StateNoTarget
 	}
+	return b
+}
 
-	local := scope.Local{FolderDefault: defaultAlias, FileOverrides: map[string]string{}}
+// bind resolves a document of snap. It does not look at the catalog.
+func (sess *session) bind(snap snapshot, uri string) binding {
+	at := sess.place(snap, uri)
+	if at.root == nil {
+		return binding{state: at.state, reason: at.reason}
+	}
+	b := sess.approved(snap, at.root)
+	b.file = at.path
+	if b.state == StateNoTarget {
+		b.resolve()
+	}
+	return b
+}
+
+// resolve finds what applies to the binding's file, under its grant and rules.
+func (b *binding) resolve() {
+	local := scope.Local{FolderDefault: defaultAlias, FileOverrides: map[string]string{}, FolderChoices: map[string]string{}}
 	bindings := map[string]scope.Binding{defaultAlias: toBinding(b.grant.target)}
 	for alias, t := range b.grant.aliases {
 		bindings[alias] = toBinding(t)
@@ -107,7 +138,11 @@ func (sess *session) bind(snap snapshot, uri string) binding {
 		local.FileOverrides[file] = overrideAlias + file
 		bindings[overrideAlias+file] = toBinding(t)
 	}
-	b.result = scope.Resolve(rel, b.rules.rules, local, bindings)
+	for folder, t := range b.grant.folders {
+		local.FolderChoices[folder] = folderAlias + folder
+		bindings[folderAlias+folder] = toBinding(t)
+	}
+	b.result = scope.Resolve(b.file, b.rules.rules, local, bindings)
 	switch b.result.Status {
 	case scope.StatusBound:
 		b.state = StateBound
@@ -125,7 +160,6 @@ func (sess *session) bind(snap snapshot, uri string) binding {
 	default:
 		b.state, b.reason = StateNoTarget, "Nothing binds this file to a database."
 	}
-	return b
 }
 
 func toBinding(t api.EditorTarget) scope.Binding {
@@ -188,14 +222,18 @@ func describeWinner(res scope.Result) string {
 	case scope.SourceFolderDefault:
 		return "Bound by the folder default."
 	case scope.SourceLocalOverride:
-		return "Bound by a file override in Troth."
+		return "Bound by the choice for this file."
+	case scope.SourceLocalFolder:
+		return "Bound by the choice for the folder " + c.Pattern + "."
+	case scope.SourceLocalRoot:
+		return "Bound by the choice for the whole folder."
 	}
 	return fmt.Sprintf("Bound by alias %q of the %s at line %d.", c.Alias, c.Source, c.Line)
 }
 
-// displayAlias hides the internal names of the default and of overrides.
+// displayAlias hides the internal names, which no alias of a rule file can have.
 func displayAlias(alias string) string {
-	if alias == defaultAlias || strings.HasPrefix(alias, overrideAlias) {
+	if strings.HasPrefix(alias, "~") {
 		return ""
 	}
 	return alias

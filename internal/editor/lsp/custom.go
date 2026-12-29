@@ -188,6 +188,8 @@ func (sess *session) explainTarget(ctx context.Context, snap snapshot, params js
 				t, ok = b.grant.target, true
 			case strings.HasPrefix(c.Alias, overrideAlias):
 				t, ok = b.grant.overrides[strings.TrimPrefix(c.Alias, overrideAlias)]
+			case strings.HasPrefix(c.Alias, folderAlias):
+				t, ok = b.grant.folders[strings.TrimPrefix(c.Alias, folderAlias)]
 			}
 			if ok {
 				_, info := sess.srv.cfg.Catalogs.EditorCatalog(t)
@@ -207,6 +209,8 @@ func (sess *session) explainTarget(ctx context.Context, snap snapshot, params js
 type bindingParams struct {
 	TextDocument *TextDocumentIdentifier `json:"textDocument,omitempty"`
 	RootURI      string                  `json:"rootUri,omitempty"`
+	// Paths are for requestBinding only.
+	Paths []PathParam `json:"paths,omitempty"`
 }
 
 type bindingResult struct {
@@ -234,15 +238,29 @@ func (sess *session) rootOf(snap snapshot, p bindingParams) (*root, string) {
 	return nil, ""
 }
 
-// requestBinding asks Troth to approve a folder (rootUri) or to give one
-// file a target of its own (textDocument). Only the user answers, in Troth;
-// this request never approves anything.
+// requestBinding asks Troth to approve a root (rootUri) or to give some files
+// and folders a target of their own (paths, or textDocument for one file).
+// Only the user answers, in Troth; this request never approves anything.
 func (sess *session) requestBinding(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
 	var p bindingParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the parameters could not be read"}
 	}
-	r, file := sess.rootOf(snap, p)
+	var r *root
+	var paths []api.EditorPath
+	if p.RootURI != "" {
+		r, _ = sess.rootOf(snap, p)
+	} else {
+		if p.TextDocument != nil {
+			p.Paths = []PathParam{{URI: p.TextDocument.URI}}
+		}
+		var at placed
+		if at, paths = sess.placeAll(snap, p.Paths); at.root == nil {
+			return bindingResult{State: at.state, Reason: at.reason}, nil
+		} else {
+			r = at.root
+		}
+	}
 	if r == nil {
 		return bindingResult{State: StateNoRoot, Reason: "Name one of the editor's workspace folders, or a file in one."}, nil
 	}
@@ -250,13 +268,10 @@ func (sess *session) requestBinding(ctx context.Context, snap snapshot, params j
 		return bindingResult{State: StateUnmapped, Reason: r.problem}, nil
 	}
 	granted := sess.srv.grantFor(r.key) != nil
-	if p.TextDocument != nil && file == "" {
-		return bindingResult{State: StateNoRoot, Reason: "Name a file inside the folder.", Root: r.key}, nil
-	}
-	if granted && file == "" {
+	if granted && len(paths) == 0 {
 		return bindingResult{State: StateBound, Reason: "This folder is approved in Troth.", Root: r.key}, nil
 	}
-	id := sess.srv.ask(r.id, snap.client, file)
+	id := sess.srv.ask(r.id, snap.client, paths)
 	if id == "" {
 		return bindingResult{State: StateUnbound, Reason: "Troth could not take the request.", Root: r.key}, nil
 	}
@@ -265,11 +280,11 @@ func (sess *session) requestBinding(ctx context.Context, snap snapshot, params j
 	// request (completion.go), and stays quiet.
 	sess.srv.open(api.EditorOpen{Kind: api.EditorOpenRequest, Root: r.key, Client: snap.client})
 	reason := "Approve this folder in Troth."
-	switch {
-	case file != "" && granted:
-		reason = "Choose a database for this file in Troth."
-	case file != "":
-		reason = "Choose a database for this file in Troth. Approving it also approves the folder."
+	if len(paths) > 0 {
+		reason = "Choose a database for " + pathWords(paths) + " in Troth."
+		if !granted {
+			reason += " Approving it also approves the folder."
+		}
 	}
 	return bindingResult{State: StatePending, Reason: reason, Request: string(id), Root: r.key}, nil
 }

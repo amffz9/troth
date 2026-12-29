@@ -3,12 +3,19 @@ package scope
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
+
+// WholeRoot is the folder choice that stands for the root itself.
+const WholeRoot = "."
 
 // Local holds the settings that live outside the checkout.
 type Local struct {
 	FolderDefault string            // alias for the whole folder; may be empty
 	FileOverrides map[string]string // root-relative file path -> alias
+	// FolderChoices bind everything below a folder, by its root-relative path.
+	// WholeRoot stands in for the folder default, and so loses to the rules.
+	FolderChoices map[string]string
 }
 
 // Binding says what an alias means on this machine.
@@ -27,8 +34,10 @@ type Source int
 
 const (
 	SourceLocalOverride Source = iota // a local override for this file
+	SourceLocalFolder                 // a local choice for a folder above it
 	SourceSharedExact                 // a shared rule naming this file
 	SourceSharedGlob                  // a shared rule with wildcards
+	SourceLocalRoot                   // a local choice for the whole root
 	SourceFolderDefault               // the local folder default
 )
 
@@ -36,10 +45,14 @@ func (s Source) String() string {
 	switch s {
 	case SourceLocalOverride:
 		return "local file override"
+	case SourceLocalFolder:
+		return "local folder choice"
 	case SourceSharedExact:
 		return "shared file rule"
 	case SourceSharedGlob:
 		return "shared glob rule"
+	case SourceLocalRoot:
+		return "local choice for the whole folder"
 	case SourceFolderDefault:
 		return "local folder default"
 	}
@@ -50,7 +63,7 @@ func (s Source) String() string {
 type Candidate struct {
 	Source  Source
 	Alias   string
-	Pattern string // the rule's path, for shared rules
+	Pattern string // the rule's path, for shared rules; the folder, for a local folder choice
 	Line    int    // the rule's line, for shared rules
 	Won     bool
 	Reason  string // why it won, or "overridden by ..." when it lost
@@ -92,9 +105,10 @@ type Result struct {
 }
 
 // Resolve decides which alias applies to file. Precedence, highest first: a
-// local override for the file, an exact shared rule, the last matching shared
-// glob, the local folder default. Only the first of those that matches is
-// used; if its alias has no binding, nothing lower is tried.
+// local override for the file, the local choice for the nearest folder above
+// it, an exact shared rule, the last matching shared glob, the local choice
+// for the whole root, the local folder default. Only the first of those that
+// matches is used; if its alias has no binding, nothing lower is tried.
 func Resolve(file string, rules []Rule, local Local, bindings map[string]Binding) Result {
 	name, ok := Normalize(file)
 	if !ok {
@@ -114,6 +128,11 @@ func Resolve(file string, rules []Rule, local Local, bindings map[string]Binding
 	if override != "" {
 		cands = append(cands, Candidate{Source: SourceLocalOverride, Alias: override})
 	}
+	for folder := parent(name); folder != ""; folder = parent(folder) {
+		if alias := local.FolderChoices[folder]; alias != "" {
+			cands = append(cands, Candidate{Source: SourceLocalFolder, Alias: alias, Pattern: folder})
+		}
+	}
 	// Within one source a later rule beats an earlier one, so walk backwards to
 	// list candidates in precedence order.
 	for _, wantGlob := range []bool{false, true} {
@@ -128,6 +147,9 @@ func Resolve(file string, rules []Rule, local Local, bindings map[string]Binding
 			}
 			cands = append(cands, Candidate{Source: src, Alias: r.Target, Pattern: r.Path, Line: r.Line})
 		}
+	}
+	if alias := local.FolderChoices[WholeRoot]; alias != "" {
+		cands = append(cands, Candidate{Source: SourceLocalRoot, Alias: alias})
 	}
 	if local.FolderDefault != "" {
 		cands = append(cands, Candidate{Source: SourceFolderDefault, Alias: local.FolderDefault})
@@ -163,6 +185,11 @@ func Resolve(file string, rules []Rule, local Local, bindings map[string]Binding
 	return res
 }
 
+// parent is the folder that holds a normalized path, or "" at the root.
+func parent(name string) string {
+	return name[:max(strings.LastIndexByte(name, '/'), 0)]
+}
+
 func ruleMatches(r Rule, name string) bool {
 	if r.IsGlob() {
 		return matches(r.Path, name)
@@ -195,6 +222,8 @@ func describe(c Candidate) string {
 	switch c.Source {
 	case SourceSharedExact, SourceSharedGlob:
 		return fmt.Sprintf("%s at line %d", c.Source, c.Line)
+	case SourceLocalFolder:
+		return fmt.Sprintf("%s %s", c.Source, c.Pattern)
 	}
 	return c.Source.String()
 }

@@ -46,10 +46,14 @@ type (
 		Alias  string            `json:"alias"`
 		Target *api.EditorTarget `json:"target"` // null removes it
 	}
-	editorOverrideArgs struct {
+	editorPathsArgs struct {
 		Root   string            `json:"root"`
-		File   string            `json:"file"`
+		Paths  []api.EditorPath  `json:"paths"`
 		Target *api.EditorTarget `json:"target"` // null removes it
+	}
+	editorChoicesArgs struct {
+		Root    string             `json:"root"`
+		Choices []api.EditorTarget `json:"choices"`
 	}
 	reviewEditorRulesArgs struct {
 		Root        string `json:"root"`
@@ -86,8 +90,11 @@ func init() {
 	methods["setEditorAlias"] = withEditors(func(ctx context.Context, e api.Editors, args editorAliasArgs) (any, error) {
 		return e.SetEditorAlias(ctx, args.Root, args.Alias, args.Target)
 	})
-	methods["setEditorFileOverride"] = withEditors(func(ctx context.Context, e api.Editors, args editorOverrideArgs) (any, error) {
-		return e.SetEditorFileOverride(ctx, args.Root, args.File, args.Target)
+	methods["setEditorPaths"] = withEditors(func(ctx context.Context, e api.Editors, args editorPathsArgs) (any, error) {
+		return e.SetEditorPaths(ctx, args.Root, args.Paths, args.Target)
+	})
+	methods["setEditorChoices"] = withEditors(func(ctx context.Context, e api.Editors, args editorChoicesArgs) (any, error) {
+		return e.SetEditorChoices(ctx, args.Root, args.Choices)
 	})
 	methods["reviewEditorRules"] = withEditors(func(ctx context.Context, e api.Editors, args reviewEditorRulesArgs) (any, error) {
 		return e.ReviewEditorRules(ctx, args.Root, args.Fingerprint)

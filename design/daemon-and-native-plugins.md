@@ -39,19 +39,19 @@ Needs no daemon. The menu offers the targets already approved for the root; anyt
 
 **Scope of a folder**
 
-- [ ] 1.1 A root keeps personal choices for its subfolders beside those for single files. A choice covers everything below the folder, by whole path parts (`reports` does not cover `reports-old`); the nearest folder wins.
-- [ ] 1.2 Order, highest first: personal choice for the file; for the nearest folder; shared exact rule; shared glob; default of the root. As today, a winner that cannot be used gives no names; nothing lower is tried. [ASSUMED: a personal folder choice beats a shared rule, as a personal file choice does today.]
-- [ ] 1.3 Explain Target names the winning folder and every candidate it beat.
+- [x] 1.1 A root keeps personal choices for its subfolders beside those for single files. A choice covers everything below the folder, by whole path parts (`reports` does not cover `reports-old`); the nearest folder wins.
+- [x] 1.2 Order, highest first: personal choice for the file; for the nearest folder; shared exact rule; shared glob; personal choice for the whole root; default of the root. As today, a winner that cannot be used gives no names; nothing lower is tried.
+- [x] 1.3 Explain Target names the winning folder and every candidate it beat.
 - [ ] 1.4 A choice belongs to a path. Settings › Editors lists those whose folder is gone, and says "could not be checked" where the disk or WSL distribution is not there. A choice is never moved or deleted by itself.
-- [ ] 1.5 The grants file gets a new format version, converted once under the single-owner lock; the old file is kept beside it before the new one replaces it. The demo's own file is converted too.
+- [x] 1.5 The grants file gets a new format version, written only once a folder choice needs it, under the single-owner lock; the old file is kept beside it before the new one replaces it. The demo's own file likewise.
 - [ ] 1.6 An older Troth refuses the new file and runs with its editor link off, as it does today with a warning in the log only. The release notes say how to go back, and what is lost by it: every change made since the conversion.
 
 **The menu**
 
 - [ ] 1.7 **Troth** in the right-click menu of the project tree, for files and folders. It lists the whole targets approved for the root: its default, its aliases and its earlier choices. It never offers a further database as a target or builds a new combination. Choosing needs no trip to Troth, since it gives no name that was not approved; Settings › Editors shows it at once.
 - [ ] 1.8 A tick marks an own choice; an inherited one is shown as "from reports". Choosing the ticked one, or **Clear choice**, removes the own choice after showing what then applies. The root's default is changed in Troth.
-- [ ] 1.9 The same checks as for names apply to the list: none while the rule file waits for review, and none of a database that changed or cannot be confirmed.
-- [ ] 1.10 Several files and folders of one root change in one step, all or none. A selection over several roots is refused with a sentence.
+- [x] 1.9 The same checks as for names apply to the list: none while the rule file waits for review, and none of a database that changed or cannot be confirmed.
+- [x] 1.10 Several files and folders of one root change in one step, all or none. A selection over several roots is refused with a sentence.
 - [ ] 1.11 **Other database…** asks Troth for the selected paths together, as one request, approved or dismissed as a whole. If the root is not approved yet, the request says first that the whole folder will be approved, and with which default.
 - [ ] 1.12 The menu works on closed files, and says why it is off for a file outside every root or not on disk. The status bar item opens it for the open file.
 - [ ] 1.13 **SQL dialect only** sets a dialect for a path without a database. It is the plugin's own setting, kept outside the checkout, follows the nearest-folder rule, and is used by the bundled helper too. A database's own dialect always wins.

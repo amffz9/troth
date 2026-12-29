@@ -36,7 +36,7 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 		// Asked for only where SQL is written, not for every key in a program.
 		wantsNames := extract(snap.doc, Offset(snap.doc.text, p.Position, snap.enc), snap.builders).conf != silent
 		if wantsNames && b.state == StateUnbound && b.root != nil {
-			sess.srv.ask(b.root.id, snap.client, "")
+			sess.srv.ask(b.root.id, snap.client, nil)
 		}
 		// No database gives this file names: the text alone still does.
 		return CompletionWithoutNames(snap.doc.lang, snap.uri, snap.doc.text, p.Position, snap.enc), nil

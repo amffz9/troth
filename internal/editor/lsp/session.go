@@ -520,6 +520,8 @@ func init() {
 		"troth/explainTarget":     (*session).explainTarget,
 		"troth/requestBinding":    (*session).requestBinding,
 		"troth/disconnectFolder":  (*session).disconnectFolder,
+		"troth/choices":           (*session).choices,
+		"troth/choose":            (*session).choose,
 		"troth/objectText":        (*session).objectText,
 		"troth/openInTroth":       (*session).openInTroth,
 		"troth/previewStatement":  (*session).previewStatement,

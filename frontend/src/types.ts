@@ -854,18 +854,27 @@ export interface EditorGrant {
   target: EditorTarget;
   aliases: Record<string, EditorTarget> | null;
   overrides: Record<string, EditorTarget> | null;
+  /** Folders with a database of their own; "." is the whole folder, before its default. */
+  folders: Record<string, EditorTarget> | null;
+  /** Further databases the editor's menu may give to files and folders. */
+  choices: EditorTarget[] | null;
   rules: EditorRules;
   changed: EditorRulesChange | null;
   revision: number;
 }
-/** "PhpStorm wants to use Troth for C:\work\shop", or for one file of it. */
+/** A file or folder of an approved folder, by its path inside it. */
+export interface EditorPath {
+  path: string;
+  folder: boolean;
+}
+/** "PhpStorm wants to use Troth for C:\work\shop", or for some files and folders of it. */
 export interface EditorRequest {
   id: string;
   root: string;
   rootLabel: string;
   client: string;
-  /** Set when the editor asks for a database for this one file. */
-  file?: string;
+  /** Set when the editor asks for a database for these files and folders only. */
+  paths?: EditorPath[];
   at: string;
   expires: string;
   rules: EditorRules | null;

@@ -237,12 +237,12 @@ The VS Code extension in `editors/vscode` (and other plugins that speak
 `internal/editor/README.md`) gets names for SQL files and SQL in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go
 from the database a folder is bound to. Nothing is run for an editor, and
 nothing an editor sends approves anything. When an editor asks to use a
-folder, or a database for one file, a strip above the page says so wherever
+folder, or a database for some files and folders of it, a strip above the page says so wherever
 you are; **Review in Settings** opens the **Editors** section, where you
 choose the connection, the database and any further databases of the same
 connection, or dismiss the request. Approved folders are listed there with
-their database, the aliases of their `.troth/scope.toml`, files that have a
-database of their own, and a changed rule file to review before the folder
+their database, the aliases of their `.troth/scope.toml`, files and folders that
+have a database of their own, and a changed rule file to review before the folder
 gets names again. **Change…** gives a folder, an alias
 or a file other databases in place, and databases that are often used together
 can be saved as a group and ticked at once. Removing a folder, there or with "Disconnect this folder"

@@ -27,7 +27,7 @@ func TestRequestBindingForOneFile(t *testing.T) {
 		t.Fatalf("file request: %+v", res)
 	}
 	requests := srv.EditorRequests(ctx)
-	if len(requests) != 1 || requests[0].File != "reports/daily.sql" || requests[0].Root != "local:/work/shop" {
+	if len(requests) != 1 || !slices.Equal(requests[0].Paths, []api.EditorPath{{Path: "reports/daily.sql"}}) || requests[0].Root != "local:/work/shop" {
 		t.Fatalf("the request is not about the file: %+v", requests)
 	}
 	grant, err := srv.ApproveEditorRequest(ctx, api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "a1"}, nil)
@@ -146,7 +146,7 @@ func TestSeedDemo(t *testing.T) {
 		t.Fatalf("demo grant: %+v", grants)
 	}
 	requests := srv.EditorRequests(ctx)
-	if len(requests) != 2 || requests[0].Client != "PhpStorm" || requests[0].File != "" || requests[1].File != "monthly/totals.sql" {
+	if len(requests) != 2 || requests[0].Client != "PhpStorm" || len(requests[0].Paths) != 0 || requests[1].Paths[0].Path != "monthly/totals.sql" {
 		t.Fatalf("demo requests: %+v", requests)
 	}
 	// Seeding again, as a later start of the demo with the same grants file

@@ -39,9 +39,15 @@ type Editors interface {
 	// SetEditorAlias binds an alias of .troth/scope.toml to a target, or
 	// removes it when target is nil.
 	SetEditorAlias(ctx context.Context, root, alias string, target *EditorTarget) (EditorGrant, error)
-	// SetEditorFileOverride binds one root-relative file to a target, or
-	// removes its override when target is nil. It wins over every rule.
-	SetEditorFileOverride(ctx context.Context, root, file string, target *EditorTarget) (EditorGrant, error)
+	// SetEditorPaths gives files and folders of a root a target of their own,
+	// or takes it away when target is nil: all of them, or none if one cannot
+	// be done. A file's own wins over everything; a folder's covers what is
+	// below it, the nearest folder first, and wins over the shared rules. That
+	// of the root itself (".") only stands in for the default target.
+	SetEditorPaths(ctx context.Context, root string, paths []EditorPath, target *EditorTarget) (EditorGrant, error)
+	// SetEditorChoices replaces the targets that are approved for a root
+	// without being in use (EditorGrant.Choices).
+	SetEditorChoices(ctx context.Context, root string, choices []EditorTarget) (EditorGrant, error)
 	// ReviewEditorRules accepts the rule file whose fingerprint is given, as
 	// shown in EditorGrant.Changed. It is refused if the editor has since sent
 	// another one.
@@ -61,6 +67,13 @@ type EditorTarget struct {
 	// Also lists further databases of the same connection whose names may be
 	// used in qualified references such as Archive.dbo.Orders.
 	Also []m.DatabaseID `json:"also"`
+}
+
+// EditorPath is a file or a folder of a root, by its root-relative path with
+// forward slashes. The root itself is the folder ".".
+type EditorPath struct {
+	Path   string `json:"path"`
+	Folder bool   `json:"folder"`
 }
 
 // EditorRule is one [[rule]] of .troth/scope.toml.
@@ -97,7 +110,11 @@ type EditorGrant struct {
 	Target    EditorTarget            `json:"target"`    // the folder default
 	Aliases   map[string]EditorTarget `json:"aliases"`   // aliases of the rule file
 	Overrides map[string]EditorTarget `json:"overrides"` // root-relative file -> target
-	Rules     EditorRules             `json:"rules"`     // the reviewed rule file
+	Folders   map[string]EditorTarget `json:"folders"`   // root-relative folder, or "." -> target
+	// Choices are further targets approved for this root. The editor's menu
+	// offers them, with every target named above, for any file and folder.
+	Choices []EditorTarget `json:"choices"`
+	Rules   EditorRules    `json:"rules"` // the reviewed rule file
 	// Changed is set while an editor has sent a rule file other than the
 	// reviewed one. The root gives no names until it is reviewed.
 	Changed *EditorRulesChange `json:"changed"`
@@ -114,12 +131,12 @@ type EditorRequest struct {
 	Root      string          `json:"root"`
 	RootLabel string          `json:"rootLabel"`
 	Client    string          `json:"client"`
-	// File is set when the editor asks for a target for this one
-	// root-relative file only. Approving it gives the file an override; a
-	// folder that is not granted yet is granted too, with the same default.
-	File    string    `json:"file,omitempty"`
-	At      time.Time `json:"at"`
-	Expires time.Time `json:"expires"`
+	// Paths are set when the editor asks for a target for these files and
+	// folders only. Approving gives them a target of their own; a root that is
+	// not granted yet is granted too, with the same default.
+	Paths   []EditorPath `json:"paths,omitempty"`
+	At      time.Time    `json:"at"`
+	Expires time.Time    `json:"expires"`
 	// Rules is the rule file the editor has sent for the root, if any.
 	Rules *EditorRules `json:"rules"`
 }

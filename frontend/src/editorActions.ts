@@ -9,7 +9,7 @@ import { openObject } from "./objectActions";
 import { placeName } from "./places";
 import { newQuery } from "./queryActions";
 import { changed, conn, heldNames, state } from "./store";
-import type { EditorGrant, EditorOpen, EditorRequest, EditorsView, EditorTarget } from "./types";
+import type { EditorGrant, EditorOpen, EditorPath, EditorRequest, EditorsView, EditorTarget } from "./types";
 import { waitFor } from "./waits";
 import { openSettings } from "./windowactions";
 
@@ -47,10 +47,16 @@ function databaseName(profile: string, db: string): string {
   return conn(profile)?.databases?.find((one) => one.id === db)?.name ?? "a database Troth no longer has";
 }
 
+/** Names files and folders: the first few, then how many more. */
+export function pathWords(paths: EditorPath[]): string {
+  const names = paths.map(({ path }) => (path === "." ? "the whole folder" : path));
+  return names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
+}
+
 /** What the editor asked, in a sentence. */
 export function requestWords(request: EditorRequest): string {
-  return request.file
-    ? `${request.client || "An editor"} wants a database for ${request.file} in ${request.rootLabel}.`
+  return request.paths?.length
+    ? `${request.client || "An editor"} wants a database for ${pathWords(request.paths)} in ${request.rootLabel}.`
     : `${request.client || "An editor"} wants to use Troth for ${request.rootLabel}.`;
 }
 
@@ -63,8 +69,8 @@ export async function approveRequest(request: EditorRequest, target: EditorTarge
   });
   if (approved)
     say(
-      request.file
-        ? `${request.file} in ${request.rootLabel} gets names from ${targetWords(target)}.`
+      request.paths?.length
+        ? `${pathWords(request.paths)} in ${request.rootLabel}: names now come from ${targetWords(target)}.`
         : `${request.rootLabel} gets names from ${targetWords(target)}.`,
       { about: "editors" },
     );
@@ -96,12 +102,16 @@ export const setAlias = (grant: EditorGrant, alias: string, target: EditorTarget
     target,
   });
 
-export const setOverride = (grant: EditorGrant, file: string, target: EditorTarget | null) =>
-  change(target ? "Setting the file's database" : "Clearing the file's database", "setEditorFileOverride", {
+export const setPath = (grant: EditorGrant, path: EditorPath, target: EditorTarget | null) =>
+  change(target ? "Setting its database" : "Clearing its database", "setEditorPaths", {
     root: grant.root,
-    file,
+    paths: [path],
     target,
   });
+
+/** Replaces the further databases that the editor's menu may offer for a folder. */
+export const setChoices = (grant: EditorGrant, choices: EditorTarget[]) =>
+  change("Changing the databases of the editor's menu", "setEditorChoices", { root: grant.root, choices });
 
 export async function reviewRules(grant: EditorGrant) {
   if (!grant.changed) return;

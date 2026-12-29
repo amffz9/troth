@@ -201,21 +201,21 @@ func (s *Server) expireLocked() bool {
 	return dropped
 }
 
-// ask records that an editor wants to use a root, or a target for one file
-// of it (file is root-relative, empty for the whole folder). One request per
-// root and file; a new ask renews it. The oldest request gives way when there
-// are too many. A folder that is granted already needs no folder request.
-func (s *Server) ask(id scope.RootIdentity, client, file string) api.EditorRequestID {
+// ask records that an editor wants to use a root, or a target for some paths
+// of it (none for the whole root). One request per root and set of paths; a
+// new ask renews it. The oldest request gives way when there are too many. A
+// root that is granted already needs no request for the whole of it.
+func (s *Server) ask(id scope.RootIdentity, client string, paths []api.EditorPath) api.EditorRequestID {
 	root := id.String()
 	s.mu.Lock()
-	if s.closed || (file == "" && s.grants[root] != nil) {
+	if s.closed || (len(paths) == 0 && s.grants[root] != nil) {
 		s.mu.Unlock()
 		return ""
 	}
 	s.expireLocked()
 	now := s.cfg.Now()
 	for _, r := range s.requests {
-		if r.Root == root && r.File == file {
+		if r.Root == root && slices.Equal(r.Paths, paths) {
 			r.Expires = now.Add(requestLife)
 			if client != "" {
 				r.Client = client
@@ -230,7 +230,7 @@ func (s *Server) ask(id scope.RootIdentity, client, file string) api.EditorReque
 	}
 	s.nextID++
 	r := &request{api.EditorRequest{ID: api.EditorRequestID(fmt.Sprintf("r%d-%d", now.Unix(), s.nextID)), Root: root,
-		RootLabel: rootLabel(id), Client: client, File: file, At: now, Expires: now.Add(requestLife)}}
+		RootLabel: rootLabel(id), Client: client, Paths: paths, At: now, Expires: now.Add(requestLife)}}
 	s.requests = append(s.requests, r)
 	after := s.changedLocked(root)
 	s.mu.Unlock()
@@ -239,21 +239,18 @@ func (s *Server) ask(id scope.RootIdentity, client, file string) api.EditorReque
 }
 
 // Ask records a request as an editor's troth/requestBinding would: for the
-// root in the form of scope.RootIdentity, and a root-relative file or "". It
+// root in the form of scope.RootIdentity, and for some paths of it or none. It
 // approves nothing. The demo uses it to show a request without an editor.
-func (s *Server) Ask(root, client, file string) (api.EditorRequestID, error) {
+func (s *Server) Ask(root, client string, paths ...api.EditorPath) (api.EditorRequestID, error) {
 	id, ok := scope.ParseRootIdentity(root)
 	if !ok {
 		return "", errors.New("the root is not one Troth can place")
 	}
-	if file != "" {
-		name, ok := scope.Normalize(file)
-		if !ok {
-			return "", errors.New("the file must be a path inside the folder")
-		}
-		file = name
+	paths, err := checkPaths(paths)
+	if err != nil {
+		return "", err
 	}
-	return s.ask(id, client, file), nil
+	return s.ask(id, client, paths), nil
 }
 
 // disconnect ends the grant of a root and drops its requests, as an editor
@@ -338,7 +335,8 @@ func (s *Server) changeOfLocked(g *grant) *api.EditorRulesChange {
 func (s *Server) viewLocked(g *grant) api.EditorGrant {
 	spec := g.spec()
 	return api.EditorGrant{Root: g.root, RootLabel: rootLabel(g.id), Client: g.client, Approved: g.approved,
-		Target: spec.Target, Aliases: spec.Aliases, Overrides: spec.Overrides, Rules: spec.Rules,
+		Target: spec.Target, Aliases: spec.Aliases, Overrides: spec.Overrides,
+		Folders: spec.Folders, Choices: spec.Choices, Rules: spec.Rules,
 		Changed: s.changeOfLocked(g), Revision: g.revision}
 }
 
@@ -401,19 +399,19 @@ func (s *Server) ApproveEditorRequest(ctx context.Context, id api.EditorRequestI
 	r := s.requests[i]
 	g := s.grants[r.Root]
 	switch {
-	case g != nil && r.File == "":
+	case g != nil && len(r.Paths) == 0:
 		s.mu.Unlock()
 		return api.EditorGrant{}, errors.New("this folder is approved already")
 	case g != nil:
-		// A file of a granted folder: only its override changes.
+		// Some paths of a granted root: only what they have of their own changes.
 		g = g.clone()
 	default:
 		// The folder is granted with the chosen database as its default. For a
-		// request about one file, the file also gets it as its override, so
-		// that a later rule does not move it.
+		// request about some paths, they also get it as their own, so that a
+		// later rule does not move them.
 		rootID, _ := scope.ParseRootIdentity(r.Root)
 		g = &grant{root: r.Root, id: rootID, client: r.Client, approved: s.cfg.Now(), target: cloneTarget(target),
-			aliases: map[string]api.EditorTarget{}, overrides: map[string]api.EditorTarget{}}
+			aliases: map[string]api.EditorTarget{}, overrides: map[string]api.EditorTarget{}, folders: map[string]api.EditorTarget{}}
 		sent := "" // the fingerprint EditorRequests shows for the root now
 		if seen := s.seen[r.Root]; seen != nil && seen.problem == "" {
 			g.rules = slices.Clone(seen.rules)
@@ -425,8 +423,9 @@ func (s *Server) ApproveEditorRequest(ctx context.Context, id api.EditorRequestI
 		}
 		g.print = scope.Fingerprint(g.rules)
 	}
-	if r.File != "" {
-		g.overrides[r.File] = cloneTarget(target)
+	if err := g.setPaths(r.Paths, &target); err != nil {
+		s.mu.Unlock()
+		return api.EditorGrant{}, err
 	}
 	if err := s.commitLocked(r.Root, g); err != nil {
 		s.mu.Unlock()
@@ -548,23 +547,28 @@ func (s *Server) SetEditorAlias(ctx context.Context, root, alias string, target 
 	})
 }
 
-func (s *Server) SetEditorFileOverride(ctx context.Context, root, file string, target *api.EditorTarget) (api.EditorGrant, error) {
-	name, ok := scope.Normalize(file)
-	if !ok {
-		return api.EditorGrant{}, errors.New("the file must be a path inside the folder")
+func (s *Server) SetEditorPaths(ctx context.Context, root string, paths []api.EditorPath, target *api.EditorTarget) (api.EditorGrant, error) {
+	paths, err := checkPaths(paths)
+	if err != nil {
+		return api.EditorGrant{}, err
 	}
 	if target != nil {
 		if err := s.checkTargetExists(*target); err != nil {
 			return api.EditorGrant{}, err
 		}
 	}
-	return s.edit(root, func(g *grant) error {
-		if target == nil {
-			delete(g.overrides, name)
-		} else {
-			g.overrides[name] = cloneTarget(*target)
+	return s.edit(root, func(g *grant) error { return g.setPaths(paths, target) })
+}
+
+func (s *Server) SetEditorChoices(ctx context.Context, root string, choices []api.EditorTarget) (api.EditorGrant, error) {
+	for _, target := range choices {
+		if err := s.checkTargetExists(target); err != nil {
+			return api.EditorGrant{}, err
 		}
-		return nil
+	}
+	return s.edit(root, func(g *grant) error {
+		g.choices = nil
+		return g.addChoices(choices)
 	})
 }
 
