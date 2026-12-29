@@ -76,7 +76,7 @@ Written once in the shared language server. VS Code takes most of it through the
 **First**
 
 - [ ] 2.1 The user picks from that list; the order below follows the answer.
-- [ ] 2.2 Fix a fault found in the review: VS Code's **Complete Here** applies the picked name without checking that the text is still the same. Check it just before applying, here and for every edit below.
+- [x] 2.2 Fix a fault found in the review: VS Code's **Complete Here** applies the picked name without checking that the text is still the same. Check it just before applying, here and for every edit below.
 - [ ] 2.3 Plugin, helper and Troth tell each other which actions they know, so that an older one of them never leaves an action that does nothing.
 - [ ] 2.4 Try rename, quick fixes and highlights beside the TypeScript, Java and Kotlin support before building on them. Where Troth would displace the language's own, offer a separate Troth command instead.
 

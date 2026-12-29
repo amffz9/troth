@@ -241,6 +241,28 @@ test('SQL file: Troth suggests automatically, and answers when asked directly', 
   for (const c of ARCHIVE_ORDERS) assert.ok(!res.some((i: { label: string }) => i.label === c), 'Archive column offered: ' + c);
 });
 
+test('Complete here: puts in the chosen name, and nothing once the text has changed meanwhile', async (_api, _u, bound) => {
+  const editor = await open(sql(bound));
+  const before = editor.document.getText();
+  const pos = afterDot(editor.document, 'SELECT o.');
+  await until('names', async () => (await complete(editor.document.uri, pos)).includes('CustomerId'));
+  const choose = async (meanwhile: () => Thenable<unknown>) => {
+    editor.selection = new vscode.Selection(pos, pos);
+    const done = vscode.commands.executeCommand('troth.completeHere');
+    await new Promise((r) => setTimeout(r, 1500)); // the list opens
+    await meanwhile();
+    await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+    await done;
+  };
+  await choose(async () => undefined);
+  assert.notEqual(editor.document.getText(), before, 'the chosen name was not put in');
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+  const line = '-- a new first line\n';
+  await choose(() => editor.edit((b) => b.insert(new vscode.Position(0, 0), line)));
+  assert.equal(editor.document.getText().replace(/\r/g, ''), (line + before).replace(/\r/g, ''), 'a name went into text it was not made for');
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+});
+
 test('bound folder: tables and columns are coloured as such, and a name the database lacks is warned of', async (_api, _u, bound) => {
   const editor = await open(sql(bound));
   const end = editor.document.lineAt(editor.document.lineCount - 1).range.end;

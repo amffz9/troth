@@ -341,6 +341,7 @@ export class Troth implements vscode.Disposable {
     const client = this.client;
     if (!client || client.state !== ClientState.Running) return this.notReady();
     const doc = editor.document;
+    const asked = doc.version; // the names, and the places they go to, are for this text
     const pos = editor.selection.active;
     let result: CompletionList | CompletionItem[] | null;
     try {
@@ -363,6 +364,7 @@ export class Troth implements vscode.Disposable {
       { placeHolder: 'Names from Troth', matchOnDescription: true },
     );
     if (!picked) return;
+    if (doc.isClosed || doc.version !== asked) return void vscode.window.showInformationMessage('The text has changed since Troth was asked, so nothing was put in. Choose Complete here again.');
     const it = picked.item;
     const conv = client.protocol2CodeConverter;
     const te = it.textEdit;
