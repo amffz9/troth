@@ -520,9 +520,6 @@ function FurtherDatabases(props: {
   return (
     <div class="choices editors-also" role="group" aria-label="Further databases">
       <span class="label">Further databases its names may use, written in full</span>
-      {others.length > 1 && (
-        <SavedGroups id={props.id} target={props.target} others={others} onChange={props.onChange} />
-      )}
       {isMany && (
         <div class="editors-also-tools">
           <TextField
@@ -552,6 +549,9 @@ function FurtherDatabases(props: {
           />
         ))}
       </div>
+      {others.length > 1 && (
+        <SavedGroups id={props.id} target={props.target} others={others} onChange={props.onChange} />
+      )}
     </div>
   );
 }
