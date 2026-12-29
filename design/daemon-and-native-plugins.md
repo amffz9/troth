@@ -1,6 +1,6 @@
 # Plan: editor plugins that belong in their editor, on one shared daemon
 
-Status: proposed, not started. It follows [standalone-extensions.md](standalone-extensions.md), whose milestones 1–4 were released with 0.6.0, and replaces its "Optional project · Independent database access".
+Status: proposed, not started; revised after one independent review ([findings](daemon-and-native-plugins.findings.md)). It follows [standalone-extensions.md](standalone-extensions.md), whose milestones 1–4 were released with 0.6.0, and replaces its "Optional project · Independent database access".
 
 ## What this is for
 
@@ -15,9 +15,9 @@ Status: proposed, not started. It follows [standalone-extensions.md](standalone-
 
 - **Daemon** — Troth running without a window; the only owner of settings, connections and transactions of one user.
 - **Client** — the desktop window, or a plugin, connected to the daemon.
-- **Language link** — today's editor link: it carries document text and answers with names. It can never approve, connect or run.
+- **Language link** — today's editor link: it carries document text and answers with names. It can never approve, connect or run. It may choose among what is already approved (1.7).
 - **Control link** — new: it carries what a user does (approve, connect, run). Only paired clients may open it.
-- **Root** — an approved workspace folder. **Target** — a database and the further databases its names may use.
+- **Root** — an approved workspace folder. **Target** — one connection, one database, and the exact further databases its names may use. A further database is not itself a target.
 - **Scope** — which target applies to a file, and why.
 
 ## Rules that hold in every phase
@@ -27,151 +27,173 @@ Status: proposed, not started. It follows [standalone-extensions.md](standalone-
 - [ ] R3. Typing never runs a statement and never makes Troth connect.
 - [ ] R4. An edit is applied only to the document version it was made for, and only after the edited source has been read again and gives the intended SQL.
 - [ ] R5. Where something is not known for certain, Troth offers no action or says why. It does not guess.
-- [ ] R6. A statement whose outcome is unknown is never sent again.
+- [ ] R6. Whatever may have changed something (a statement, a commit, a row edit, a structure change) and has no known outcome is never sent again, and is shown as unknown.
 - [ ] R7. With Troth not running, colours, keywords and functions keep working as in 0.6.0.
 - [ ] R8. Every feature passes the "belongs here" checks of phase N in VS Code and in a JetBrains IDE before it is released.
 
 ## Phase 1 · Choose a database by right-click
 
-Needs no daemon. The language link must not learn names the user has not approved, so the menu offers what the root's approval already holds; anything else goes to Troth for approval, as today.
+Needs no daemon. The menu offers the targets already approved for the root; anything else goes to Troth for approval, as today.
 
 **Scope of a folder**
 
-- [ ] 1.1 A root keeps personal choices for its subfolders beside those for single files. A choice covers everything below the folder; the nearest folder wins.
-- [ ] 1.2 Order, highest first: personal choice for the file; personal choice for the nearest folder; shared exact rule; shared glob; default of the root. [ASSUMED: a personal folder choice beats a shared rule, as a personal file choice does today.]
+- [ ] 1.1 A root keeps personal choices for its subfolders beside those for single files. A choice covers everything below the folder, by whole path parts (`reports` does not cover `reports-old`); the nearest folder wins.
+- [ ] 1.2 Order, highest first: personal choice for the file; for the nearest folder; shared exact rule; shared glob; default of the root. As today, a winner that cannot be used gives no names; nothing lower is tried. [ASSUMED: a personal folder choice beats a shared rule, as a personal file choice does today.]
 - [ ] 1.3 Explain Target names the winning folder and every candidate it beat.
-- [ ] 1.4 Renaming or deleting a folder leaves its choice listed in Settings › Editors as "folder not found"; it is never moved to another folder by itself.
-- [ ] 1.5 The grants file gets a new format version. The old one is converted once and kept as a backup. An older Troth refuses the new version, as it does today for any unknown one.
+- [ ] 1.4 A choice belongs to a path. Settings › Editors lists those whose folder is gone, and says "could not be checked" where the disk or WSL distribution is not there. A choice is never moved or deleted by itself.
+- [ ] 1.5 The grants file gets a new format version, converted once under the single-owner lock; the old file is kept beside it before the new one replaces it. The demo's own file is converted too.
+- [ ] 1.6 An older Troth refuses the new file and runs with its editor link off, as it does today with a warning in the log only. The release notes say how to go back, and what is lost by it: every change made since the conversion.
 
 **The menu**
 
-- [ ] 1.6 **Troth** in the right-click menu of the project tree, for files and folders, one or many selected.
-- [ ] 1.7 It lists the databases approved for the root, grouped by connection, with a tick at the current choice. Choosing the ticked one clears it. A mixed selection shows no tick.
-- [ ] 1.8 **Other database…** asks Troth for the selected paths together. Troth comes forward with all of them on one request, approved or dismissed as a whole.
-- [ ] 1.9 **Clear choice** says what applies afterwards ("now Billing, from the folder reports").
-- [ ] 1.10 The status bar item opens the same menu for the open file.
-- [ ] 1.11 **SQL dialect only** sets a dialect for files without a database. It is the plugin's own setting, kept outside the checkout, sent with the plugin's other options and used by the bundled helper too. A database's own dialect always wins.
-- [ ] 1.12 **Share with team…** shows the change to `.troth/scope.toml` as a diff and writes it only on confirmation. The changed rules are then reviewed in Troth as any other change.
+- [ ] 1.7 **Troth** in the right-click menu of the project tree, for files and folders. It lists the whole targets approved for the root: its default, its aliases and its earlier choices. It never offers a further database as a target or builds a new combination. Choosing needs no trip to Troth, since it gives no name that was not approved; Settings › Editors shows it at once.
+- [ ] 1.8 A tick marks an own choice; an inherited one is shown as "from reports". Choosing the ticked one, or **Clear choice**, removes the own choice after showing what then applies. The root's default is changed in Troth.
+- [ ] 1.9 The same checks as for names apply to the list: none while the rule file waits for review, and none of a database that changed or cannot be confirmed.
+- [ ] 1.10 Several files and folders of one root change in one step, all or none. A selection over several roots is refused with a sentence.
+- [ ] 1.11 **Other database…** asks Troth for the selected paths together, as one request, approved or dismissed as a whole. If the root is not approved yet, the request says first that the whole folder will be approved, and with which default.
+- [ ] 1.12 The menu works on closed files, and says why it is off for a file outside every root or not on disk. The status bar item opens it for the open file.
+- [ ] 1.13 **SQL dialect only** sets a dialect for a path without a database. It is the plugin's own setting, kept outside the checkout, follows the nearest-folder rule, and is used by the bundled helper too. A database's own dialect always wins.
+- [ ] 1.14 **Share with team…** needs an alias. It shows the change to `.troth/scope.toml` as a diff, keeps comments and order, and writes only if the file is still the one shown. A path with characters that a glob would read is refused. The change is then reviewed in Troth as any other.
 
 **Done when**
 
 | Given | When | Then |
 |---|---|---|
-| Root default Billing, Archive also approved | `reports/` is set to Archive | `reports/a/b.sql` gets Archive's columns, `src/x.sql` keeps Billing's |
+| Root default Billing, Archive approved as an alias | `reports/` is set to Archive | `reports/a/b.sql` gets Archive's columns, `src/x.sql` keeps Billing's |
 | The same, and `reports/a/` set to Billing | `reports/a/b.sql` is opened | It gets Billing's: the nearest folder wins |
-| Five files selected, two with their own choice | A database is chosen | All five have it, in one step |
-| A database not approved for the root | It is asked for with **Other database…** and dismissed in Troth | Nothing changed, and its name was never sent to the editor |
+| Billing approved with Archive as a further database | The menu is opened | Archive is not offered alone |
+| Five files selected, two with their own choice | A target is chosen, and writing fails | None has changed |
+| A database not approved for the root | It is dismissed in Troth | Nothing changed, and its name was never sent to the editor |
 | A repository with a rule file naming that folder | The checkout is opened | No personal choice changes |
+| The grants file of 0.6.0 | The new Troth is stopped in the middle of converting it | The next start has every approval |
 
 ## Phase 2 · Editing help
 
-Written once in the shared language server. VS Code takes most of it through the standard protocol; the JetBrains plugin needs its own small adapter for each kind of action, since it does not use the platform's language-server support.
+Written once in the shared language server. VS Code takes most of it through the standard protocol; the JetBrains plugin needs its own small adapter for each kind of action. The full list to choose from is in [database-tool-features.md](database-tool-features.md).
 
-- [ ] 2.1 An edit may cover several places of one statement, also in several joined strings, and is checked as a whole (R4). Today an edit stays inside one literal.
-- [ ] 2.2 **Expand `*`** and `alias.*` to the column list, in the table's order, quoted and qualified as completion does it. Not offered where a table's columns are not fully known and current.
-- [ ] 2.3 **Change to …** for a name the warning calls unknown: the closest names that exist, at most three.
-- [ ] 2.4 **Qualify** a column with its alias, and a table with its schema or database. **Add an alias** to a table and use it in the statement.
-- [ ] 2.5 **Rename an alias** and highlight its uses, within the statement and its scopes. An inner query's alias of the same name is another one.
-- [ ] 2.6 Parameter hints for functions and procedures, from held signatures and the built-in lists.
-- [ ] 2.7 JOIN from foreign keys: compare what completion offers now with each editor's own, and list the gaps before writing anything.
-- [ ] 2.8 INSERT: fill in the column list and matching value places.
-- [ ] 2.9 Go to table, search approved names from the editor's own "go to symbol".
-- [ ] 2.10 **Format SQL**, last and separate: keeps comments, parameters and values put in by code; refuses a string whose layout it cannot keep.
-- [ ] 2.11 In a program file, every action is silent outside SQL, so that the language's own rename and quick fixes are not displaced. Tested beside the TypeScript, Java and Kotlin support.
-- [ ] 2.12 Ask the user which features of the built-in database tools are missed, and order 2.2–2.10 by the answer.
+**First**
 
-**Done when** each action has tests in a SQL file, in a joined string, in a string with a value in it, and with incomplete structure, on all four engines where they differ; and undo takes one step.
+- [ ] 2.1 The user picks from that list; the order below follows the answer.
+- [ ] 2.2 Fix a fault found in the review: VS Code's **Complete Here** applies the picked name without checking that the text is still the same. Check it just before applying, here and for every edit below.
+- [ ] 2.3 Plugin, helper and Troth tell each other which actions they know, so that an older one of them never leaves an action that does nothing.
+- [ ] 2.4 Try rename, quick fixes and highlights beside the TypeScript, Java and Kotlin support before building on them. Where Troth would displace the language's own, offer a separate Troth command instead.
+
+**Actions**
+
+- [ ] 2.5 An edit may cover several places of one statement, also in several joined strings. All ranges belong to one version of the text; every value put in by code keeps its place and its own expression; the result is read again as a whole. One undo step.
+- [ ] 2.6 **Expand `*`** and `alias.*`, in the table's order. An unqualified `*` over several tables only without `USING` or `NATURAL`. Not offered where a table's columns are not fully known and current.
+- [ ] 2.7 **Change to …** for a name the warning calls unknown: the closest names that exist, at most three.
+- [ ] 2.8 INSERT: the column list and matching places, without columns the server fills in; ready-made pieces (snippets).
+- [ ] 2.9 Warnings from the text alone: UPDATE or DELETE without WHERE, `= NULL`, INSERT with a different number of columns and values.
+- [ ] 2.10 A model of what each name in a statement refers to, through its inner queries. Then, on it: qualify a name, add an alias, rename an alias, highlight its uses. Refused where one use is not certain or the new name would be caught by another.
+- [ ] 2.11 Parameter hints for functions and procedures, from held signatures and the built-in lists.
+- [ ] 2.12 Search approved names from the editor's own "go to symbol". Only names of approved targets, each with its database.
+- [ ] 2.13 JOIN from foreign keys exists already. Look for a concrete gap before writing anything.
+- [ ] 2.14 **Format SQL**, last and separate: keeps comments, parameters and values put in by code; refuses a string whose layout it cannot keep.
+
+**Done when** each action has tests in a SQL file, in a joined string, in a string with a value in it, with incomplete structure, and with the text changed while a choice was open; on all four engines where they differ.
 
 ## Phase 3 · The daemon
 
-The desktop window moves onto it first. No plugin changes in this phase, so a fault shows in one place.
+Two steps, each released on its own. No plugin changes in either, so a fault shows in one place.
 
-**Lifetime and ownership**
+### 3A · One program, with the boundary in place
 
-- [ ] 3.1 The daemon is the installed Troth program started without a window, so there is one thing to install and one version.
-- [ ] 3.2 It claims the same single place per user that the desktop program claims today, so an older Troth and a daemon never own the settings together. An older copy that finds the daemon makes it open the window.
-- [ ] 3.3 The first client that needs it starts it. Two clients starting at once end with one daemon.
-- [ ] 3.4 It ends when no client is connected and nothing runs or waits, after a short grace time. "Client" includes an editor's language link and an MCP session.
-- [ ] 3.5 The user can see that it runs, what keeps it running, and stop it, from the desktop window and from a command.
-- [ ] 3.6 Logging off, sleep and shutdown end it cleanly or leave nothing half-written.
+The desktop window talks to the core through the control link, still inside one program that lives as long as its window.
 
-**The desktop as a client**
+- [ ] 3.1 **Who may ask what**, written down first and refused by default: the window, a paired plugin, the language link and MCP each have their own list of calls. Accepting certificates, editing connections, saved texts and writing files are the window's only.
+- [ ] 3.2 **Owners.** Every query tab, result, transaction and change plan belongs to the client session that made it, one per window, not one per installation. Every call and event is checked for it. Today a tab is found by its id alone.
+- [ ] 3.3 A client that lost its link takes its own work back with a secret given to it at the start, which works once.
+- [ ] 3.4 **Operations have ids.** After a lost answer the client asks what became of the operation; it never sends it again (R6). The daemon notes ids and outcomes, not SQL.
+- [ ] 3.5 **Saved texts** are changed one tab at a time, with a version; a stale change is refused. Forgetting a text and turning saving off apply to every client and win over a later save. Today each save replaces the whole list.
+- [ ] 3.6 Deleting, disconnecting or changing the address of a connection first names the unfinished work of every client on it, and asks.
+- [ ] 3.7 Events carry which run of the program they come from. What happens once (open this preview, come forward, may I close) goes to one chosen window and is confirmed by it.
+- [ ] 3.8 Answers are limited in size and number per client; a slow one holds up nobody else.
+- [ ] 3.9 What belongs to a window stays in it: file dialogs, theme, the question before closing.
 
-- [ ] 3.7 Every call and event of the window goes through the control link. What belongs to a window stays in it: file dialogs, theme, bringing it forward, the question before closing.
-- [ ] 3.8 Query tabs belong to the client that opened them. One client's saved tabs never replace another's; today saving replaces the whole list.
-- [ ] 3.9 A client that misses events is told to fetch again, as the window is now.
-- [ ] 3.10 Large results are read page by page across the link, and a slow client does not hold up another.
-- [ ] 3.11 MCP and the language link move to the daemon with their rules unchanged.
+### 3B · The daemon by itself
 
-**When things go wrong**
+- [ ] 3.10 The daemon is the installed Troth program started without a window: one installation, though plugins and helpers keep their own versions.
+- [ ] 3.11 It holds the same single place per user as today's program and still answers its one message, "come forward", by opening the window. A separate handshake, which brings nothing forward, tells ready, starting, ending and the version. Nothing opens the settings before it holds the place.
+- [ ] 3.12 It is started only from where the installed program last ran or is installed, never from a checkout's settings, the working folder or a demo run. Two clients starting at once end with one daemon.
+- [ ] 3.13 It ends after a short grace time when no session is connected and nothing runs, waits or is being settled. A plugin's repeated try to connect is not a session and does not start it again after the user stopped it.
+- [ ] 3.14 The user can see that it runs and what keeps it running, and stop it, from the window and from a command.
+- [ ] 3.15 **A client vanishes.** An idle open transaction stays for two minutes, then is rolled back. A running statement is left to its end or time limit first. A commit under way is never followed by a rollback. The next start says what happened, "not known" included. [ASSUMED: two minutes. Longer keeps locks on the server; shorter loses work to a restart.]
+- [ ] 3.16 **The daemon dies.** Clients say so and reconnect. Whatever was under way is shown as not known.
+- [ ] 3.17 **Closing**, per client: texts not yet saved, running statements, open transactions, row edits, and a window that no longer answers.
+- [ ] 3.18 **Versions.** A newer client replaces an idle older daemon, and otherwise says what must be finished first. Nothing is stopped without the user.
+- [ ] 3.19 Logging off, shutdown and sleep are separate cases, each tried.
+- [ ] 3.20 MCP and the language link move with their rules unchanged. An ended MCP session does not come back.
+- [ ] 3.21 Going back to the older Troth is tried after a few days' use, and the release notes say what it loses.
 
-- [ ] 3.12 Closing a client with an open transaction asks, as now. A client that vanishes leaves its transaction open for two minutes for it to come back, then the daemon rolls it back and says so at the next start. [ASSUMED: two minutes. Longer keeps locks on the server; shorter loses work to a restart.]
-- [ ] 3.13 If the daemon dies, clients say so and reconnect. A statement that was running is shown as "outcome not known" (R6).
-- [ ] 3.14 Versions: both sides name theirs. A newer client replaces an idle older daemon, and otherwise says what must be finished first. Nothing is stopped without the user.
-
-**Done when** the full window test suite passes against a daemon in another process; killing either side at each step of a query, an open transaction and a structure change leaves the state above; and start-up is not noticeably slower: measure both and write the numbers here.
+**Done when** the full window test suite passes against a daemon in another process; killing either side at each step of a query, a commit, a row edit and a structure change leaves the state above; and a cold start to the first window is at most 300 ms slower than before on the same machine. [ASSUMED: 300 ms.]
 
 ## Phase 4 · The control link for plugins
 
-- [ ] 4.1 A separate endpoint from the language link. The language link refuses every control request, tested for each one.
-- [ ] 4.2 **Pairing.** A plugin asks once per installation; the user confirms in Troth's own window, which names the editor. The secret is kept in the editor's own secret storage and can be revoked in Settings › Editors.
-- [ ] 4.3 Say plainly what pairing does not do: another program running as the same user, or another extension in the same editor, may be able to act as that editor. Pairing stops accidents and repositories, not malware.
-- [ ] 4.4 Rights are granted by kind: approve folders, connect, run reads, change data. A plugin starts with the first two.
-- [ ] 4.5 A control request is sent only from a user's action in the editor's own UI. It is off in an untrusted workspace.
-- [ ] 4.6 With pairing, the menu of phase 1 lists every database of every connection, and choosing one approves it without a trip to Troth.
-- [ ] 4.7 Passwords are typed only in Troth's own window. A connection that needs one brings that window forward.
-- [ ] 4.8 WSL: the plugin inside a distribution reaches the Windows daemon as it reaches the language link today.
+- [ ] 4.1 A plugin uses the list of calls from 3.1. The language link refuses every control call, tested for each one.
+- [ ] 4.2 **Pairing.** A plugin asks once per installation. Both sides show the same short code, valid for a minute, and the user confirms in Troth's own window. Each side then proves itself at every connection without sending its secret. The secret is in the editor's own secret storage.
+- [ ] 4.3 The editor's name is what the plugin says of itself, and the window words it so.
+- [ ] 4.4 Say plainly what pairing does not do: another program running as the same user, or another extension in the same editor, may be able to act as that editor. Pairing stops accidents and repositories, not malware.
+- [ ] 4.5 Rights are separate: see the connections, approve folders, connect, read by query. Pairing asks for the first three together; reading by query is granted per root and target (phase 6). None allows overriding the warning about a powerful login.
+- [ ] 4.6 A control call is sent only from a user's action in the editor's own UI, and refused in an untrusted workspace, checked at that moment.
+- [ ] 4.7 With pairing, the menu of phase 1 lists every database the user has, and choosing one approves it after one confirmation in the editor that names the folder and the database.
+- [ ] 4.8 Passwords are typed only in Troth's own window. A connection that needs one brings that window forward.
+- [ ] 4.9 Revoking in Settings › Editors ends open sessions and running work at once, and the plugin forgets what it holds.
+- [ ] 4.10 WSL is a release of its own: where the secret is kept, which distribution asks, and refusal when that is not certain. Until then a plugin inside WSL keeps phase 1 and 2.
 
 **Done when** a review by someone who did not write it finds no way for a repository, an unpaired process on the link, or an MCP session to approve, connect or run.
 
 ## Phase 5 · A native database tree
 
 - [ ] 5.1 VS Code: a tree view of its own. JetBrains: a tool window with the platform's tree.
-- [ ] 5.2 Connections, databases, schemas, tables, columns, keys, routines, with Troth's words for what is stale, partial or hidden.
-- [ ] 5.3 Loads a level when it is opened. 500 databases and 10,000 tables stay usable, with the editor's own speed search.
+- [ ] 5.2 First databases, schemas, tables and columns, with Troth's words for what is stale, partial or hidden. Keys, routines and sources follow if the first is used.
+- [ ] 5.3 Shows what Troth holds. Reading from the server happens only when the user opens a level or asks for it, never when the editor restores the tree. 500 databases and 10,000 tables open within a second from held names, with the editor's own speed search.
 - [ ] 5.4 On a table: open, copy the name, insert the name, insert a SELECT, show DDL, use for this folder, open in Troth.
 - [ ] 5.5 Follows the open file: its database is marked.
 - [ ] 5.6 Editing a connection, its password and its certificate stays in Troth.
 
 ## Phase 6 · Run a query from the editor
 
-Reads first. Changing data is a later step with its own review.
+Reads only.
 
-- [ ] 6.1 A run mark beside each complete statement in SQL files and strings, in the editor's own style, and a shortcut. Never on save, open or typing.
-- [ ] 6.2 Before the first run in a file, show the connection, the database and whether it is read-only. Always show them with the results.
-- [ ] 6.3 Values put in by code are asked for and sent as parameters. A statement whose table or clause comes from code cannot be run, and Troth says why.
-- [ ] 6.4 The statement goes through the same checks as in the desktop window. Until 6.8 every run is held to reading, also on a database that allows changes, by the means each engine has; where an engine cannot ensure it, the run is refused.
-- [ ] 6.5 Stop, time limit, row limit and paging, as in the desktop window.
-- [ ] 6.6 Results: in JetBrains the platform's own table in a tool window; in VS Code, which has no grid, a panel that uses its colours, font and keys. [ASSUMED: two grids are worth it, since one shared web grid would feel foreign in JetBrains.]
-- [ ] 6.7 Copy, export, and **Open in Troth** with the same statement and target.
-- [ ] 6.8 Changing data, open transactions and row edits: written as a plan of their own once 3.12 has been in use.
+- [ ] 6.1 **Proof first.** For each engine and version, write down and test how a run is held to reading, whatever the desktop's settings for that database are. Today's check lets a database that allows changes pass at once, and one that is read-only pass with a warning when the login could write; SQL Server has no read-only session. An engine that cannot ensure it is not offered.
+- [ ] 6.2 A run mark beside each complete statement in SQL files and strings, and a shortcut. Never on save, open or typing.
+- [ ] 6.3 **What runs is what was shown**: exactly one statement, the version of the text, its values, the connection and the database. If any of it changed, the run is refused and shown anew. Never the whole file or string instead of a statement; today's preview takes the whole string.
+- [ ] 6.4 The first run for a root and target asks. A statement that names another database runs only if that one is approved for the root.
+- [ ] 6.5 Values put in by code are asked for and sent as parameters. A statement whose table or clause comes from code cannot be run, and Troth says why.
+- [ ] 6.6 Stop, time limit, row limit and paging, as in the desktop window. Connection and database always stand with the results.
+- [ ] 6.7 Results: try the platform's own table in JetBrains, and a panel with the editor's colours, font and keys in VS Code, on the same large result before choosing. [ASSUMED: two grids are worth it, since one shared web grid would feel foreign in JetBrains.] Cell contents are shown as text, never as markup.
+- [ ] 6.8 Copy; export, where the editor asks for the place and writes the file, not the daemon; and **Open in Troth** with the same statement and target.
+- [ ] 6.9 Changing data, open transactions and row edits: a plan of their own once 3.15 has been in use.
 
-## Phase N · "Belongs here", checked for every phase
+## Phase N · "Belongs here", checked wherever a phase shows something in an editor
 
 - [ ] N.1 Each action is where the editor's users look for it, and appears in its action search under a plain name.
 - [ ] N.2 Colours, fonts, icons, spacing and wording follow the editor's published guidelines, in light, dark and high contrast.
 - [ ] N.3 Works by keyboard alone and with a screen reader. No shortcut of the editor is taken.
 - [ ] N.4 Undo, multi-cursor, split editors and unsaved files behave as with the editor's own features.
 - [ ] N.5 With the built-in database tools on, nothing is shown twice; Troth gives way unless the user chose otherwise.
-- [ ] N.6 Nothing slows typing: measure completion and colouring in a 5,000-line file before and after, and write the numbers here.
-- [ ] N.7 Tried in VS Code, PhpStorm, Android Studio, and Rider for C#, by eye and not by tests alone.
+- [ ] N.6 Typing is not slowed: in a 5,000-line file, 19 of 20 completions and colourings answer within 100 ms, and none is more than a tenth slower than in 0.6.0. [ASSUMED: these limits.]
+- [ ] N.7 Tried in VS Code, PhpStorm, Android Studio, and Rider for C#, by eye and not by tests alone. An exception is written down with its reason.
 
 ## Order and releases
 
 | Release | Contains | Waits for |
 |---|---|---|
 | A | Phase 1 | — |
-| B | 2.1–2.5, 2.11 | — |
-| C | The rest of phase 2 | B in use |
-| D | Phase 3, desktop only | — |
-| E | Phases 4 and 5 | D in use without lost work |
-| F | Phase 6, reading only | E |
+| B | 2.1–2.9 | — |
+| C | The rest of phase 2, as chosen | B in use |
+| D | 3A | — |
+| E | 3B | D in use without lost work |
+| F | Phases 4 and 5, WSL after them | E in use without lost work |
+| G | Phase 6 | F, and the proof of 6.1 |
 
-A and B are useful alone, so stopping after either leaves nothing half-built. D is the step that is hard to take back: release it as a beta first, with the way back (the older Troth, and the backup of each converted file) tried before it is published.
+A and B are useful alone, so stopping after either leaves nothing half-built. E is the step that is hard to take back: release it as a beta first.
 
 ## Decisions for the user
 
 - [ ] Q1. A personal folder choice beats a shared team rule (1.2).
-- [ ] Q2. A paired editor may approve folders by itself (4.6), which today only Troth's window can.
-- [ ] Q3. What happens to an open transaction when its window vanishes (3.12).
-- [ ] Q4. Which editing features come first (2.12).
+- [ ] Q2. Switching among targets already approved for a root happens in the editor without confirming in Troth (1.7). The review advised confirming each one there. Recommended as written: it gives no new names, and confirming would take away the point of the menu.
+- [ ] Q3. A paired editor may approve folders by itself (4.7), which today only Troth's window can.
+- [ ] Q4. What happens to an open transaction when its window vanishes (3.15).
+- [ ] Q5. Which features come first (2.1).
