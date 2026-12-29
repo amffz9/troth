@@ -19,7 +19,7 @@ func TestHighlightLanguages(t *testing.T) {
 		{"python", `q = ("SELECT Id " "FROM Orders WHERE Id = %s")`},
 		{"go", "q := `SELECT Id FROM Orders WHERE Id = ` + id"},
 	} {
-		if got := shown(c.text, Highlight(c.lang, "file:///a", c.text)); got != want {
+		if got := shown(c.text, Highlight(c.lang, "file:///a", c.text, nil)); got != want {
 			t.Errorf("%s\n got  %s\n want %s", c.lang, got, want)
 		}
 	}
@@ -36,12 +36,12 @@ func TestMarkedStrings(t *testing.T) {
 		{"python", "# language=SQL\nq = 'a = 1'"},
 		{"go", `q := /* sql */ "a = 1"`},
 	} {
-		if got := shown(c.text, Highlight(c.lang, "file:///a", c.text)); got != "=:operator 1:number" {
+		if got := shown(c.text, Highlight(c.lang, "file:///a", c.text, nil)); got != "=:operator 1:number" {
 			t.Errorf("%s: %s", c.text, got)
 		}
 	}
 	text := "const q = mysql`a = 1`"
-	if got := Highlight("typescript", "file:///a", text); got != nil {
+	if got := Highlight("typescript", "file:///a", text, nil); got != nil {
 		t.Errorf("%s was taken for marked", text)
 	}
 }

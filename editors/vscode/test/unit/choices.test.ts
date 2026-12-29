@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appliesNow, menuRows, pathsTitle } from '../../src/choices.ts';
+import { appliesNow, menuRows, pathsTitle, rowsWithoutDatabase } from '../../src/choices.ts';
 import type { ChoicesResult, ChoiceView, PathView } from '../../src/protocol.ts';
 
 const choice = (id: string, connection: string, extra: Partial<ChoiceView> = {}): ChoiceView => ({
@@ -48,4 +48,11 @@ test('the title says what applies, and from where', () => {
   assert.equal(appliesNow([path()]), 'Now shop / Billing, from the default approved in Troth');
   assert.equal(appliesNow([path({ applies: '', from: 'The alias old has no database.' })]), 'The alias old has no database.');
   assert.equal(appliesNow([path(), path({ applies: 'x / y' })]), 'They have different databases now');
+});
+
+test('a dialect is offered only where a path has no database', () => {
+  const offers = (paths: PathView[]) => menuRows(answer([choice('A', 'shop')], paths)).some((r) => r.pick === 'dialect');
+  assert.ok(!offers([path()]));
+  assert.ok(offers([path(), path({ applies: '' })]));
+  assert.deepEqual(rowsWithoutDatabase().map((r) => r.pick), ['other', 'dialect']);
 });

@@ -116,6 +116,8 @@ type Options struct {
 	SpaceTrigger bool `json:"spaceTrigger,omitempty"`
 	// FullNames writes tables as Database.schema.Table.
 	FullNames bool `json:"fullNames,omitempty"`
+	// Dialects say how to read SQL where there is no database.
+	Dialects []DialectOption `json:"dialects,omitempty"`
 }
 
 type BuilderOption struct {

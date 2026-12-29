@@ -342,6 +342,27 @@ test('Choose Database: a closed folder in the explorer gets an approved database
   assert.equal(cleared.from, 'the default approved in Troth');
 });
 
+test('SQL Dialect: a folder without a database is read as the chosen engine, and as before once that is taken back', async (_api, unbound) => {
+  const folder = vscode.Uri.joinPath(unbound, 'src');
+  const editor = await open(sql(unbound));
+  await editor.edit((b) => b.insert(new vscode.Position(0, 0), 'SELECT lines FROM t;\n'));
+  /** Opens the list as the explorer's menu does, and goes down to a row of it. */
+  const pick = async (down: number) => {
+    const done = vscode.commands.executeCommand('troth.chooseDialect', unbound, [unbound, folder]);
+    await new Promise((r) => setTimeout(r, 1500)); // the list opens
+    for (let i = 0; i < down; i++) await vscode.commands.executeCommand('workbench.action.quickOpenSelectNext');
+    await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+    await done;
+  };
+  const isKeyword = async () => (await colours(editor.document)).includes('lines:keyword');
+  assert.ok(!(await isKeyword()), 'only MySQL reserves LINES');
+  await pick(3); // MySQL
+  await until('LINES coloured as a keyword', isKeyword);
+  await pick(0);
+  await until('LINES as before', async () => !(await isKeyword()));
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+});
+
 test('untitled documents get no status', async (api) => {
   const doc = await vscode.workspace.openTextDocument({ language: 'sql', content: 'SELECT 1' });
   await vscode.window.showTextDocument(doc);

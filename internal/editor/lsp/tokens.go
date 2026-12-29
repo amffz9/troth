@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"unicode/utf8"
+
+	"troth/internal/sqltext"
 )
 
 // The semantic tokens of LSP carry Troth's colouring to an editor: five
@@ -47,8 +49,8 @@ func TokensOptions() *SemanticTokensOptions {
 }
 
 // TokensOf colours a document and writes the result as LSP wants it.
-func TokensOf(languageID, uri, text string, enc Encoding) SemanticTokens {
-	return SemanticTokens{Data: encodeTokens(text, Highlight(languageID, uri, text), enc)}
+func TokensOf(languageID, uri, text string, enc Encoding, chosen *sqltext.Dialect) SemanticTokens {
+	return SemanticTokens{Data: encodeTokens(text, Highlight(languageID, uri, text, chosen), enc)}
 }
 
 func (sess *session) semanticTokens(_ context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
@@ -59,7 +61,8 @@ func (sess *session) semanticTokens(_ context.Context, snap snapshot, params jso
 	if snap.doc == nil {
 		return SemanticTokens{Data: []uint32{}}, nil
 	}
-	colors := withNames(Highlight(snap.doc.lang, snap.doc.uri, snap.doc.text), sess.names(snap))
+	names, dialect := sess.names(snap)
+	colors := withNames(Highlight(snap.doc.lang, snap.doc.uri, snap.doc.text, dialect), names)
 	return SemanticTokens{Data: encodeTokens(snap.doc.text, colors, snap.enc)}, nil
 }
 

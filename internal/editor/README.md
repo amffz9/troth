@@ -145,11 +145,15 @@ completion triggered by `.` (and space only if `spaceTrigger` is set) with
 `initializationOptions` (also `troth/configure`, a request; its answer is `{}`):
 
 ```json
-{"builders":[{"method":"where","argument":0,"kind":"condition"}],"spaceTrigger":false,"fullNames":false}
+{"builders":[{"method":"where","argument":0,"kind":"condition"}],"spaceTrigger":false,"fullNames":false,
+ "dialects":[{"uri":"file:///c:/work/shop/reports","dialect":"postgres"}]}
 ```
 
 `kind` is `table`, `columns`, `condition` or `raw`. No method is assumed to
 take SQL unless listed. `spaceTrigger` is read at initialize only.
+`dialects` say how to read the SQL of a file, or of all files in a folder,
+without a database: `sqlserver`, `postgres`, `mysql` or `sqlite`. The nearest
+folder wins, and a database's own dialect wins over all. The proxy uses them too.
 
 Languages: `sql` (and `tsql`, `mssql`, any `.sql` file) is SQL throughout;
 the languages of `hostsql/language.go` (PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go,

@@ -48,7 +48,7 @@ func TestHighlightSQL(t *testing.T) {
 			"SELECT:keyword :::operator int:type $$ a 'b' $$:string RETURNING:keyword"},
 	}
 	for _, c := range cases {
-		if got := shown(c.text, Highlight("sql", "file:///a.sql", c.text)); got != c.want {
+		if got := shown(c.text, Highlight("sql", "file:///a.sql", c.text, nil)); got != c.want {
 			t.Errorf("%s:\n got  %s\n want %s", c.name, got, c.want)
 		}
 	}
@@ -65,13 +65,13 @@ $part = /** @lang SQL */ 'WHERE x = 1';
 `
 	want := "SELECT:keyword FROM:keyword WHERE:keyword =:operator AND:keyword =:operator 'a':string " +
 		"SELECT:keyword 1:number FROM:keyword WHERE:keyword =:operator 1:number"
-	if got := shown(src, Highlight("php", "file:///a.php", src)); got != want {
+	if got := shown(src, Highlight("php", "file:///a.php", src, nil)); got != want {
 		t.Errorf("\n got  %s\n want %s", got, want)
 	}
 }
 
 func TestHighlightOtherFiles(t *testing.T) {
-	if got := Highlight("ruby", "file:///a.rb", "'SELECT 1 FROM t'"); got != nil {
+	if got := Highlight("ruby", "file:///a.rb", "'SELECT 1 FROM t'", nil); got != nil {
 		t.Errorf("a file Troth does not read was coloured: %v", got)
 	}
 }

@@ -23,8 +23,9 @@ import {
   type Status,
   type StatusChanged,
 } from './protocol.ts';
-import { appliesNow, menuRows, pathsTitle, type Pick } from './choices.ts';
+import { appliesNow, menuRows, pathsTitle, rowsWithoutDatabase, type Pick } from './choices.ts';
 import { StringColours } from './colours.ts';
+import { DIALECTS, ownDialect, withDialect, type DialectChoice } from './dialects.ts';
 import { LANGUAGES, isQuiet, suggestionSetting } from './languages.ts';
 import { RulesSync } from './rules.ts';
 import { advice, describe, describeLink, type Shown } from './status.ts';
@@ -40,9 +41,18 @@ const START_POLL_MS = 500;
 
 /** What a click on the status bar item runs; not in the command palette. */
 const STATUS_CLICKED = 'troth.statusClicked';
+const DIALECTS_KEY = 'troth.dialects';
 
 /** How long the status bar says what was just chosen. */
 const SAID_FOR_MS = 6000;
+
+/** The files and folders a command is for: the selected ones, the clicked one or the open file. Says so when there are none on disk. */
+function clickedOrOpen(clicked?: vscode.Uri, selected?: vscode.Uri[]): vscode.Uri[] {
+  const uris = selected?.length ? selected : [clicked ?? vscode.window.activeTextEditor?.document.uri].filter((uri) => uri !== undefined);
+  if (uris.length && uris.every((uri) => uri.scheme === 'file')) return uris;
+  void vscode.window.showInformationMessage('Choose files or folders on disk, in the explorer or by opening one.');
+  return [];
+}
 // The protocol takes file: URIs only (internal/editor/lsp/uri.go placeOf), so
 // vscode-remote documents are not selected; WSL windows run this extension in
 // the distribution, where documents are file: too.
@@ -57,6 +67,7 @@ export class Troth implements vscode.Disposable {
   private badSetting: string | undefined;
   /** Where this extension is installed; it carries troth-editor in bin/. */
   private extensionRoot = '';
+  private state!: vscode.Memento;
   private found: Found | undefined;
   private linkState: 'running' | 'not-running' | 'restart-needed' = 'running';
   private linkMessage = '';
@@ -99,10 +110,12 @@ export class Troth implements vscode.Disposable {
   register(context: vscode.ExtensionContext): void {
     this.testMode = context.extensionMode === vscode.ExtensionMode.Test;
     this.extensionRoot = context.extensionPath;
+    this.state = context.workspaceState;
     const reg = (id: string, fn: (...args: never[]) => unknown) => this.subs.push(vscode.commands.registerCommand(id, fn));
     reg('troth.showActions', () => this.showActions());
     reg(STATUS_CLICKED, () => this.statusClicked());
     reg('troth.chooseDatabase', (clicked?: vscode.Uri, selected?: vscode.Uri[]) => this.chooseDatabase(clicked, selected));
+    reg('troth.chooseDialect', (clicked?: vscode.Uri, selected?: vscode.Uri[]) => this.chooseDialect(clicked, selected));
     reg('troth.explainTarget', () => this.explainTarget());
     reg('troth.bindFolder', () => this.bind('folder'));
     reg('troth.bindFile', () => this.bind('file'));
@@ -151,6 +164,16 @@ export class Troth implements vscode.Disposable {
       (b): b is Builder =>
         typeof b === 'object' && b !== null && typeof (b as Builder).method === 'string' && Number.isInteger((b as Builder).argument) && ['table', 'columns', 'condition', 'raw'].includes((b as Builder).kind),
     );
+  }
+
+  /** The dialects chosen for files and folders without a database; see dialects.ts. */
+  private dialects(): DialectChoice[] {
+    return this.state.get<DialectChoice[]>(DIALECTS_KEY, []);
+  }
+
+  /** What Troth is told at the start and by troth/configure. */
+  private options(): { builders: Builder[]; dialects: DialectChoice[] } {
+    return { builders: this.builders(), dialects: this.dialects() };
   }
 
   /**
@@ -234,7 +257,7 @@ export class Troth implements vscode.Disposable {
       },
       {
         documentSelector: SELECTOR,
-        initializationOptions: { builders: this.builders() },
+        initializationOptions: this.options(),
         outputChannel: this.out,
         uriConverters: {
           code2Protocol: (uri) => (uri.scheme === TROTH_SCHEME ? (wireUriFrom(uri) ?? uri.toString()) : uri.toString()),
@@ -327,9 +350,9 @@ export class Troth implements vscode.Disposable {
   private async configure(): Promise<void> {
     if (!this.client || this.client.state !== ClientState.Running) return;
     try {
-      await this.client.sendRequest('troth/configure', { builders: this.builders() });
+      await this.client.sendRequest('troth/configure', this.options());
     } catch {
-      this.out.appendLine('Troth: the builder settings could not be sent.');
+      this.out.appendLine('Troth: the settings could not be sent.');
     }
   }
 
@@ -548,6 +571,7 @@ export class Troth implements vscode.Disposable {
     }
     items.push(
       { label: 'Choose Database\u2026', description: `For ${file}`, run: () => this.chooseDatabase(cur.document.uri) },
+      { label: 'SQL Dialect\u2026', description: 'For SQL without a database', run: () => this.chooseDialect(cur.document.uri) },
       { label: `Explain target for ${file}`, run: () => this.explainTarget() },
       { label: 'Connect Folder…', description: 'Choose its database in Troth and approve', run: () => this.bind('folder') },
       { label: 'Open object in Troth', description: 'The name at the cursor', run: () => this.openObject() },
@@ -701,26 +725,53 @@ export class Troth implements vscode.Disposable {
    * what was clicked and the whole selection; elsewhere it is the open file.
    */
   async chooseDatabase(clicked?: vscode.Uri, selected?: vscode.Uri[], actions?: 'with actions'): Promise<void> {
-    const uris = selected?.length ? selected : [clicked ?? vscode.window.activeTextEditor?.document.uri].filter((uri) => uri !== undefined);
+    const uris = clickedOrOpen(clicked, selected);
     const first = uris[0];
-    if (!first || uris.some((uri) => uri.scheme !== 'file')) return void vscode.window.showInformationMessage('Choose files or folders on disk, in the explorer or by opening one.');
+    if (!first) return;
     await this.start(); // chosen in the explorer, it may be the first thing asked of this extension
     if (!this.client || this.client.state !== ClientState.Running) return this.notReady();
+    const isAway = (await this.statusOf(first))?.state === 'not-running';
+    if (isAway && (await this.pickWithoutDatabase(uris)) !== 'other') return;
     if (!(await this.trothRunning(first))) return;
     try {
       const paths = await this.pathParams(uris);
       const answer = await this.choicesFor(paths);
       // A folder that is not approved yet has nothing to choose from: Troth asks the user first.
-      if (answer.state === 'unbound') return await this.requestPaths(paths);
+      if (answer.state === 'unbound') {
+        if (isAway || (await this.pickWithoutDatabase(uris)) === 'other') await this.requestPaths(paths);
+        return;
+      }
       if (answer.state !== 'bound') return void vscode.window.showWarningMessage(advice(answer.state, answer.action, answer.reason) || answer.reason);
       const pick = await this.pickDatabase(answer, actions !== undefined);
       if (pick === 'actions') await this.showActions();
       else if (pick === 'other') await this.requestPaths(paths);
+      else if (pick === 'dialect') await this.chooseDialect(first, uris);
       else if (pick) await this.giveDatabase(paths, pick === 'clear' ? '' : pick.choose);
     } catch (e) {
       if ((e as { code?: number }).code === ERROR_UNKNOWN_METHOD) return void vscode.window.showInformationMessage('Update Troth to choose a database here: the one that is running does not know this yet.');
       this.showError(e);
     }
+  }
+
+  /** Offers what there is without a database: to connect one, which the caller does, or a dialect. */
+  private async pickWithoutDatabase(uris: vscode.Uri[]): Promise<Pick | undefined> {
+    const picked = await vscode.window.showQuickPick(rowsWithoutDatabase(), { placeHolder: 'No database is approved here' });
+    if (picked?.pick === 'dialect') await this.chooseDialect(uris[0], uris);
+    return picked?.pick;
+  }
+
+  /** Lets the user say how to read the SQL of files and folders that have no database. */
+  async chooseDialect(clicked?: vscode.Uri, selected?: vscode.Uri[]): Promise<void> {
+    const uris = clickedOrOpen(clicked, selected).map((uri) => uri.toString());
+    if (!uris.length) return;
+    const own = ownDialect(this.dialects(), uris);
+    const row = (dialect: string, label: string, description = '') => ({ label: (dialect === own ? '$(check) ' : '$(blank) ') + label, description, dialect });
+    const rows = [row('', 'By Folder or Text', 'As the folder above, else as the text looks'), ...Object.entries(DIALECTS).map(([id, name]) => row(id, name))];
+    const picked = await vscode.window.showQuickPick(rows, { title: 'SQL Dialect', placeHolder: 'For SQL without a database; a database always uses its own' });
+    if (!picked) return;
+    await this.state.update(DIALECTS_KEY, withDialect(this.dialects(), uris, picked.dialect));
+    await this.configure();
+    this.colours?.schedule();
   }
 
   private async choicesFor(paths: PathParam[]): Promise<ChoicesResult> {

@@ -9,7 +9,7 @@ import (
 // from it (from the line's start on a new line), length, class, and 0.
 func TestEncodeTokens(t *testing.T) {
 	text := "SELECT 1\r\n/* a\n  b */ 'é𝄞' + @x"
-	got := encodeTokens(text, Highlight("sql", "", text), UTF16)
+	got := encodeTokens(text, Highlight("sql", "", text, nil), UTF16)
 	want := []uint32{
 		0, 0, 6, uint32(classKeyword), 0, // SELECT
 		0, 7, 1, uint32(classNumber), 0, // 1
@@ -23,7 +23,7 @@ func TestEncodeTokens(t *testing.T) {
 		t.Errorf("\n got  %v\n want %v", got, want)
 	}
 	// In UTF-8 the same text is counted in bytes.
-	inBytes := encodeTokens(text, Highlight("sql", "", text), UTF8)
+	inBytes := encodeTokens(text, Highlight("sql", "", text, nil), UTF8)
 	if inBytes[4*5+2] != 8 || inBytes[5*5+1] != 9 {
 		t.Errorf("UTF-8: the text is %d long and + comes %d after it", inBytes[4*5+2], inBytes[5*5+1])
 	}

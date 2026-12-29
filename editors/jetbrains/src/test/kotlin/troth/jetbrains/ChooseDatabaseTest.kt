@@ -12,6 +12,8 @@ import com.intellij.openapi.actionSystem.ToggleAction
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.vfs.VirtualFile
 import troth.jetbrains.actions.ChooseDatabaseGroup
+import troth.jetbrains.actions.ChooseDialectGroup
+import troth.jetbrains.protocol.PathParam
 
 /** The submenu "Troth Database" on files and folders of the project view, against the stub. */
 class ChooseDatabaseTest : TrothPlatformTestBase() {
@@ -51,6 +53,22 @@ class ChooseDatabaseTest : TrothPlatformTestBase() {
         rows[2].actionPerformed(event(rows[2], folder))
         waitFor("no choice") { !isTicked(rows(folder)[2], folder) }
         assertFalse(service.uriIfOpen(file) != null)
+    }
+
+    fun testADialectIsKeptForTheChosenPathsAndSentToTroth() {
+        val file = myFixture.addFileToProject("reports/daily.sql", "SELECT 1").virtualFile
+        val paths = listOf(file, file.parent).map { PathParam(TrothFiles.uri(it), it.isDirectory) }
+        val dialects = ChooseDialectGroup(paths).getChildren(null).associateBy(::textOf)
+        val none = dialects.getValue("By Folder or Text")
+        val postgres = dialects.getValue("PostgreSQL")
+        assertTrue(isTicked(none))
+        postgres.actionPerformed(event(postgres))
+        assertTrue(isTicked(postgres))
+        assertFalse(isTicked(none))
+        val sent = TrothSettings.get().options().toJson()["dialects"]
+        assertEquals(paths.map { mapOf("uri" to it.uri, "dialect" to "postgres") }, sent)
+        none.actionPerformed(event(none))
+        assertTrue(TrothSettings.get().dialects.isEmpty())
     }
 
     fun testTheMenuIsInTheProjectViewAndOffWhenDisconnected() {

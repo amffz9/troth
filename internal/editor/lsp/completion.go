@@ -39,7 +39,7 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 			sess.srv.ask(b.root.id, snap.client, nil)
 		}
 		// No database gives this file names: the text alone still does.
-		return CompletionWithoutNames(snap.doc.lang, snap.uri, snap.doc.text, p.Position, snap.enc), nil
+		return CompletionWithoutNames(snap.doc.lang, snap.uri, snap.doc.text, p.Position, snap.enc, snap.opts.DialectFor(snap.uri)), nil
 	}
 	off := Offset(snap.doc.text, p.Position, snap.enc)
 	ex := extract(snap.doc, off, snap.builders)
@@ -63,18 +63,18 @@ func (sess *session) completion(ctx context.Context, snap snapshot, params json.
 }
 
 // CompletionWithoutNames is what Troth suggests from the text alone, with no
-// database: the keywords, data types and functions of the engine the text
-// looks written for (guessDialect), by where the cursor stands. It is the
+// database: the keywords, data types and functions of the chosen dialect, or
+// for nil of the engine the text looks written for, by where the cursor stands. It is the
 // answer for a folder no database is approved for, and the proxy's while
 // Troth is not running. In a string it answers in marked SQL only, as keywords
 // do everywhere (offerable).
-func CompletionWithoutNames(languageID, uri, text string, at Position, enc Encoding) CompletionList {
+func CompletionWithoutNames(languageID, uri, text string, at Position, enc Encoding, chosen *sqltext.Dialect) CompletionList {
 	doc := &document{uri: uri, lang: languageID, text: text}
 	ex := extract(doc, Offset(text, at, enc), nil)
 	if ex.conf == silent {
 		return emptyList(false)
 	}
-	catalog := complete.WithoutNames(guessDialect(ex.sql))
+	catalog := complete.WithoutNames(dialectOr(chosen, ex.sql))
 	got := complete.At(api.CompletionWanted{Text: ex.sql, At: sqltext.UnitsAt(ex.sql, ex.at)}, catalog)
 	got.Notes = nil // they speak of tables that are not known, and none is
 	return itemsOf(text, enc, ex, got, catalog, api.EditorCatalogInfo{})

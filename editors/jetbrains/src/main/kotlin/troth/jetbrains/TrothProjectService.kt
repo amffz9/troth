@@ -125,11 +125,11 @@ class TrothProjectService(private val project: Project) : Disposable {
             override fun rootsChanged(event: ModuleRootEvent) = rootsChanged()
         })
         ApplicationManager.getApplication().messageBus.connect(this).subscribe(TrothSettingsListener.TOPIC, TrothSettingsListener { before, after ->
-            if (before.colour != after.colour) colourOpen()
             when {
                 before.executablePath != after.executablePath || before.demo != after.demo || before.spaceTrigger != after.spaceTrigger -> restart()
-                before.builders != after.builders || before.fullNames != after.fullNames -> session?.configure(TrothSettings.get().options())
+                before.builders != after.builders || before.fullNames != after.fullNames || before.dialects != after.dialects -> session?.configure(TrothSettings.get().options())
             }
+            if (before.colour != after.colour || before.dialects != after.dialects) colourOpen()
         })
         EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
             override fun documentChanged(event: DocumentEvent) = changed(event)

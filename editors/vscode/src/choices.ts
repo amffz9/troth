@@ -4,7 +4,7 @@
 import type { ChoicesResult, ChoiceView, PathView } from './protocol.ts';
 
 /** What picking a row does. */
-export type Pick = { choose: string } | 'clear' | 'other' | 'actions';
+export type Pick = { choose: string } | 'clear' | 'other' | 'dialect' | 'actions';
 
 export interface Row {
   label: string;
@@ -64,8 +64,16 @@ export function menuRows(answer: ChoicesResult, withActions = false): Row[] {
   const chosen = paths.filter((p) => p.own !== undefined);
   if (chosen.length) rows.push({ label: NO_TICK + 'Clear Choice', description: afterClearing(chosen), pick: 'clear' });
   rows.push({ label: NO_TICK + 'Other Database\u2026', description: 'Choose and approve one in Troth', pick: 'other' });
+  if (paths.some((p) => !p.applies)) rows.push(DIALECT_ROW);
   if (withActions) rows.push({ label: NO_TICK + 'More Actions\u2026', description: '', pick: 'actions' });
   return rows;
+}
+
+const DIALECT_ROW: Row = { label: NO_TICK + 'SQL Dialect Only\u2026', description: 'Colours and keywords without a database', pick: 'dialect' };
+
+/** The rows for paths of a folder that is not approved, or while Troth is not running. */
+export function rowsWithoutDatabase(): Row[] {
+  return [{ label: NO_TICK + 'Connect a Database in Troth\u2026', description: 'Choose and approve one in Troth', pick: 'other' }, DIALECT_ROW];
 }
 
 /** What applies once the paths have no choice of their own. */

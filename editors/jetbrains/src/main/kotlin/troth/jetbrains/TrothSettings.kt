@@ -39,6 +39,9 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
         var builders: String = ""
         var fullNames: Boolean = false
         var spaceTrigger: Boolean = false
+
+        /** How to read SQL without a database, by the address of the file or folder; kept here, outside the project. */
+        var dialects: MutableMap<String, String> = mutableMapOf()
     }
 
     private var state = State()
@@ -54,8 +57,9 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
     val autoPhp: Boolean get() = state.autoPhp
     val autoSql: Boolean get() = state.autoSql
     val colour: String get() = state.colour
+    val dialects: Map<String, String> get() = state.dialects
 
-    fun options(): TrothOptions = TrothOptions(TrothOptions.parseBuilders(state.builders), state.spaceTrigger, state.fullNames)
+    fun options(): TrothOptions = TrothOptions(TrothOptions.parseBuilders(state.builders), state.spaceTrigger, state.fullNames, state.dialects.toMap())
 
     fun update(change: State.() -> Unit) {
         val before = copy(state)
@@ -80,6 +84,7 @@ class TrothSettings : PersistentStateComponent<TrothSettings.State> {
             it.builders = s.builders
             it.fullNames = s.fullNames
             it.spaceTrigger = s.spaceTrigger
+            it.dialects = s.dialects.toMutableMap()
         }
     }
 }

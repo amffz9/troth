@@ -300,10 +300,11 @@ func (p *proxy) fromEditor(in inbound) bool {
 			p.pending[lsp.IDString(msg.ID)] = msg.Method
 		}
 		p.toServer(in.raw)
-		return false
-	}
-	if msg.IsRequest() {
+	} else if msg.IsRequest() {
 		p.answerNotRunning(msg.ID, msg.Method, msg.Params)
+	}
+	if msg.Method == "troth/configure" {
+		p.refresh() // the colours depend on the chosen dialects
 	}
 	return false
 }
@@ -395,7 +396,8 @@ func (p *proxy) complete(raw json.RawMessage) lsp.CompletionList {
 	if doc == nil {
 		return lsp.CompletionList{Items: []lsp.CompletionItem{}}
 	}
-	return lsp.CompletionWithoutNames(doc.lang, params.TextDocument.URI, doc.text, params.Position, p.enc)
+	uri := params.TextDocument.URI
+	return lsp.CompletionWithoutNames(doc.lang, uri, doc.text, params.Position, p.enc, p.settings().DialectFor(uri))
 }
 
 // colour answers the colouring of a document without Troth: it needs the
@@ -407,7 +409,22 @@ func (p *proxy) colour(params json.RawMessage) lsp.SemanticTokens {
 	if doc == nil {
 		return lsp.SemanticTokens{Data: []uint32{}}
 	}
-	return lsp.TokensOf(doc.lang, wanted.TextDocument.URI, doc.text, p.enc)
+	uri := wanted.TextDocument.URI
+	return lsp.TokensOf(doc.lang, uri, doc.text, p.enc, p.settings().DialectFor(uri))
+}
+
+// settings are the options the editor gave last: with troth/configure, else at
+// initialize.
+func (p *proxy) settings() lsp.Options {
+	raw := p.options
+	if raw == nil {
+		var params lsp.InitializeParams
+		_ = json.Unmarshal(p.initParams, &params)
+		raw = params.InitializationOptions
+	}
+	var opts lsp.Options
+	_ = json.Unmarshal(raw, &opts)
+	return opts
 }
 
 // fromServer relays one message from Troth.

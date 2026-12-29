@@ -56,7 +56,8 @@ class ChooseDatabaseGroup : ActionGroup(), DumbAware {
         val service = TrothProjectService.get(project)
         val connect = OtherDatabaseAction("Connect a Database in Troth…", paths)
         val session = service.session() ?: return listOf(Sentence(StatusText.advice(service.linkStatus)))
-        if (service.linkStatus.state == "not-running") return listOf(connect)
+        val withoutDatabase = listOf(connect, ChooseDialectGroup(paths))
+        if (service.linkStatus.state == "not-running") return withoutDatabase
         val answer = try {
             Choices.fromJson(service.await(session.choices(paths), ANSWER_MILLIS))
         } catch (e: Exception) {
@@ -64,7 +65,7 @@ class ChooseDatabaseGroup : ActionGroup(), DumbAware {
         }
         return when {
             answer == null -> listOf(Sentence("Troth did not answer in time. Open the menu again."))
-            answer.state == "unbound" -> listOf(connect)
+            answer.state == "unbound" -> withoutDatabase
             answer.state != "bound" -> {
                 if (answer.state == "rules-unknown") service.sendRules()
                 listOf(Sentence(StatusText.advice(TrothStatus.local(answer.state, answer.reason))))
@@ -83,6 +84,7 @@ class ChooseDatabaseGroup : ActionGroup(), DumbAware {
         add(Separator.create())
         ChoicesText.clear(answer.paths)?.let { add(ClearChoiceAction(it, paths)) }
         add(OtherDatabaseAction("Other Database…", paths))
+        if (answer.paths.any { it.applies.isEmpty() }) add(ChooseDialectGroup(paths))
     }
 
     companion object {

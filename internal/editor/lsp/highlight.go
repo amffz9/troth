@@ -39,14 +39,15 @@ type colored struct {
 // file the strings that are SQL. It reads the text and nothing else, so it
 // needs no database, no binding and no running Troth: the proxy answers with
 // it too. Names of tables and columns are left as they are; a file with a
-// database gets them coloured on top (withNames).
-func Highlight(languageID, uri, text string) []colored {
+// database gets them coloured on top (withNames). chosen is the dialect the
+// file is known to be in, or nil.
+func Highlight(languageID, uri, text string, chosen *sqltext.Dialect) []colored {
 	doc := &document{uri: uri, lang: languageID, text: text}
 	switch languageOf(doc) {
 	case langSQL:
-		return colorSQL(text, guessDialect(text))
+		return colorSQL(text, dialectOr(chosen, text))
 	case langHost:
-		return colorStrings(hostOf(doc), text)
+		return colorStrings(hostOf(doc), text, chosen)
 	}
 	return nil
 }
@@ -54,14 +55,14 @@ func Highlight(languageID, uri, text string) []colored {
 // colorStrings colours the strings that are SQL: those marked as SQL and those
 // that read as a whole statement (hostsql.Classify). Other strings are left
 // alone, so ordinary text is never coloured as SQL.
-func colorStrings(host *hostsql.Language, source string) []colored {
+func colorStrings(host *hostsql.Language, source string, chosen *sqltext.Dialect) []colored {
 	var out []colored
 	for _, fragment := range host.Fragments(source) {
 		isSQL := isMarked(source, fragment) || hostsql.Classify(fragment.SQL) == hostsql.Statement
 		if !isSQL {
 			continue
 		}
-		for _, c := range colorSQL(fragment.SQL, guessDialect(fragment.SQL)) {
+		for _, c := range colorSQL(fragment.SQL, dialectOr(chosen, fragment.SQL)) {
 			for _, span := range fragment.SourceSpans(c.from, c.to) {
 				out = append(out, colored{from: span.From, to: span.To, class: c.class})
 			}

@@ -13,7 +13,7 @@ import (
 func labelsWithoutNames(languageID, text string) []string {
 	at := strings.Index(text, "|")
 	text = strings.Replace(text, "|", "", 1)
-	list := CompletionWithoutNames(languageID, "file:///c:/work/q."+languageID, text, PositionAt(text, at, UTF16), UTF16)
+	list := CompletionWithoutNames(languageID, "file:///c:/work/q."+languageID, text, PositionAt(text, at, UTF16), UTF16, nil)
 	labels := []string{}
 	for _, item := range list.Items {
 		labels = append(labels, item.Label)
@@ -72,7 +72,7 @@ func TestCompletionWithoutNamesInPHP(t *testing.T) {
 func TestCompletionWithoutNamesEditsInsideTheString(t *testing.T) {
 	text := "<?php $q = /** @lang SQL */ 'SELECT a FROM t WH';"
 	at := strings.Index(text, "WH") + 2
-	list := CompletionWithoutNames("php", "file:///c:/work/q.php", text, PositionAt(text, at, UTF16), UTF16)
+	list := CompletionWithoutNames("php", "file:///c:/work/q.php", text, PositionAt(text, at, UTF16), UTF16, nil)
 	for _, item := range list.Items {
 		if item.Label != "WHERE" {
 			continue

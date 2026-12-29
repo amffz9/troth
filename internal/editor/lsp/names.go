@@ -8,6 +8,7 @@ import (
 
 	"troth/internal/complete"
 	"troth/internal/editor/hostsql"
+	"troth/internal/sqltext"
 )
 
 // With a database approved for a file, Troth knows which of its names are
@@ -52,21 +53,23 @@ func namesIn(doc *document, catalog complete.Catalog) []named {
 	return names
 }
 
-// names returns the names of the snapshot's document, or none where no
-// database gives it names.
-func (sess *session) names(snap snapshot) []named {
+// names returns the names of the snapshot's document, and the dialect it is
+// in. Where no database gives it names there are none, and the dialect is the
+// one the user chose, or nil.
+func (sess *session) names(snap snapshot) ([]named, *sqltext.Dialect) {
 	if snap.doc == nil {
-		return nil
+		return nil, nil
 	}
+	chosen := snap.opts.DialectFor(snap.uri)
 	b := sess.bind(snap, snap.uri)
 	if !b.bound() {
-		return nil
+		return nil, chosen
 	}
 	catalog, _ := sess.catalogFor(&b)
 	if !b.bound() {
-		return nil // the connection is not open
+		return nil, chosen // the connection is not open
 	}
-	return namesIn(snap.doc, catalog)
+	return namesIn(snap.doc, catalog), catalog.Dialect
 }
 
 // withNames adds the colours of known names to those of the text. A name
@@ -141,7 +144,8 @@ func (sess *session) diagnostic(_ context.Context, snap snapshot, params json.Ra
 		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the parameters of the check could not be read"}
 	}
 	report := NoDiagnostics()
-	for _, name := range sess.names(snap) {
+	names, _ := sess.names(snap)
+	for _, name := range names {
 		if name.kind != complete.UseUnknown {
 			continue
 		}

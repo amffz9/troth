@@ -52,6 +52,11 @@
         "title": "Troth: Choose Database…"
       },
       {
+        "command": "troth.chooseDialect",
+        "title": "SQL Dialect…",
+        "category": "Troth"
+      },
+      {
         "command": "troth.explainTarget",
         "title": "Explain target for this file",
         "category": "Troth"

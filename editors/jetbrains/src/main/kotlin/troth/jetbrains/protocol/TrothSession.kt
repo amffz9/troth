@@ -6,13 +6,20 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /** What the plugin configures: initializationOptions and `troth/configure`. */
-data class TrothOptions(val builders: List<Builder> = emptyList(), val spaceTrigger: Boolean = false, val fullNames: Boolean = false) {
+data class TrothOptions(
+    val builders: List<Builder> = emptyList(),
+    val spaceTrigger: Boolean = false,
+    val fullNames: Boolean = false,
+    /** The dialect of files and folders without a database, by their address. */
+    val dialects: Map<String, String> = emptyMap(),
+) {
     data class Builder(val method: String, val argument: Int, val kind: String)
 
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "builders" to builders.map { linkedMapOf("method" to it.method, "argument" to it.argument, "kind" to it.kind) },
         "spaceTrigger" to spaceTrigger,
         "fullNames" to fullNames,
+        "dialects" to dialects.map { (uri, dialect) -> linkedMapOf("uri" to uri, "dialect" to dialect) },
     )
 
     companion object {
