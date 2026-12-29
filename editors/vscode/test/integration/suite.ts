@@ -319,6 +319,29 @@ test('rule file: saved in an approved folder, sent, and the server suspends the 
   await vscode.workspace.fs.delete(vscode.Uri.joinPath(bound, '.troth'), { recursive: true });
 });
 
+test('Choose Database: a closed folder in the explorer gets an approved database, and picking it again clears it', async (api, _u, bound) => {
+  const folder = vscode.Uri.joinPath(bound, 'src');
+  const paths = [{ uri: api.uriOf(folder), folder: true }];
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  /** Opens the menu as the explorer does, and picks its first database: the ticked or only one. */
+  const pickFirst = async () => {
+    const done = vscode.commands.executeCommand('troth.chooseDatabase', folder, [folder]);
+    await new Promise((r) => setTimeout(r, 1500)); // the list opens
+    await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+    await done;
+    return (await api.request('troth/choices', { paths })).paths[0];
+  };
+  const chosen = await pickFirst();
+  assert.equal(chosen.from, 'its own choice');
+  assert.match(chosen.applies, /Billing$/);
+  // A file below the folder says where its database comes from.
+  const below = await api.request('troth/choices', { paths: [{ uri: api.uriOf(php(bound)), folder: false }] });
+  assert.equal(below.paths[0].from, 'the folder src');
+  const cleared = await pickFirst();
+  assert.equal(cleared.own, undefined);
+  assert.equal(cleared.from, 'the default approved in Troth');
+});
+
 test('untitled documents get no status', async (api) => {
   const doc = await vscode.workspace.openTextDocument({ language: 'sql', content: 'SELECT 1' });
   await vscode.window.showTextDocument(doc);

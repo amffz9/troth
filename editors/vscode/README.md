@@ -10,7 +10,7 @@ Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. S
 
 - **Explore your schema.** Hover over a name for details or use **Go to Definition** to inspect a table’s columns and keys.
 - **See what the database knows.** In a bound folder, tables and columns that exist are coloured as such, and a table or column the database does not have gets a warning before you run anything.
-- **Work across databases.** Choose a default for a folder and override it for individual files.
+- **Work across databases.** Right-click any file or folder and choose which of your databases it uses.
 - **Check a query.** Preview the statement at the cursor in Troth Desktop without running it.
 
 - **See SQL as SQL.** Keywords, text, numbers and comments are coloured in `.sql` files and in SQL inside the strings of a program, right after installing: no database, no Troth Desktop.
@@ -50,7 +50,16 @@ Troth does not warn about names in text passed to `append` and the like, or in `
 3. Troth shows the request in **Settings › Editors**: choose the connection and database for the folder, tick further databases whose names it may use (a connection with many has a search), and press **Approve**. To change the databases later, press **Change…** beside the folder there. Databases you often use together can be saved as a group and ticked at once. Nothing is approved from the editor.
 4. The status bar becomes, for example, `Troth · Local SQL / Billing · Read-only`.
 
-Each file uses one connection. For example, you can use SQL Server for the project and MySQL for a particular file with **Assign Database to This File…**. All SQL strings in that file use the same connection. Use **Explain target for this file** to check which database applies.
+## Use several databases in one project
+
+Right-click files or folders in the explorer, or an editor's tab, and choose **Troth: Choose Database…**. With a file open, clicking the status bar opens the same list. The files need not be open, and several can be selected at once.
+
+- The list holds the databases you have approved for the project folder, also ones on other connections. Picking one takes effect at once; nothing has to be confirmed in Troth.
+- A folder's choice covers everything below it, and the nearest one wins. A file's own choice wins over all.
+- The title says what applies now and where it comes from. A tick marks a choice made for exactly this file or folder; pick it again, or **Clear Choice**, to go back to what the menu says would apply without it.
+- **Other Database…** asks for one that is not approved for the project yet. You choose it in Troth, and from then on it is in the list.
+
+All SQL in one file uses the same connection. Use **Explain target for this file** to see every rule and choice that was considered.
 
 For shared folder rules, use `.troth/scope.toml`. The extension sends the rules to Desktop when the folder opens and whenever they change. Review changes in Desktop before they take effect.
 

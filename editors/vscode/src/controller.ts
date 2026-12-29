@@ -12,14 +12,18 @@ import { bundledHelper, findExecutable, isWsl, proxyEnv, type Found } from './di
 import {
   ERROR_CONTENT_MODIFIED,
   ERROR_NOT_RUNNING,
+  ERROR_UNKNOWN_METHOD,
   type BindingResult,
   type Builder,
+  type ChoicesResult,
   type Explain,
+  type PathParam,
   type PreviewResult,
   type StartResult,
   type Status,
   type StatusChanged,
 } from './protocol.ts';
+import { appliesNow, menuRows, pathsTitle, type Pick } from './choices.ts';
 import { StringColours } from './colours.ts';
 import { LANGUAGES, isQuiet, suggestionSetting } from './languages.ts';
 import { RulesSync } from './rules.ts';
@@ -33,6 +37,12 @@ const GET_TROTH = 'Get Troth';
 /** How long Connect Folder waits for Troth to start, and how often it looks. */
 const START_WAIT_MS = 30_000;
 const START_POLL_MS = 500;
+
+/** What a click on the status bar item runs; not in the command palette. */
+const STATUS_CLICKED = 'troth.statusClicked';
+
+/** How long the status bar says what was just chosen. */
+const SAID_FOR_MS = 6000;
 // The protocol takes file: URIs only (internal/editor/lsp/uri.go placeOf), so
 // vscode-remote documents are not selected; WSL windows run this extension in
 // the distribution, where documents are file: too.
@@ -68,7 +78,7 @@ export class Troth implements vscode.Disposable {
     this.out = vscode.window.createOutputChannel('Troth');
     this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
     this.item.name = 'Troth';
-    this.item.command = 'troth.showActions';
+    this.item.command = STATUS_CLICKED;
     this.rules = new RulesSync({
       read: async (rootUri) => {
         try {
@@ -89,8 +99,10 @@ export class Troth implements vscode.Disposable {
   register(context: vscode.ExtensionContext): void {
     this.testMode = context.extensionMode === vscode.ExtensionMode.Test;
     this.extensionRoot = context.extensionPath;
-    const reg = (id: string, fn: () => unknown) => this.subs.push(vscode.commands.registerCommand(id, fn));
+    const reg = (id: string, fn: (...args: never[]) => unknown) => this.subs.push(vscode.commands.registerCommand(id, fn));
     reg('troth.showActions', () => this.showActions());
+    reg(STATUS_CLICKED, () => this.statusClicked());
+    reg('troth.chooseDatabase', (clicked?: vscode.Uri, selected?: vscode.Uri[]) => this.chooseDatabase(clicked, selected));
     reg('troth.explainTarget', () => this.explainTarget());
     reg('troth.bindFolder', () => this.bind('folder'));
     reg('troth.bindFile', () => this.bind('file'));
@@ -410,10 +422,10 @@ export class Troth implements vscode.Disposable {
     this.refreshTimer = setTimeout(() => void this.refresh(), 80);
   }
 
-  async statusOf(doc: vscode.TextDocument): Promise<Status | undefined> {
+  async statusOf(uri: vscode.Uri): Promise<Status | undefined> {
     const client = this.client;
     if (!client || client.state !== ClientState.Running) return undefined;
-    const params = { textDocument: { uri: client.code2ProtocolConverter.asUri(doc.uri) } };
+    const params = { textDocument: { uri: client.code2ProtocolConverter.asUri(uri) } };
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         return await client.sendRequest<Status>('troth/status', params);
@@ -437,7 +449,7 @@ export class Troth implements vscode.Disposable {
       return this.show({ text: 'Troth \u00b7 Not found', tooltip: tip, severity: 'warning', action: 'none' });
     }
     if (!this.client || this.client.state !== ClientState.Running) return this.show({ text: 'Troth \u00b7 Starting', tooltip: '', severity: 'normal', action: 'none' });
-    const status = await this.statusOf(doc);
+    const status = await this.statusOf(doc.uri);
     if (seq !== this.refreshSeq) return;
     this.lastStatus = status;
     if (!status) return this.show({ text: 'Troth \u00b7 No answer', tooltip: 'Troth did not answer; it will be asked again on the next change.', severity: 'warning', action: 'none' });
@@ -464,7 +476,7 @@ export class Troth implements vscode.Disposable {
       off: () => this.off ?? '',
       program: () => this.found?.source ?? '',
       stringColours: (uri: vscode.Uri) => this.colours?.shown.get(uri.toString()) ?? [],
-      status: async (uri: vscode.Uri) => this.statusOf(await vscode.workspace.openTextDocument(uri)),
+      status: async (uri: vscode.Uri) => this.statusOf((await vscode.workspace.openTextDocument(uri)).uri),
       refresh: () => this.refresh(),
       request: (method: string, params: unknown): Promise<unknown> => (this.client ? this.client.sendRequest(method, params) : Promise.reject(new Error('not started'))),
       uriOf: (uri: vscode.Uri): string => (this.client ? this.client.code2ProtocolConverter.asUri(uri) : uri.toString()),
@@ -512,14 +524,21 @@ export class Troth implements vscode.Disposable {
     return { client: this.client, editor };
   }
 
+  /** Opens the databases to choose from where names are given, else what can be done about it. */
+  private async statusClicked(): Promise<void> {
+    const doc = vscode.window.activeTextEditor?.document;
+    if (doc && this.lastStatus?.state === 'bound') await this.chooseDatabase(doc.uri, undefined, 'with actions');
+    else await this.showActions();
+  }
+
   private async showActions(): Promise<void> {
     const cur = vscode.window.activeTextEditor;
     if (!cur || !this.applicable(cur.document)) return;
     if (!this.client || this.client.state !== ClientState.Running) return this.notReady();
-    const status = await this.statusOf(cur.document);
+    const status = await this.statusOf(cur.document.uri);
     const file = vscode.workspace.asRelativePath(cur.document.uri, false).split('/').pop();
-    type Pick = vscode.QuickPickItem & { run?: () => unknown };
-    const items: Pick[] = [];
+    type Item = vscode.QuickPickItem & { run?: () => unknown };
+    const items: Item[] = [];
     const action = status?.action ?? 'none';
     if (action === 'start-troth') items.push({ label: 'Start Troth', description: 'Troth is not running', run: () => this.startTroth() });
     if (action === 'fix-rules') items.push({ label: 'Open the rule file', description: status?.reason ?? '', run: () => this.openRuleFile(cur.document.uri) });
@@ -528,9 +547,9 @@ export class Troth implements vscode.Disposable {
       items.push({ label: text, run: () => void vscode.window.showInformationMessage(text) });
     }
     items.push(
+      { label: 'Choose Database\u2026', description: `For ${file}`, run: () => this.chooseDatabase(cur.document.uri) },
       { label: `Explain target for ${file}`, run: () => this.explainTarget() },
       { label: 'Connect Folder…', description: 'Choose its database in Troth and approve', run: () => this.bind('folder') },
-      { label: 'Assign Database to This File…', description: 'Its own database, chosen in Troth', run: () => this.bind('file') },
       { label: 'Open object in Troth', description: 'The name at the cursor', run: () => this.openObject() },
       { label: 'Preview statement in Troth', description: 'No execution', run: () => this.previewStatement() },
       { label: 'Disconnect this folder', run: () => this.disconnectFolder() },
@@ -590,8 +609,8 @@ export class Troth implements vscode.Disposable {
    * does not, and waits until the proxy has reached it. Says so when it
    * does not come in time.
    */
-  private async trothRunning(doc: vscode.TextDocument): Promise<boolean> {
-    const away = async () => (await this.statusOf(doc))?.state === 'not-running';
+  private async trothRunning(uri: vscode.Uri): Promise<boolean> {
+    const away = async () => (await this.statusOf(uri))?.state === 'not-running';
     if (!(await away())) return true;
     if (!(await this.startTroth())) return false;
     return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Starting Troth…' }, async () => {
@@ -599,7 +618,7 @@ export class Troth implements vscode.Disposable {
         await new Promise((resolve) => setTimeout(resolve, START_POLL_MS));
         if (!(await away())) return true;
       }
-      void vscode.window.showWarningMessage('Troth did not start in time. Start it, then choose Connect Folder again.');
+      void vscode.window.showWarningMessage('Troth did not start in time. Start it, then try again.');
       return false;
     });
   }
@@ -639,10 +658,6 @@ export class Troth implements vscode.Disposable {
   }
 
   /**
-   * Asks Troth to approve the document's folder (rootUri), or to give this one
-   * file a database of its own (textDocument). Only the user answers, in Troth.
-   */
-  /**
    * Connect Folder, and a database for one file: Troth is started if it
    * does not run, the request is filed, and Troth comes forward where the
    * user chooses the database and approves. Nothing is approved from here.
@@ -650,7 +665,7 @@ export class Troth implements vscode.Disposable {
   async bind(what: 'folder' | 'file'): Promise<void> {
     const cur = this.current();
     if (!cur) return;
-    if (!(await this.trothRunning(cur.editor.document))) return;
+    if (!(await this.trothRunning(cur.editor.document.uri))) return;
     const rootUri = this.folderOf(cur);
     const params = what === 'folder' && rootUri ? { rootUri } : { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } };
     let res: BindingResult;
@@ -659,6 +674,11 @@ export class Troth implements vscode.Disposable {
     } catch (e) {
       return this.showError(e);
     }
+    this.sayRequested(res);
+  }
+
+  /** Says what became of a request that the user answers in Troth. */
+  private sayRequested(res: BindingResult): void {
     this.scheduleRefresh();
     switch (res.state) {
       case 'pending':
@@ -670,6 +690,76 @@ export class Troth implements vscode.Disposable {
       default:
         void vscode.window.showWarningMessage(res.reason || 'Troth could not take the request.');
     }
+  }
+
+  // ---- choosing a database -----------------------------------------------
+
+  /**
+   * Choose Database: lists the databases approved for the folder that holds
+   * the files and folders, and gives them the one picked. That needs no answer
+   * in Troth, as nothing is offered that was not approved. The explorer passes
+   * what was clicked and the whole selection; elsewhere it is the open file.
+   */
+  async chooseDatabase(clicked?: vscode.Uri, selected?: vscode.Uri[], actions?: 'with actions'): Promise<void> {
+    const uris = selected?.length ? selected : [clicked ?? vscode.window.activeTextEditor?.document.uri].filter((uri) => uri !== undefined);
+    const first = uris[0];
+    if (!first || uris.some((uri) => uri.scheme !== 'file')) return void vscode.window.showInformationMessage('Choose files or folders on disk, in the explorer or by opening one.');
+    await this.start(); // chosen in the explorer, it may be the first thing asked of this extension
+    if (!this.client || this.client.state !== ClientState.Running) return this.notReady();
+    if (!(await this.trothRunning(first))) return;
+    try {
+      const paths = await this.pathParams(uris);
+      const answer = await this.choicesFor(paths);
+      // A folder that is not approved yet has nothing to choose from: Troth asks the user first.
+      if (answer.state === 'unbound') return await this.requestPaths(paths);
+      if (answer.state !== 'bound') return void vscode.window.showWarningMessage(advice(answer.state, answer.action, answer.reason) || answer.reason);
+      const pick = await this.pickDatabase(answer, actions !== undefined);
+      if (pick === 'actions') await this.showActions();
+      else if (pick === 'other') await this.requestPaths(paths);
+      else if (pick) await this.giveDatabase(paths, pick === 'clear' ? '' : pick.choose);
+    } catch (e) {
+      if ((e as { code?: number }).code === ERROR_UNKNOWN_METHOD) return void vscode.window.showInformationMessage('Update Troth to choose a database here: the one that is running does not know this yet.');
+      this.showError(e);
+    }
+  }
+
+  private async choicesFor(paths: PathParam[]): Promise<ChoicesResult> {
+    const ask = () => this.client!.sendRequest<ChoicesResult>('troth/choices', { paths });
+    const answer = await ask();
+    if (answer.state !== 'rules-unknown') return answer;
+    await this.syncRules(true); // just started: Troth has not seen the rule file yet
+    return ask();
+  }
+
+  private async pathParams(uris: vscode.Uri[]): Promise<PathParam[]> {
+    return Promise.all(
+      uris.map(async (uri) => ({
+        uri: this.client!.code2ProtocolConverter.asUri(uri),
+        folder: ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0,
+      })),
+    );
+  }
+
+  private async pickDatabase(answer: ChoicesResult, withActions: boolean): Promise<Pick | undefined> {
+    const items = menuRows(answer, withActions).map((row) => ({ ...row, kind: row.pick ? vscode.QuickPickItemKind.Default : vscode.QuickPickItemKind.Separator }));
+    const picked = await vscode.window.showQuickPick(items, {
+      title: `Database for ${pathsTitle(answer.paths)}`,
+      placeHolder: appliesNow(answer.paths),
+      matchOnDescription: true,
+    });
+    return picked?.pick;
+  }
+
+  /** Gives the paths an approved database, or with '' takes their own choice away. */
+  private async giveDatabase(paths: PathParam[], choice: string): Promise<void> {
+    const now = await this.client!.sendRequest<ChoicesResult>('troth/choose', { paths, choice });
+    this.scheduleRefresh();
+    vscode.window.setStatusBarMessage(`Troth: ${pathsTitle(now.paths)}. ${appliesNow(now.paths)}.`, SAID_FOR_MS);
+  }
+
+  /** Asks for a database the root is not approved for. The user chooses it in Troth. */
+  private async requestPaths(paths: PathParam[]): Promise<void> {
+    this.sayRequested(await this.client!.sendRequest<BindingResult>('troth/requestBinding', { paths }));
   }
 
   async openObject(): Promise<void> {

@@ -72,6 +72,46 @@ export interface BindingResult {
   root?: string;
 }
 
+/** A file or folder as troth/choices, troth/choose and troth/requestBinding take it. */
+export interface PathParam {
+  uri: string;
+  folder: boolean;
+}
+
+/** One whole database approved for the root, as the menu offers it. */
+export interface ChoiceView {
+  id: string;
+  connection: string;
+  database: string;
+  also: string[];
+  readOnly: boolean;
+  default: boolean;
+  aliases: string[];
+  problem?: string;
+}
+
+/** What a file or folder has now, and what it would have without its own choice. */
+export interface PathView {
+  path: string;
+  folder: boolean;
+  own?: string;
+  applies: string;
+  from: string;
+  without?: string;
+  withoutFrom?: string;
+}
+
+/** The answer to troth/choices and troth/choose. */
+export interface ChoicesResult {
+  state: State;
+  reason: string;
+  action: Action;
+  root?: string;
+  rootLabel?: string;
+  choices: ChoiceView[];
+  paths: PathView[];
+}
+
 export interface PreviewResult {
   text: string;
   uri: string;
@@ -98,6 +138,7 @@ export interface Builder {
   kind: 'table' | 'columns' | 'condition' | 'raw';
 }
 
+export const ERROR_UNKNOWN_METHOD = -32601;
 export const ERROR_NOT_RUNNING = -32901;
 export const ERROR_CONTENT_MODIFIED = -32801;
 export const ERROR_REFUSED = -32902;
