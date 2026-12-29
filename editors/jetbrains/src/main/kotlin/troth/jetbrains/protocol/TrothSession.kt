@@ -181,6 +181,16 @@ class TrothSession(
 
     fun requestBindingForFile(uri: String): JsonRpc.Request = rpc.request("troth/requestBinding", mapOf("textDocument" to mapOf("uri" to uri)))
 
+    /** Asks for a database for files and folders of one project folder, together. */
+    fun requestBindingForPaths(paths: List<PathParam>): JsonRpc.Request = rpc.request("troth/requestBinding", mapOf("paths" to paths.map { it.toJson() }))
+
+    /** The databases approved for the project folder that holds [paths]. */
+    fun choices(paths: List<PathParam>): JsonRpc.Request = rpc.request("troth/choices", mapOf("paths" to paths.map { it.toJson() }))
+
+    /** Gives [paths] the approved database with the id [choice], or with "" takes their own choice away. */
+    fun choose(paths: List<PathParam>, choice: String): JsonRpc.Request =
+        rpc.request("troth/choose", linkedMapOf("paths" to paths.map { it.toJson() }, "choice" to choice))
+
     /**
      * `troth/disconnectFolder` `{"rootUri"}`: ends the folder's grant and its
      * waiting requests. Not in internal/editor/README.md yet; a Troth without

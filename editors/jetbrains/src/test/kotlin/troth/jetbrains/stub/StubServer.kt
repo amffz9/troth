@@ -138,6 +138,12 @@ private fun request0(method: String, params: Any?, at: Pair<String, Position>?):
         "troth/status" -> status()
         "troth/explainTarget" -> status() + mapOf("candidates" to listOf(mapOf("source" to "folder", "won" to true, "reason" to "the folder default")), "rules" to null)
         "troth/requestBinding" -> mapOf("state" to "pending", "reason" to "Approve this folder in Troth.", "request" to "r1", "root" to "f:/stub")
+        "troth/choices" -> choices(params)
+        "troth/choose" -> {
+            val choice = params.obj().str("choice") ?: ""
+            for (p in params.obj()?.get("paths").list()) chosen[p.obj().str("uri") ?: ""] = choice
+            choices(params)
+        }
         "troth/openInTroth" -> mapOf("delivered" to true)
         "troth/previewStatement" -> mapOf("text" to "SELECT 1", "uri" to "", "complete" to true, "runnable" to false, "reasons" to listOf("Editors cannot run statements in this version of Troth."), "shown" to true)
         "troth/configure" -> emptyMap<String, Any?>()
@@ -172,6 +178,28 @@ private fun status() = mapOf(
     "target" to mapOf("profile" to "p1", "database" to "d1", "connection" to "Local SQL", "databaseName" to "Billing", "readOnly" to true, "also" to emptyList<String>()),
     "catalog" to mapOf("freshness" to "current", "notes" to emptyList<String>()),
 )
+
+/** The stub's own choices, by address; "" is none. */
+private val chosen = HashMap<String, String>()
+
+/** Two approved databases of one connection, one with an underscore in its name. */
+private fun choices(params: Any?): Map<String, Any?> {
+    fun name(uri: String) = if (chosen[uri] == "c2") "Local SQL / old_archive" else "Local SQL / Billing"
+    return mapOf(
+        "state" to "bound", "reason" to "", "action" to "none",
+        "choices" to listOf(
+            mapOf("id" to "c1", "connection" to "Local SQL", "database" to "Billing", "also" to listOf("Reports"), "readOnly" to false, "default" to true, "aliases" to emptyList<String>()),
+            mapOf("id" to "c2", "connection" to "Local SQL", "database" to "old_archive", "also" to emptyList<String>(), "readOnly" to true, "default" to false, "aliases" to listOf("old")),
+        ),
+        "paths" to params.obj()?.get("paths").list().mapNotNull { it.obj() }.map { p ->
+            val uri = p.str("uri") ?: ""
+            val own = chosen[uri]?.takeIf { it.isNotEmpty() }
+            mapOf("path" to uri.substringAfterLast('/'), "folder" to p["folder"], "own" to own, "applies" to name(uri),
+                "from" to if (own != null) "its own choice" else "the default approved in Troth",
+                "without" to if (own != null) "Local SQL / Billing" else null, "withoutFrom" to if (own != null) "the default approved in Troth" else null)
+        },
+    )
+}
 
 private fun isWord(c: Char) = c == '_' || c.isLetterOrDigit()
 

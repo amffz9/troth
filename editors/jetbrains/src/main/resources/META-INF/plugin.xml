@@ -47,6 +47,11 @@
   <actions>
     <group id="Troth.Group" text="Troth" popup="true" description="Troth: names from the bound database">
       <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <group id="Troth.ChooseDatabase" class="troth.jetbrains.actions.ChooseDatabaseGroup" text="Troth Database" popup="true"
+             description="Choose which approved database these files and folders use">
+        <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        <add-to-group group-id="EditorTabPopupMenu" anchor="last"/>
+      </group>
       <action id="Troth.ExplainTarget" class="troth.jetbrains.actions.ExplainTargetAction" text="Explain Target"
               description="Show which database this file is bound to, and why"/>
       <action id="Troth.BindFolder" class="troth.jetbrains.actions.BindFolderAction" text="Connect Folder…"

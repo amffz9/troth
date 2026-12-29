@@ -417,7 +417,7 @@ class TrothProjectService(private val project: Project) : Disposable {
             when {
                 failed.get() || disposed -> Unit
                 now != null && linkStatus.state == "running" -> then(now)
-                else -> tell("Troth did not start in time. Start it, then choose Connect Folder again.")
+                else -> tell("Troth did not start in time. Start it, then try again.")
             }
         }
     }

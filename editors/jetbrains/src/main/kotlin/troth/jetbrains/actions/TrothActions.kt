@@ -130,7 +130,7 @@ class ExplainTargetAction : TrothAction() {
     }
 }
 
-private fun bindingAnswer(project: Project, r: Any?) {
+internal fun bindingAnswer(project: Project, r: Any?) {
     val m = r.obj()
     val state = m.str("state") ?: ""
     val text = m.str("reason")?.takeIf { it.isNotBlank() } ?: when (state) {
@@ -143,7 +143,7 @@ private fun bindingAnswer(project: Project, r: Any?) {
 }
 
 /** Says in a balloon why Troth could not be asked. */
-private fun warn(project: Project): (String) -> Unit = { why ->
+internal fun warn(project: Project): (String) -> Unit = { why ->
     ApplicationManager.getApplication().invokeLater({ TrothNotify.balloon(project, why, NotificationType.WARNING) }, project.disposed)
 }
 
