@@ -26,6 +26,10 @@ import { RulesSync } from './rules.ts';
 import { advice, describe, describeLink, type Shown } from './status.ts';
 import { TROTH_SCHEME, partsFromWire, wireUriFrom } from './uris.ts';
 
+/** Where Troth is downloaded from. */
+const RELEASES = 'https://github.com/amffz9/troth/releases';
+const GET_TROTH = 'Get Troth';
+
 /** How long Connect Folder waits for Troth to start, and how often it looks. */
 const START_WAIT_MS = 30_000;
 const START_POLL_MS = 500;
@@ -478,7 +482,15 @@ export class Troth implements vscode.Disposable {
           : this.off === 'remote'
             ? 'Troth works in local and WSL windows only.'
             : 'Troth is not started.';
-    void vscode.window.showWarningMessage(why, ...(this.off === 'no-exe' ? ['Open settings'] : [])).then((c) => c && vscode.commands.executeCommand('workbench.action.openSettings', 'troth.path'));
+    void vscode.window.showWarningMessage(why, ...(this.off === 'no-exe' ? [GET_TROTH, 'Open settings'] : [])).then((chosen) => {
+      if (chosen === GET_TROTH) this.getTroth();
+      else if (chosen) void vscode.commands.executeCommand('workbench.action.openSettings', 'troth.path');
+    });
+  }
+
+  /** Opens the page Troth is downloaded from. Nothing is installed from here. */
+  private getTroth(): void {
+    void vscode.env.openExternal(vscode.Uri.parse(RELEASES));
   }
 
   private showError(e: unknown): void {
@@ -550,7 +562,7 @@ export class Troth implements vscode.Disposable {
       const answer = await this.client?.sendRequest<StartResult>('troth/startProgram', {});
       if (answer?.started) return true;
       if (answer?.reason) {
-        void vscode.window.showWarningMessage(answer.reason);
+        void vscode.window.showWarningMessage(answer.reason, ...(answer.notInstalled ? [GET_TROTH] : [])).then((chosen) => chosen && this.getTroth());
         return false;
       }
     } catch {

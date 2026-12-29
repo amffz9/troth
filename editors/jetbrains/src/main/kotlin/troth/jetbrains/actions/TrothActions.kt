@@ -1,5 +1,7 @@
 package troth.jetbrains.actions
 
+import com.intellij.ide.BrowserUtil
+import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.ActionUpdateThread
@@ -36,6 +38,15 @@ object TrothNotify {
     fun balloon(project: Project, text: String, type: NotificationType = NotificationType.INFORMATION) {
         NotificationGroupManager.getInstance().getNotificationGroup("Troth").createNotification(text, type).notify(project)
     }
+
+    /** Says that Troth is not on this computer, with the page to get it from. Nothing is installed from here. */
+    fun getTroth(project: Project, why: String) {
+        NotificationGroupManager.getInstance().getNotificationGroup("Troth").createNotification(why, NotificationType.WARNING)
+            .addAction(NotificationAction.createSimpleExpiring("Get Troth") { BrowserUtil.browse(RELEASES) })
+            .notify(project)
+    }
+
+    private const val RELEASES = "https://github.com/amffz9/troth/releases"
 
     fun text(project: Project, title: String, text: String) {
         val area = JTextArea(text).apply {

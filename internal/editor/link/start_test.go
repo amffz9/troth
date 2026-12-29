@@ -50,7 +50,6 @@ func TestFindProgram(t *testing.T) {
 func TestProxyStartsTheProgram(t *testing.T) {
 	tr := newTroth(t)
 	started := 0
-	failing := errors.New(notInstalled)
 	var fail error
 	e, _ := startProxy(t, ProxyConfig{Dial: tr.dial, Retry: 20 * time.Millisecond, Version: "test", Start: func() error {
 		started++
@@ -64,9 +63,14 @@ func TestProxyStartsTheProgram(t *testing.T) {
 	if !got.Started || started != 1 {
 		t.Fatalf("start: %+v after %d starts", got, started)
 	}
-	fail = failing
+	fail = errNotInstalled
 	e.call(StartMethod, map[string]any{}, &got)
-	if got.Started || got.Reason != notInstalled {
+	if got.Started || got.Reason != errNotInstalled.Error() || !got.NotInstalled {
+		t.Fatalf("no program: %+v", got)
+	}
+	fail, got = errors.New("It could not be started."), StartResult{}
+	e.call(StartMethod, map[string]any{}, &got)
+	if got.Started || got.Reason == "" || got.NotInstalled {
 		t.Fatalf("a start that fails: %+v", got)
 	}
 }

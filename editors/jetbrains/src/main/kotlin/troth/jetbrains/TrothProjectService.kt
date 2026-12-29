@@ -42,6 +42,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import troth.jetbrains.actions.TrothNotify
 import troth.jetbrains.highlight.TrothColours
 import troth.jetbrains.protocol.CompletionAnswer
 import troth.jetbrains.protocol.ConnectionClosed
@@ -375,15 +376,24 @@ class TrothProjectService(private val project: Project) : Disposable {
      * Starts the Troth program, and tells why if it could not. The proxy
      * does it: it knows where Troth ran from last, which the plugin does not.
      * A proxy of an older Troth does not know the request, and that Troth is
-     * then started as the program the proxy is.
+     * then started as the program the proxy is. [failed] is called when it
+     * did not start, after the user was told.
      */
-    fun launchTroth(tell: (String) -> Unit) {
+    fun launchTroth(warn: (String) -> Unit, failed: () -> Unit = {}) {
+        val tell = { why: String ->
+            warn(why)
+            failed()
+        }
         val s = session ?: return tell(startInstalledTroth() ?: return)
         s.startProgram().future.whenComplete { answer, error ->
             val result = if (error == null) answer.obj() else null
             when {
                 result == null -> startInstalledTroth()?.let(tell)
                 result["started"] == true -> Unit
+                result["notInstalled"] == true -> {
+                    TrothNotify.getTroth(project, result.str("reason") ?: COULD_NOT_START)
+                    failed()
+                }
                 else -> tell(result.str("reason") ?: COULD_NOT_START)
             }
         }
@@ -400,10 +410,7 @@ class TrothProjectService(private val project: Project) : Disposable {
         if (linkStatus.state != "not-running") return then(s)
         AppExecutorUtil.getAppExecutorService().execute {
             val failed = java.util.concurrent.atomic.AtomicBoolean()
-            launchTroth { why ->
-                failed.set(true)
-                tell(why)
-            }
+            launchTroth(tell) { failed.set(true) }
             val until = System.currentTimeMillis() + START_WAIT_MILLIS
             while (linkStatus.state != "running" && !failed.get() && !disposed && System.currentTimeMillis() < until) Thread.sleep(START_POLL_MILLIS)
             val now = session

@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -375,10 +376,10 @@ func (p *proxy) start() StartResult {
 	case p.conn != nil:
 		return StartResult{Started: true}
 	case p.cfg.Start == nil:
-		return StartResult{Reason: notInstalled}
+		return StartResult{Reason: errNotInstalled.Error(), NotInstalled: true}
 	}
 	if err := p.cfg.Start(); err != nil {
-		return StartResult{Reason: err.Error()}
+		return StartResult{Reason: err.Error(), NotInstalled: errors.Is(err, errNotInstalled)}
 	}
 	return StartResult{Started: true}
 }

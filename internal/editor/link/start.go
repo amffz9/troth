@@ -25,10 +25,13 @@ const StartMethod = "troth/startProgram"
 type StartResult struct {
 	Started bool   `json:"started"`
 	Reason  string `json:"reason,omitempty"`
+	// NotInstalled is set when there is no Troth to start, so that a plugin
+	// can offer to open the page to get it from.
+	NotInstalled bool `json:"notInstalled,omitempty"`
 }
 
-// notInstalled is what the user is told when no Troth program is found.
-const notInstalled = "Troth is not installed on this computer, or has never been started. Get it from https://github.com/amffz9/troth/releases and start it once."
+// errNotInstalled is what the user is told when no Troth program is found.
+var errNotInstalled = errors.New("Troth is not installed on this computer, or has never been started. Get it from https://github.com/amffz9/troth/releases and start it once.")
 
 // RecordProgram writes down where this program runs from, for FindProgram.
 // The desktop program calls it when it starts.
@@ -88,7 +91,7 @@ func Starter(configDir, own string, demo bool) func() error {
 	return func() error {
 		program, ok := FindProgram(configDir, own)
 		if !ok {
-			return errors.New(notInstalled)
+			return errNotInstalled
 		}
 		var args []string
 		if demo {

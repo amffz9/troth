@@ -107,4 +107,6 @@ export interface StartResult {
   started: boolean;
   /** Why Troth was not started, as a sentence for the user. */
   reason?: string;
+  /** There is no Troth on this computer to start. */
+  notInstalled?: boolean;
 }

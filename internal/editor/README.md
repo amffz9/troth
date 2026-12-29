@@ -39,7 +39,8 @@ into `program-path` of its settings folder each time it starts. The request
 Troth from, in order: the proxy's own program if that is Troth, that recorded
 path, the default install locations, `PATH`. It answers
 `{"started": true}`, or `{"started": false, "reason": "<a sentence for the
-user>"}`. A proxy of Troth 0.5.1 or earlier answers an error; start the program the
+user>"}`, with `"notInstalled": true` when there is no
+Troth to start: offer to open the releases page. A proxy of Troth 0.5.1 or earlier answers an error; start the program the
 proxy is, if it is Troth.
 
 From WSL, start the Windows executable (`/mnt/c/.../troth.exe editor`) through
