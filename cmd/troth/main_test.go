@@ -195,8 +195,11 @@ func processTree(pid int) ([]int, error) {
 	return tree, nil
 }
 
-// listeners returns listening TCP sockets and UDP endpoints owned by pids,
-// read with netstat, which ships with Windows.
+// listeners returns listening TCP sockets and open UDP endpoints owned by
+// pids, read with netstat, which ships with Windows.
+//
+// A UDP socket that names its other end takes nothing from anyone else, so it
+// does not listen. The web view opens such ones to Microsoft by itself (HTTP/3).
 func listeners(pids []int) ([]string, error) {
 	own := map[string]bool{}
 	for _, pid := range pids {
@@ -214,8 +217,11 @@ func listeners(pids []int) ([]string, error) {
 				continue
 			}
 			owner := fields[len(fields)-1]
-			isTCP := strings.HasPrefix(strings.ToUpper(fields[0]), "TCP")
-			if own[owner] && (!isTCP || strings.Contains(strings.ToUpper(line), "LISTEN")) {
+			open := fields[2] == "*:*"
+			if strings.HasPrefix(strings.ToUpper(fields[0]), "TCP") {
+				open = strings.Contains(strings.ToUpper(line), "LISTEN")
+			}
+			if own[owner] && open {
 				found = append(found, strings.TrimSpace(line))
 			}
 		}
