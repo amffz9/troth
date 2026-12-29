@@ -13,7 +13,10 @@ import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.vfs.VirtualFile
 import troth.jetbrains.actions.ChooseDatabaseGroup
 import troth.jetbrains.actions.ChooseDialectGroup
+import troth.jetbrains.actions.RuleFile
+import troth.jetbrains.protocol.FileUris
 import troth.jetbrains.protocol.PathParam
+import troth.jetbrains.protocol.WorkspaceFolder
 
 /** The submenu "Troth Database" on files and folders of the project view, against the stub. */
 class ChooseDatabaseTest : TrothPlatformTestBase() {
@@ -45,6 +48,7 @@ class ChooseDatabaseTest : TrothPlatformTestBase() {
         waitFor("the choice") { isTicked(rows(folder)[2], folder) }
         rows = rows(folder)
         assertEquals("Clear Choice (then Local SQL / Billing)", textOf(rows[4]))
+        assertFalse(rows(file, folder).any { textOf(it) == "Share with Team…" })
         // The file beside it has no tick, and neither has a selection of both.
         assertFalse(isTicked(rows(file)[2], file))
         assertFalse(isTicked(rows(file, folder)[2], file, folder))
@@ -53,6 +57,21 @@ class ChooseDatabaseTest : TrothPlatformTestBase() {
         rows[2].actionPerformed(event(rows[2], folder))
         waitFor("no choice") { !isTicked(rows(folder)[2], folder) }
         assertFalse(service.uriIfOpen(file) != null)
+    }
+
+    fun testARuleIsWrittenOnlyToTheFileItWasMadeFrom() {
+        val root = java.nio.file.Files.createTempDirectory("troth-rules")
+        try {
+            val rules = RuleFile(WorkspaceFolder(FileUris.fromPath(root.toString().replace('\\', '/')), "rules"))
+            assertNull(rules.read())
+            assertNotNull(rules.write(project, null, "\uFEFF# one\r\n"))
+            assertEquals("\uFEFF# one\r\n", rules.read())
+            assertNull("made from no file, but there is one", rules.write(project, null, "# two"))
+            assertNull("made from another text", rules.write(project, "# other", "# two"))
+            assertEquals("\uFEFF# one\r\n", rules.read())
+        } finally {
+            root.toFile().deleteRecursively()
+        }
     }
 
     fun testADialectIsKeptForTheChosenPathsAndSentToTroth() {

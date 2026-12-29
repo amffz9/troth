@@ -238,6 +238,12 @@ Client to server, requests (`textDocument` is `{"uri": "..."}`):
   `""` takes their own choice away; all or none. It needs no answer in Troth,
   since it gives no name that was not approved. Error -32803 with a sentence
   if it is refused. A Troth before 0.7.0 knows neither method (-32601).
+- `troth/shareRule` `{"path":{"uri","folder"},"alias","text":"..."|null}` →
+  `{"text"}`. `text` is `.troth/scope.toml` as it is saved, null when there is
+  none; the answer is the same file with one more rule at its end. Nothing is
+  written: the editor shows the difference and writes it when the user agrees
+  and the file is still the one it sent. Error -32803 with a sentence if the
+  file has a mistake, the path cannot stand in a rule, or it has one already.
 - `troth/disconnectFolder` `{"rootUri"}` or `{"textDocument"}` →
   `{"state":"unbound","reason","root"}`. Ends the folder's approval at once,
   with its aliases and file overrides, and drops its waiting requests. Taking

@@ -83,7 +83,7 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 
 In **Tools › Troth**, in Find Action and in the status bar popup (under **More Actions** once names are given):
 
-- **Troth Database**: which approved database the selected files and folders use; also in the right-click menu of the Project view and of editor tabs. Where there is no database, **SQL Dialect** in it says how to read the SQL for colours, keywords and functions; the IDE keeps that choice, not the project.
+- **Troth Database**: which approved database the selected files and folders use; also in the right-click menu of the Project view and of editor tabs. **Share with Team…** in it turns your own choice into a rule in `.troth/scope.toml`, after showing the difference. Where there is no database, **SQL Dialect** in it says how to read the SQL for colours, keywords and functions; the IDE keeps that choice, not the project.
 - **Explain Target**: which rule chose the database for this file, and why.
 - **Connect Folder…**, **Assign Database to This File…**: ask Troth to approve the folder, or to give this file a database of its own.
 - **Open in Troth**: the object at the caret.

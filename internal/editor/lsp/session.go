@@ -541,6 +541,7 @@ func init() {
 		"troth/disconnectFolder":  (*session).disconnectFolder,
 		"troth/choices":           (*session).choices,
 		"troth/choose":            (*session).choose,
+		"troth/shareRule":         (*session).shareRule,
 		"troth/objectText":        (*session).objectText,
 		"troth/openInTroth":       (*session).openInTroth,
 		"troth/previewStatement":  (*session).previewStatement,

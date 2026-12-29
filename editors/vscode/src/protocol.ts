@@ -101,6 +101,11 @@ export interface PathView {
   withoutFrom?: string;
 }
 
+/** The answer to troth/shareRule: the rule file with one more rule. */
+export interface ShareRuleResult {
+  text: string;
+}
+
 /** The answer to troth/choices and troth/choose. */
 export interface ChoicesResult {
   state: State;

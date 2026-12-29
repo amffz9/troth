@@ -198,6 +198,10 @@ class TrothSession(
     fun choose(paths: List<PathParam>, choice: String): JsonRpc.Request =
         rpc.request("troth/choose", linkedMapOf("paths" to paths.map { it.toJson() }, "choice" to choice))
 
+    /** The rule file [text] (null for none) with one more rule, that gives [path] the [alias]. Writes nothing. */
+    fun shareRule(path: PathParam, alias: String, text: String?): JsonRpc.Request =
+        rpc.request("troth/shareRule", linkedMapOf("path" to path.toJson(), "alias" to alias, "text" to text))
+
     /**
      * `troth/disconnectFolder` `{"rootUri"}`: ends the folder's grant and its
      * waiting requests. Not in internal/editor/README.md yet; a Troth without

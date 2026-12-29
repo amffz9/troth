@@ -56,3 +56,10 @@ test('a dialect is offered only where a path has no database', () => {
   assert.ok(offers([path(), path({ applies: '' })]));
   assert.deepEqual(rowsWithoutDatabase().map((r) => r.pick), ['other', 'dialect']);
 });
+
+test('only the own choice of one path can be shared with the team', () => {
+  const canShare = (paths: PathView[]) => menuRows(answer([choice('A', 'shop')], paths)).some((r) => r.pick === 'share');
+  assert.ok(canShare([path({ own: 'A' })]));
+  assert.ok(!canShare([path()]));
+  assert.ok(!canShare([path({ own: 'A' }), path({ own: 'A' })]));
+});

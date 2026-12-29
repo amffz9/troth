@@ -161,6 +161,24 @@ func TestRequestBindingForSeveralPaths(t *testing.T) {
 	}
 }
 
+// A personal choice is offered as a rule for the team; nothing changes by it.
+func TestShareRule(t *testing.T) {
+	c := boundClient(t, newTestServer(t, shopStub(), false), billing, nil)
+	old := "[[rule]]\npath = \"src/**\"\ntarget = \"main\"\n"
+	var got ShareRuleResult
+	reports := PathParam{URI: shopRoot + "/reports", Folder: true}
+	c.result("troth/shareRule", shareRuleParams{Path: reports, Alias: "archive", Text: &old}, &got)
+	if want := old + "\n[[rule]]\npath = \"reports/**\"\ntarget = \"archive\"\n"; got.Text != want {
+		t.Fatalf("%q", got.Text)
+	}
+	if e := c.fail("troth/shareRule", shareRuleParams{Path: PathParam{URI: "file:///c:/elsewhere/a.sql"}, Alias: "archive"}); e.Code != CodeRefused {
+		t.Fatalf("outside: %+v", e)
+	}
+	if state := c.menu("troth/choices", "", "reports/").State; state != StateBound {
+		t.Fatalf("after it: %s", state)
+	}
+}
+
 // The settings show which editors have an approved folder open.
 func TestGrantsSayWhoIsConnected(t *testing.T) {
 	srv := newTestServer(t, shopStub(), false)

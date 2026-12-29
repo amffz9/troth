@@ -357,6 +357,9 @@ class TrothProjectService(private val project: Project) : Disposable {
         }
     }
 
+    /** The workspace folder that is or holds the file or folder at [uri], or null. */
+    fun folderOf(uri: String): WorkspaceFolder? = folders.find { uri == it.uri || uri.startsWith(it.uri.trimEnd('/') + "/") }
+
     /** The workspace folder holding [file], or the first one. */
     fun folderFor(file: VirtualFile?): WorkspaceFolder? {
         val all = folders.ifEmpty { computeFolders() }

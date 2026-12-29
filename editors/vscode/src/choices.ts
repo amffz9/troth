@@ -4,7 +4,7 @@
 import type { ChoicesResult, ChoiceView, PathView } from './protocol.ts';
 
 /** What picking a row does. */
-export type Pick = { choose: string } | 'clear' | 'other' | 'dialect' | 'actions';
+export type Pick = { choose: string } | 'clear' | 'other' | 'dialect' | 'share' | 'actions';
 
 export interface Row {
   label: string;
@@ -63,6 +63,7 @@ export function menuRows(answer: ChoicesResult, withActions = false): Row[] {
   rows.push({ label: '', description: '' });
   const chosen = paths.filter((p) => p.own !== undefined);
   if (chosen.length) rows.push({ label: NO_TICK + 'Clear Choice', description: afterClearing(chosen), pick: 'clear' });
+  if (sharedChoice(answer)) rows.push({ label: NO_TICK + 'Share with Team\u2026', description: 'Write this choice as a rule in .troth/scope.toml', pick: 'share' });
   rows.push({ label: NO_TICK + 'Other Database\u2026', description: 'Choose and approve one in Troth', pick: 'other' });
   if (paths.some((p) => !p.applies)) rows.push(DIALECT_ROW);
   if (withActions) rows.push({ label: NO_TICK + 'More Actions\u2026', description: '', pick: 'actions' });
@@ -74,6 +75,12 @@ const DIALECT_ROW: Row = { label: NO_TICK + 'SQL Dialect Only\u2026', descriptio
 /** The rows for paths of a folder that is not approved, or while Troth is not running. */
 export function rowsWithoutDatabase(): Row[] {
   return [{ label: NO_TICK + 'Connect a Database in Troth\u2026', description: 'Choose and approve one in Troth', pick: 'other' }, DIALECT_ROW];
+}
+
+/** The database that "Share with Team" writes a rule for: the own choice of the only path. */
+export function sharedChoice(answer: ChoicesResult): ChoiceView | undefined {
+  const own = answer.paths.length === 1 ? answer.paths[0]?.own : undefined;
+  return own === undefined ? undefined : answer.choices.find((c) => c.id === own);
 }
 
 /** What applies once the paths have no choice of their own. */

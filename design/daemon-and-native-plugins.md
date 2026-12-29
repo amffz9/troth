@@ -55,7 +55,7 @@ Needs no daemon. The menu offers the targets already approved for the root; anyt
 - [x] 1.11 **Other database…** asks Troth for the selected paths together, as one request, approved or dismissed as a whole. If the root is not approved yet, the request says first that the whole folder will be approved, and with which default.
 - [x] 1.12 The menu works on closed files, and says why it is off for a file outside every root or not on disk. The status bar item opens it for the open file.
 - [x] 1.13 **SQL dialect only** sets a dialect for a path without a database. It is the plugin's own setting, kept outside the checkout, follows the nearest-folder rule, and is used by the bundled helper too. A database's own dialect always wins.
-- [ ] 1.14 **Share with team…** needs an alias. It shows the change to `.troth/scope.toml` as a diff, keeps comments and order, and writes only if the file is still the one shown. A path with characters that a glob would read is refused. The change is then reviewed in Troth as any other.
+- [x] 1.14 **Share with team…** needs an alias. It shows the change to `.troth/scope.toml` as a diff, keeps comments and order, and writes only if the file is still the one shown. A path with characters that a glob would read is refused. The change is then reviewed in Troth as any other.
 
 **Done when**
 

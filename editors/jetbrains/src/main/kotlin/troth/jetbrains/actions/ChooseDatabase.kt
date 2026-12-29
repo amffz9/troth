@@ -70,11 +70,11 @@ class ChooseDatabaseGroup : ActionGroup(), DumbAware {
                 if (answer.state == "rules-unknown") service.sendRules()
                 listOf(Sentence(StatusText.advice(TrothStatus.local(answer.state, answer.reason))))
             }
-            else -> databases(answer, paths)
+            else -> databases(project, answer, paths)
         }
     }
 
-    private fun databases(answer: Choices, paths: List<PathParam>): List<AnAction> = buildList {
+    private fun databases(project: Project, answer: Choices, paths: List<PathParam>): List<AnAction> = buildList {
         add(Separator.create("${ChoicesText.title(answer.paths)}: ${ChoicesText.appliesNow(answer.paths)}"))
         val byConnection = answer.choices.groupBy { it.connection }
         for ((connection, choices) in byConnection) {
@@ -83,8 +83,16 @@ class ChooseDatabaseGroup : ActionGroup(), DumbAware {
         }
         add(Separator.create())
         ChoicesText.clear(answer.paths)?.let { add(ClearChoiceAction(it, paths)) }
+        share(project, answer, paths)?.let(::add)
         add(OtherDatabaseAction("Other Database…", paths))
         if (answer.paths.any { it.applies.isEmpty() }) add(ChooseDialectGroup(paths))
+    }
+
+    /** Only the own choice of a single file or folder can become a rule. */
+    private fun share(project: Project, answer: Choices, paths: List<PathParam>): AnAction? {
+        val path = paths.singleOrNull() ?: return null
+        val own = answer.choices.find(answer::isOwn) ?: return null
+        return ShareRuleAction(TrothProjectService.get(project).folderOf(path.uri) ?: return null, path, own)
     }
 
     companion object {

@@ -54,6 +54,8 @@ Troth does not warn about names in text passed to `append` and the like, or in `
 
 Right-click files or folders in the explorer, or an editor's tab, and choose **Troth: Choose Database…**. With a file open, clicking the status bar opens the same list. The files need not be open, and several can be selected at once.
 
+**Share with Team…** in the list turns your own choice for a file or folder into a rule in `.troth/scope.toml`. It shows the difference first and writes nothing until you press **Add Rule**; you then review the changed rules in Troth.
+
 Where no database is approved, the same list offers **SQL Dialect Only…**: Troth then colours the SQL of those files as SQL Server, PostgreSQL, MySQL or SQLite and suggests that engine's keywords and functions, without a database and without its window open. Until one is chosen, Troth goes by how the text looks. VS Code keeps the choice, not the folder.
 
 - The list holds the databases you have approved for the project folder, also ones on other connections. Picking one takes effect at once; nothing has to be confirmed in Troth.

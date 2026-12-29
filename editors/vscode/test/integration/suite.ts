@@ -342,6 +342,38 @@ test('Choose Database: a closed folder in the explorer gets an approved database
   assert.equal(cleared.from, 'the default approved in Troth');
 });
 
+test('Share with Team: shows the rule as a difference and writes it only when agreed', async (api, _u, bound) => {
+  const folder = vscode.Uri.joinPath(bound, 'src');
+  const paths = [{ uri: api.uriOf(folder), folder: true }];
+  const file = vscode.Uri.joinPath(bound, '.troth', 'scope.toml');
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  const { choices } = await api.request('troth/choices', { paths });
+  await api.request('troth/choose', { paths, choice: choices[0].id });
+  const done = vscode.commands.executeCommand('troth.chooseDatabase', folder, [folder]);
+  await new Promise((r) => setTimeout(r, 1500)); // the list opens at the ticked database
+  for (let i = 0; i < choices.length + 1; i++) await vscode.commands.executeCommand('workbench.action.quickOpenSelectNext'); // over Clear Choice
+  await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+  await new Promise((r) => setTimeout(r, 1000)); // the name of the alias is asked for, and suggested
+  await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+  const proposed = await until('the difference', () => {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    return input instanceof vscode.TabInputTextDiff ? vscode.workspace.textDocuments.find((d) => d.uri.toString() === input.modified.toString()) : undefined;
+  });
+  assert.match(proposed.getText(), /path = "src\/\*\*"\ntarget = "billing"/);
+  await assert.rejects(async () => vscode.workspace.fs.stat(file), 'written before it was agreed');
+  await until('the rule added', async () => {
+    await vscode.commands.executeCommand('notification.acceptPrimaryAction');
+    return vscode.window.activeTextEditor?.document.uri.toString() === file.toString();
+  });
+  await done;
+  assert.equal(vscode.window.activeTextEditor!.document.getText(), proposed.getText());
+  await until('to be reviewed in Troth', async () => (await api.status(php(bound)))?.state === 'suspended');
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await vscode.workspace.fs.delete(vscode.Uri.joinPath(bound, '.troth'), { recursive: true });
+  await until('bound again', async () => (await api.request('troth/choices', { paths })).state === 'bound');
+  await api.request('troth/choose', { paths, choice: '' });
+});
+
 test('SQL Dialect: a folder without a database is read as the chosen engine, and as before once that is taken back', async (_api, unbound) => {
   const folder = vscode.Uri.joinPath(unbound, 'src');
   const editor = await open(sql(unbound));

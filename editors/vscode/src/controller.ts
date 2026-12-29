@@ -23,11 +23,12 @@ import {
   type Status,
   type StatusChanged,
 } from './protocol.ts';
-import { appliesNow, menuRows, pathsTitle, rowsWithoutDatabase, type Pick } from './choices.ts';
+import { appliesNow, menuRows, pathsTitle, rowsWithoutDatabase, sharedChoice, type Pick } from './choices.ts';
 import { StringColours } from './colours.ts';
 import { DIALECTS, ownDialect, withDialect, type DialectChoice } from './dialects.ts';
 import { LANGUAGES, isQuiet, suggestionSetting } from './languages.ts';
 import { RulesSync } from './rules.ts';
+import { PROPOSAL_SCHEME, RuleSharing } from './share.ts';
 import { advice, describe, describeLink, type Shown } from './status.ts';
 import { TROTH_SCHEME, partsFromWire, wireUriFrom } from './uris.ts';
 
@@ -68,6 +69,7 @@ export class Troth implements vscode.Disposable {
   /** Where this extension is installed; it carries troth-editor in bin/. */
   private extensionRoot = '';
   private state!: vscode.Memento;
+  private readonly sharing = new RuleSharing();
   private found: Found | undefined;
   private linkState: 'running' | 'not-running' | 'restart-needed' = 'running';
   private linkMessage = '';
@@ -128,6 +130,7 @@ export class Troth implements vscode.Disposable {
 
     this.subs.push(
       vscode.workspace.registerTextDocumentContentProvider(TROTH_SCHEME, { provideTextDocumentContent: (uri) => this.objectText(uri) }),
+      vscode.workspace.registerTextDocumentContentProvider(PROPOSAL_SCHEME, this.sharing),
       vscode.window.onDidChangeActiveTextEditor(() => this.scheduleRefresh()),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('troth.path')) void this.restart();
@@ -333,7 +336,8 @@ export class Troth implements vscode.Disposable {
     for (const f of vscode.workspace.workspaceFolders ?? []) {
       const key = f.uri.toString();
       if (this.watchers.has(key)) continue;
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(f, '.troth/scope.toml'));
+      // The folder too: when it is deleted, VS Code says so of the folder only.
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(f, '{.troth,.troth/scope.toml}'));
       const again = () => void this.rules.sync(this.rootUri(f)).then(() => this.scheduleRefresh());
       w.onDidChange(again);
       w.onDidCreate(again);
@@ -746,6 +750,7 @@ export class Troth implements vscode.Disposable {
       if (pick === 'actions') await this.showActions();
       else if (pick === 'other') await this.requestPaths(paths);
       else if (pick === 'dialect') await this.chooseDialect(first, uris);
+      else if (pick === 'share') await this.shareChoice(first, paths[0], answer);
       else if (pick) await this.giveDatabase(paths, pick === 'clear' ? '' : pick.choose);
     } catch (e) {
       if ((e as { code?: number }).code === ERROR_UNKNOWN_METHOD) return void vscode.window.showInformationMessage('Update Troth to choose a database here: the one that is running does not know this yet.');
@@ -806,6 +811,13 @@ export class Troth implements vscode.Disposable {
     const now = await this.client!.sendRequest<ChoicesResult>('troth/choose', { paths, choice });
     this.scheduleRefresh();
     vscode.window.setStatusBarMessage(`Troth: ${pathsTitle(now.paths)}. ${appliesNow(now.paths)}.`, SAID_FOR_MS);
+  }
+
+  /** Offers the own choice of a file or folder as a rule for the team. */
+  private async shareChoice(uri: vscode.Uri, path: PathParam | undefined, answer: ChoicesResult): Promise<void> {
+    const choice = sharedChoice(answer);
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    if (choice && folder && path) await this.sharing.share(this.client!, folder, path, choice.aliases, choice.database);
   }
 
   /** Asks for a database the root is not approved for. The user chooses it in Troth. */

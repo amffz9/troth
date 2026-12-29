@@ -284,6 +284,43 @@ func (sess *session) choose(ctx context.Context, snap snapshot, params json.RawM
 	return sess.choicesOf(sess.snapshot(""), p.Paths), nil
 }
 
+type shareRuleParams struct {
+	Path  PathParam `json:"path"`
+	Alias string    `json:"alias"`
+	Text  *string   `json:"text"` // the rule file as it is; null when there is none
+}
+
+// ShareRuleResult is the rule file as it would be. The editor shows it and
+// writes it when the user agrees; the change is then reviewed in Troth like
+// any other.
+type ShareRuleResult struct {
+	Text string `json:"text"`
+}
+
+// shareRule writes a personal choice as a rule for the team.
+func (sess *session) shareRule(_ context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
+	var p shareRuleParams
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the parameters could not be read"}
+	}
+	at, paths := sess.placeAll(snap, []PathParam{p.Path})
+	if at.root == nil {
+		return nil, &ResponseError{Code: CodeRefused, Message: at.reason}
+	}
+	file := ""
+	if p.Text != nil {
+		file = *p.Text
+	}
+	text, err := scope.AddRule(file, paths[0].Path, paths[0].Folder, p.Alias)
+	if err != nil {
+		return nil, &ResponseError{Code: CodeRefused, Message: err.Error()}
+	}
+	if len(text) > maxRulesFile {
+		return nil, &ResponseError{Code: CodeRefused, Message: "the rule file is too large for another rule"}
+	}
+	return ShareRuleResult{Text: text}, nil
+}
+
 func (sess *session) choicesOf(snap snapshot, params []PathParam) ChoicesResult {
 	res := ChoicesResult{Choices: []ChoiceView{}, Paths: []PathView{}}
 	at, paths := sess.placeAll(snap, params)
