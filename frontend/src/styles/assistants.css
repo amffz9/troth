@@ -50,11 +50,6 @@
     grid-column: 1 / -1;
   }
 }
-.assistants-approve {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
 .assistants-sessions {
   width: 100%;
   border-collapse: collapse;

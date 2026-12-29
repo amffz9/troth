@@ -15,7 +15,7 @@ import { textOf } from "./sqleditor";
 import { changed, state } from "./store";
 import { reopenItem } from "./tabmenu";
 import { openReleasePage } from "./updates";
-import { openAbout, openSettings } from "./windowactions";
+import { findSetting, openAbout, openSettings } from "./windowactions";
 
 export function trothMenu(): Menu {
   const { theme } = state.settings;
@@ -68,6 +68,7 @@ export function trothMenu(): Menu {
       ],
       [
         { label: "Settings", icon: "gear" as const, keys: "Ctrl+,", run: openSettings },
+        { label: "Find a setting…", run: findSetting },
         { label: "AI assistants (MCP)…", run: openAssistantSettings },
         {
           label: "Editors…",

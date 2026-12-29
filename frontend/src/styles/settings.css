@@ -1,3 +1,37 @@
+.settings-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 4px var(--tool-gap, 8px);
+  margin-bottom: 16px;
+}
+.settings-search .form-field {
+  flex: 0 1 360px;
+}
+.settings-search [role="status"] {
+  line-height: var(--input-h);
+}
+.settings-page [hidden] {
+  display: none;
+}
+/* The first group that a search leaves in a section needs no line above it */
+.settings-page .group:not(.group:not([hidden]) ~ .group) {
+  padding-top: 0;
+  border-top: 0;
+}
+/* A setting, and beside it the way back once it was changed */
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 4px 16px;
+}
+.setting + .setting:has(.segments) {
+  margin-top: 16px;
+}
+.setting > .choice {
+  flex: 1 1 24em;
+}
 .settings-nav {
   display: flex;
   flex-wrap: wrap;
@@ -12,7 +46,7 @@
   max-width: 920px;
   scroll-margin-block-start: var(--inset, 24px);
 }
-.settings-page > section + section {
+.settings-page > section:not([hidden]) ~ section {
   padding-top: var(--section-gap, 24px);
   border-top: 1px solid var(--hair);
 }

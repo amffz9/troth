@@ -41,7 +41,10 @@ export function EditorSettings(props: { editors: State["editors"]; conns: Connec
   const { view, error } = props.editors;
   const problem = error ?? view?.off;
   return (
-    <Group title="Editors">
+    <Group
+      title="Editors"
+      words="vs code vscode visual studio jetbrains phpstorm intellij rider datagrip android studio plugin extension folder project"
+    >
       <div class="editors" id="editors" tabIndex={-1}>
         {problem ? (
           <p class="refusal" role="alert">

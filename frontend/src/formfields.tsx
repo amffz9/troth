@@ -4,9 +4,10 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { T } from "./ui";
 
-export function Group(props: { title: string; children: ComponentChildren }) {
+/** words are others it can be found by in the search of the settings. */
+export function Group(props: { title: string; words?: string; children: ComponentChildren }) {
   return (
-    <fieldset class="group">
+    <fieldset class="group" data-words={props.words}>
       <legend>{props.title}</legend>
       <div class="group-body">{props.children}</div>
     </fieldset>

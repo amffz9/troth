@@ -47,6 +47,7 @@ export function closeFilter() {
 export function find() {
   const tab = activeTab();
   if (state.area === "content" && tab?.kind === "query") return findInEditor();
+  if (state.area === "content" && tab?.kind === "settings") return findSetting();
   if (state.area !== "content" || tab?.kind !== "object" || tab.sub !== "source") return focusFilter();
   tab.find ??= "";
   changed();
@@ -89,6 +90,16 @@ export function openSettings() {
   const id = "settings";
   if (state.tabs.some((tab) => tab.id === id)) activate(id);
   else openTab({ id, kind: "settings" });
+}
+
+export const SETTINGS_SEARCH = "settings-search";
+
+/** Opens the settings with the cursor in their search. */
+export function findSetting() {
+  openSettings();
+  const box = () => document.getElementById(SETTINGS_SEARCH) as HTMLInputElement | null;
+  focusSoon(box, 2); // the page is drawn after this call returns
+  requestAnimationFrame(() => requestAnimationFrame(() => box()?.select()));
 }
 
 /** The large parts of the window, in the order F6 visits them. */

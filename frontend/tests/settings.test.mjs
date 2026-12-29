@@ -135,3 +135,50 @@ describe("A narrow window", { skip }, () => {
     assert.equal(await page.eval(`!!document.getElementById('toggle-explorer')`), false);
   });
 });
+
+describe("The settings page", { skip }, () => {
+  let started, page;
+  before(async () => {
+    started = await session();
+    page = started.page;
+  });
+  after(async () => started?.stop());
+
+  /** The titles of the groups that show. */
+  const shown = () =>
+    page.eval(
+      `[...document.querySelectorAll('.settings-page .group')].filter(g => g.checkVisibility()).map(g => g.querySelector('legend').textContent)`,
+    );
+
+  it("is searched from the command palette, by the words people use", async () => {
+    await command(page, "Find a setting…");
+    await page.waitFor(`document.activeElement?.id === 'settings-search'`, 3000, "the search");
+    const all = await shown();
+    assert.ok(all.length >= 7, all.join());
+    await page.type("dark mode");
+    await page.waitFor(
+      `document.querySelector('.settings-search [role=status]').textContent === '1 group of settings'`,
+    );
+    assert.deepEqual(await shown(), ["Appearance"]);
+    assert.ok((await page.eval(`CSS.highlights.get('found').size`)) >= 1, "the word is marked");
+    await page.press("Escape");
+    await page.waitFor(`document.getElementById('settings-search').value === ''`);
+    assert.deepEqual(await shown(), all);
+    await page.type("xyzzy");
+    await page.waitFor(
+      `document.querySelector('.settings-page').textContent.includes('No setting has these words.')`,
+    );
+    assert.deepEqual(await shown(), []);
+    await page.press("Escape");
+  });
+
+  it("marks what was changed, and puts it back", async () => {
+    const back = `[...document.querySelectorAll('.setting .btn')]`;
+    assert.equal(await page.eval(`${back}.length`), 0);
+    await page.eval(`document.querySelector('.settings-page input[value=compact]').click()`);
+    await page.waitFor(`${back}.length === 1`, 3000, "the way back");
+    assert.equal(await page.eval(`${back}[0].ariaLabel`), "Put back: Interface spacing");
+    await page.eval(`${back}[0].click()`);
+    await page.waitFor(`${back}.length === 0 && document.documentElement.dataset.density === 'roomy'`);
+  });
+});

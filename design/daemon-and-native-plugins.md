@@ -190,7 +190,7 @@ Reads only.
 For every settings screen: the desktop window's, each editor's, and the connection form. "Amazing, fast, readable and impressive" is the aim; these are the checks for it.
 
 - [ ] S.1 **Fast.** A screen is there within 100 ms and never waits for a server; what must be asked for fills in later without moving what is already shown.
-- [ ] S.2 **Found.** One search box over all settings, by the words a user would type, also reached from the command palette. It marks what it found.
+- [x] S.2 **Found.** One search box over all settings, by the words a user would type, also reached from the command palette. It marks what it found.
 - [ ] S.3 **Readable.** Each setting has a plain name and one sentence on what changes when it is used. The usual choices stand first; the rest under "More". No wall of checkboxes.
 - [ ] S.4 **Seen at once.** A change applies when it is made and shows its effect on the screen: a sample for appearance, the resulting database for a folder choice. No Save button, except where half a change would be wrong, as for a connection.
 - [ ] S.5 **Safe.** Every change can be undone from where it was made, and what differs from the default is marked and can be put back. Only what removes access or loses something asks first.

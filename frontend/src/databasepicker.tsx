@@ -38,6 +38,8 @@ export function DatabasePicker(props: {
   onChange: (target: EditorTarget) => unknown;
   /** What the button says while nothing is chosen. */
   placeholder?: string;
+  /** Offers no further databases of the connection. */
+  isSingle?: boolean;
   /** Beside the button, such as Clear. */
   children?: ComponentChildren;
 }) {
@@ -85,7 +87,9 @@ export function DatabasePicker(props: {
           }}
         >
           <DatabaseList id={id} target={target} conns={conns} onPick={pick} />
-          {target && <FurtherDatabases id={id} target={target} conns={conns} onChange={change} />}
+          {target && !props.isSingle && (
+            <FurtherDatabases id={id} target={target} conns={conns} onChange={change} />
+          )}
           <div class="actions">
             <Btn about={about} onClick={close}>
               Done

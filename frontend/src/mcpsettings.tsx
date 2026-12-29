@@ -2,18 +2,19 @@
 // approved one by one, and the assistants connected now. What each state
 // means, and every refusal, comes from the program (internal/mcp).
 import { useState } from "preact/hooks";
-import { Choice, Group, SelectField } from "./formfields";
+import { DatabasePicker } from "./databasepicker";
+import { Choice, Group } from "./formfields";
 import { approveMCP, endMCPSession, revokeMCP, setMCPEnabled } from "./mcpActions";
 import type { State } from "./store";
-import { hhmm, vis } from "./text";
-import type { ConnectionView, MCPDatabase, MCPSession, MCPState } from "./types";
+import { hhmm } from "./text";
+import type { ConnectionView, EditorTarget, MCPDatabase, MCPSession, MCPState } from "./types";
 import { Btn, T } from "./ui";
 import { counted } from "./words";
 
 export function AssistantSettings(props: { mcp: State["mcp"]; conns: ConnectionView[] }) {
   const { view, error } = props.mcp;
   return (
-    <Group title="AI assistants (MCP)">
+    <Group title="AI assistants (MCP)" words="claude chatgpt copilot codex cursor llm agent share">
       <div class="assistants">
         {error ? (
           <p class="refusal" role="alert">
@@ -115,46 +116,46 @@ function Approved({ databases, enabled }: { databases: MCPDatabase[]; enabled: b
   );
 }
 
-const NO_CHOICE = "";
-
-/** Chooses one more database to approve, among those the connections list. */
+/** Chooses one more database to approve, among those the connections have. */
 function Approve(props: { view: MCPState; conns: ConnectionView[] }) {
-  const [chosen, setChosen] = useState(NO_CHOICE);
+  const [chosen, setChosen] = useState<EditorTarget>();
   const approved = new Set(
-    props.view.databases
-      .filter((one) => !one.identityChanged)
-      .map((one) => JSON.stringify([one.profile, one.database])),
+    props.view.databases.filter((one) => !one.identityChanged).map((one) => keyOf(one.profile, one.database)),
   );
-  const options = props.conns.flatMap((connection) =>
-    (connection.databases ?? [])
-      .map((database) => ({
-        value: JSON.stringify([connection.profile.id, database.id]),
-        label: vis(`${connection.profile.label} / ${database.name}`),
-      }))
-      .filter((option) => !approved.has(option.value)),
-  );
-  if (!options.length) return null;
-  const value = options.some((option) => option.value === chosen) ? chosen : NO_CHOICE;
-  const approve = () => {
-    if (value === NO_CHOICE) return;
-    const [profile, database] = JSON.parse(value) as [string, string];
-    void approveMCP(profile, database);
-  };
+  const isApproved = (profile: string, database: string) => approved.has(keyOf(profile, database));
+  // A connection stays when none of its databases is known yet, but goes when all are approved.
+  const offered = props.conns
+    .map((connection) => ({
+      ...connection,
+      databases: connection.databases?.filter((one) => !isApproved(connection.profile.id, one.id)) ?? null,
+    }))
+    .filter(({ databases }, at) => databases?.length || !props.conns[at].databases?.length);
+  if (!offered.length) return null;
+  const target = chosen && !isApproved(chosen.profile, chosen.database) ? chosen : undefined;
   return (
-    <div class="assistants-approve">
-      <SelectField
-        id="mcp-approve"
-        label="Approve another database"
-        value={value}
-        options={[{ value: NO_CHOICE, label: "Choose a database" }, ...options]}
-        onChange={setChosen}
-      />
-      <Btn id="mcp-approve-button" disabled={value === NO_CHOICE} onClick={approve}>
-        Approve
-      </Btn>
-    </div>
+    <DatabasePicker
+      id="mcp-approve"
+      about="AI assistants"
+      placeholder="Approve another database"
+      target={target}
+      conns={offered}
+      onChange={setChosen}
+      isSingle
+    >
+      {target && (
+        <Btn
+          id="mcp-approve-button"
+          cls="primary"
+          onClick={() => void approveMCP(target.profile, target.database)}
+        >
+          Approve
+        </Btn>
+      )}
+    </DatabasePicker>
   );
 }
+
+const keyOf = (profile: string, database: string) => JSON.stringify([profile, database]);
 
 function Sessions(props: { sessions: MCPSession[]; enabled: boolean }) {
   if (!props.sessions.length)

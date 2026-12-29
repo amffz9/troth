@@ -69,12 +69,11 @@ describe("AI assistants in the settings", { skip }, () => {
   });
 
   it("approves another database from the list in the section, and removes the saved approval while Audit is unavailable", async () => {
-    await page.eval(`(() => {
-      const select = document.getElementById('mcp-approve');
-      select.selectedIndex = [...select.options].findIndex(o => o.textContent === 'billing-dev / Audit');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
-    await page.waitFor(`!document.getElementById('mcp-approve-button').disabled`);
+    await page.eval(`document.getElementById('mcp-approve').click()`);
+    await page.waitFor(`document.activeElement?.id === 'mcp-approve-find'`, 3000, "the search box");
+    await page.type("billing-dev audit");
+    await page.press("Enter");
+    await page.waitFor(`!!document.getElementById('mcp-approve-button')`, 3000, "a database chosen");
     await pressButton(page, "#mcp-approve-button", "Approve");
     await page.waitFor(
       `[...document.querySelectorAll('.assistants-row')].some(r => r.textContent.includes('Audit'))`,

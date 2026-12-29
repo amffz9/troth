@@ -40,7 +40,7 @@ export function AboutSettings(props: { info: Info | null; update: State["update"
   const facts = factsOf(info);
   return (
     <>
-      <Group title="About Troth">
+      <Group title="About Troth" words="build commit">
         <dl class="about-facts">
           {facts.map(([label, value]) => (
             <div key={label}>
@@ -55,7 +55,7 @@ export function AboutSettings(props: { info: Info | null; update: State["update"
           </button>
         </div>
       </Group>
-      <Group title="Newer versions">
+      <Group title="Newer versions" words="update upgrade release">
         {info.demo ? (
           <p>The demo connects to nothing, so it does not check for a newer version.</p>
         ) : (

@@ -1,12 +1,16 @@
 // The settings of the window. Each takes effect at once and is remembered.
+import type { ComponentChildren } from "preact";
+import { useRef } from "preact/hooks";
 import { AboutSettings } from "./aboutsettings";
 import { EditorSettings } from "./editorsettings";
 import { Choice, Group, Segments } from "./formfields";
 import { Icon, type IconName } from "./icons";
 import { AssistantSettings } from "./mcpsettings";
 import { setKeepsQueries } from "./savedQueries";
-import { densities, setSetting, themes } from "./settings";
+import { defaultSettings, densities, setSetting, themes, type Settings } from "./settings";
+import { SettingsSearch } from "./settingssearch";
 import type { State } from "./store";
+import { Btn } from "./ui";
 import { ABOUT_SECTION } from "./windowactions";
 import "./styles/settings.css";
 
@@ -18,10 +22,36 @@ const sections: Array<{ id: string; label: string; icon: IconName }> = [
   { id: ABOUT_SECTION, label: "About", icon: "info" },
 ];
 
+/** A setting with, once it differs from how Troth comes, the way back to that. */
+function Setting(props: {
+  name: keyof Settings;
+  about: string;
+  settings: Settings;
+  children: ComponentChildren;
+}) {
+  const { name } = props;
+  return (
+    <div class="setting">
+      {props.children}
+      {props.settings[name] !== defaultSettings[name] && (
+        <Btn
+          about={props.about}
+          title="Back to how Troth comes"
+          onClick={() => setSetting(name, defaultSettings[name])}
+        >
+          Put back
+        </Btn>
+      )}
+    </div>
+  );
+}
+
 export function SettingsPage(props: { appState: State }) {
   const { settings, keepsQueries } = props.appState;
+  const page = useRef<HTMLDivElement>(null);
   return (
-    <div class="page settings-page">
+    <div class="page settings-page" ref={page}>
+      <SettingsSearch page={page} />
       <nav class="settings-nav" aria-label="Settings sections">
         {sections.map(({ id, label, icon }) => (
           <a
@@ -41,51 +71,61 @@ export function SettingsPage(props: { appState: State }) {
         ))}
       </nav>
       <section id="settings-appearance" aria-label="Appearance" tabIndex={-1}>
-        <Group title="Appearance">
-          <Segments
-            name="theme"
-            label="Theme"
-            value={settings.theme}
-            options={themes}
-            onChange={(theme) => setSetting("theme", theme)}
-          />
-          <Segments
-            name="density"
-            label="Interface spacing"
-            value={settings.density}
-            options={densities}
-            onChange={(density) => setSetting("density", density)}
-          />
+        <Group title="Appearance" words="dark light mode colour color theme size row height display">
+          <Setting name="theme" about="Theme" settings={settings}>
+            <Segments
+              name="theme"
+              label="Theme"
+              value={settings.theme}
+              options={themes}
+              onChange={(theme) => setSetting("theme", theme)}
+            />
+          </Setting>
+          <Setting name="density" about="Interface spacing" settings={settings}>
+            <Segments
+              name="density"
+              label="Interface spacing"
+              value={settings.density}
+              options={densities}
+              onChange={(density) => setSetting("density", density)}
+            />
+          </Setting>
         </Group>
-        <Group title="Explorer">
-          <div class="choices">
+        <Group title="Explorer" words="tree sidebar folders">
+          <Setting name="groupByKind" about="Group objects by kind" settings={settings}>
             <Choice
               type="checkbox"
               label="Group objects by kind"
+              explanation="Tables, views and procedures of a schema each stand under a row of their own. Without it they stand together, by name."
               checked={settings.groupByKind}
               onChange={(groupByKind) => setSetting("groupByKind", groupByKind)}
             />
-          </div>
+          </Setting>
         </Group>
       </section>
       <section id="settings-queries" aria-label="Queries" tabIndex={-1}>
-        <Group title="Query editor">
-          <Choice
-            type="checkbox"
-            label="Wrap long lines"
-            checked={settings.wrapSource}
-            onChange={(wrapSource) => setSetting("wrapSource", wrapSource)}
-          />
-        </Group>
-        <Group title="Queries">
-          <div class="choices">
+        <Group title="Query editor" words="word wrap line sql">
+          <Setting name="wrapSource" about="Wrap long lines" settings={settings}>
             <Choice
               type="checkbox"
-              label="Write names with their database, such as Database.schema.Table"
-              explanation="In suggestions, and in the queries that Troth writes, where the engine of the connection can name another database."
-              checked={settings.fullNames}
-              onChange={(fullNames) => setSetting("fullNames", fullNames)}
+              label="Wrap long lines"
+              explanation="A long line of SQL goes on below itself instead of beyond the edge, in queries and definitions."
+              checked={settings.wrapSource}
+              onChange={(wrapSource) => setSetting("wrapSource", wrapSource)}
             />
+          </Setting>
+        </Group>
+        <Group title="Queries" words="full qualified names history save remember privacy">
+          <div class="choices">
+            <Setting name="fullNames" about="Write names with their database" settings={settings}>
+              <Choice
+                type="checkbox"
+                label="Write names with their database, such as Database.schema.Table"
+                explanation="In suggestions, and in the queries that Troth writes, where the engine of the connection can name another database."
+                checked={settings.fullNames}
+                onChange={(fullNames) => setSetting("fullNames", fullNames)}
+              />
+            </Setting>
             {props.appState.queryRestoreFailed ? (
               <p role="status">
                 Troth could not read query history. Saving is paused until restart. Copy any new queries you
