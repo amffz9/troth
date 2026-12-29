@@ -185,6 +185,22 @@ Reads only.
 - [ ] N.8 Easy to read: plain words, one main action, and settings only where a default cannot serve most people.
 - [ ] N.9 Count the steps and the changes of window of each common task (first names in a file, another database for a folder, a first query) before and after, and write them here.
 
+## Phase S · Settings worth looking at
+
+For every settings screen: the desktop window's, each editor's, and the connection form. "Amazing, fast, readable and impressive" is the aim; these are the checks for it.
+
+- [ ] S.1 **Fast.** A screen is there within 100 ms and never waits for a server; what must be asked for fills in later without moving what is already shown.
+- [ ] S.2 **Found.** One search box over all settings, by the words a user would type, also reached from the command palette. It marks what it found.
+- [ ] S.3 **Readable.** Each setting has a plain name and one sentence on what changes when it is used. The usual choices stand first; the rest under "More". No wall of checkboxes.
+- [ ] S.4 **Seen at once.** A change applies when it is made and shows its effect on the screen: a sample for appearance, the resulting database for a folder choice. No Save button, except where half a change would be wrong, as for a connection.
+- [ ] S.5 **Safe.** Every change can be undone from where it was made, and what differs from the default is marked and can be put back. Only what removes access or loses something asks first.
+- [ ] S.6 **The state, not only the switch.** Editors, assistants and connections show what is connected now, what is wrong, and the button that puts it right.
+- [ ] S.7 **Folders and databases as a picture**: a folder's tree with the database that applies to each part and where it comes from, changed in place.
+- [ ] S.8 In an editor the screens use that editor's own settings pages and controls where they can do the job, and the same words as the desktop window.
+- [ ] S.9 Looked at in light, dark and high contrast, narrow and wide, by keyboard, with 1 and with 200 connections. Each screen is graded before and after against a written list, and is not released with an open fault on it.
+
+It starts with Settings › Editors in release A, since phase 1 changes it anyway.
+
 ## Order and releases
 
 | Release | Contains | Waits for |
