@@ -8,8 +8,10 @@ Status: proposed, not started; revised after one independent review ([findings](
 2. The editing help of a good SQL editor (expand `*`, fix a name, rename an alias) works in SQL files and in SQL inside strings, in every editor.
 3. Trees, menus, shortcuts and results look and act like the editor's own.
 4. One background program, the daemon, owns connections, passwords, approvals and transactions. The desktop window and the plugins are its clients.
+5. **Either one is enough.** Someone with only a plugin can do everything this plan names without ever opening the desktop window, and someone with only the desktop window misses nothing of it. With both, they share connections, approvals and what is held.
+6. **Stay where you are.** No task that begins in the editor sends the user to another application. Phases 1 and 2 still do for a new approval; phase 4 ends that.
 
-**Not in this plan:** connections owned by an editor; downloading or installing Troth from a plugin; SSH, containers and other remote hosts; running or changing anything through MCP; Azure SQL Database.
+**Not in this plan:** connections owned by an editor; marketplaces, installers, signing and updating by itself; a plugin that downloads programs; SSH, containers and other remote hosts; running or changing anything through MCP; Azure SQL Database.
 
 ## Words
 
@@ -23,7 +25,7 @@ Status: proposed, not started; revised after one independent review ([findings](
 ## Rules that hold in every phase
 
 - [ ] R1. Nothing read from a repository (source, rule files, workspace settings) can approve, connect, run, or choose a program to start.
-- [ ] R2. A plugin never holds a database password and never opens a database itself.
+- [ ] R2. A plugin never keeps a database password and never opens a database itself. It may ask for one in the editor's own password field and hand it straight to the daemon, which puts it in the system's credential store if the user says so.
 - [ ] R3. Typing never runs a statement and never makes Troth connect.
 - [ ] R4. An edit is applied only to the document version it was made for, and only after the edited source has been read again and gives the intended SQL.
 - [ ] R5. Where something is not known for certain, Troth offers no action or says why. It does not guess.
@@ -101,7 +103,7 @@ Two steps, each released on its own. No plugin changes in either, so a fault sho
 
 The desktop window talks to the core through the control link, still inside one program that lives as long as its window.
 
-- [ ] 3.1 **Who may ask what**, written down first and refused by default: the window, a paired plugin, the language link and MCP each have their own list of calls. Accepting certificates, editing connections, saved texts and writing files are the window's only.
+- [ ] 3.1 **Who may ask what**, written down first and refused by default: the window, a paired plugin, the language link and MCP each have their own list of calls. Editing connections and accepting certificates are for the window and a paired plugin; the window's saved texts and files are the window's only.
 - [ ] 3.2 **Owners.** Every query tab, result, transaction and change plan belongs to the client session that made it, one per window, not one per installation. Every call and event is checked for it. Today a tab is found by its id alone.
 - [ ] 3.3 A client that lost its link takes its own work back with a secret given to it at the start, which works once.
 - [ ] 3.4 **Operations have ids.** After a lost answer the client asks what became of the operation; it never sends it again (R6). The daemon notes ids and outcomes, not SQL.
@@ -113,11 +115,11 @@ The desktop window talks to the core through the control link, still inside one 
 
 ### 3B · The daemon by itself
 
-- [ ] 3.10 The daemon is the installed Troth program started without a window: one installation, though plugins and helpers keep their own versions.
-- [ ] 3.11 It holds the same single place per user as today's program and still answers its one message, "come forward", by opening the window. A separate handshake, which brings nothing forward, tells ready, starting, ending and the version. Nothing opens the settings before it holds the place.
-- [ ] 3.12 It is started only from where the installed program last ran or is installed, never from a checkout's settings, the working folder or a demo run. Two clients starting at once end with one daemon.
+- [ ] 3.10 The daemon is a program without a window. The desktop program has it inside; each plugin brings its own copy, so a plugin alone is enough. Whichever starts first serves everyone, from the same settings. A first rough build of the parts it needs was 10 MB on Windows, 4 MB compressed; the finished one will be larger. Measure it for all platforms before settling on this.
+- [ ] 3.11 It holds the same single place per user as today's program and still answers its one message, "come forward", by opening the window if the desktop program is installed. A separate handshake, which brings nothing forward, tells ready, starting, ending and the version. Nothing opens the settings before it holds the place.
+- [ ] 3.12 A client starts only its own copy or the installed desktop program, never one named by a checkout's settings, the working folder or a demo run. Two clients starting at once end with one daemon.
 - [ ] 3.13 It ends after a short grace time when no session is connected and nothing runs, waits or is being settled. A plugin's repeated try to connect is not a session and does not start it again after the user stopped it.
-- [ ] 3.14 The user can see that it runs and what keeps it running, and stop it, from the window and from a command.
+- [ ] 3.14 The user can see that it runs and what keeps it running, and stop it, from the window and from each editor.
 - [ ] 3.15 **A client vanishes.** An idle open transaction stays for two minutes, then is rolled back. A running statement is left to its end or time limit first. A commit under way is never followed by a rollback. The next start says what happened, "not known" included. [ASSUMED: two minutes. Longer keeps locks on the server; shorter loses work to a restart.]
 - [ ] 3.16 **The daemon dies.** Clients say so and reconnect. Whatever was under way is shown as not known.
 - [ ] 3.17 **Closing**, per client: texts not yet saved, running statements, open transactions, row edits, and a window that no longer answers.
@@ -128,29 +130,34 @@ The desktop window talks to the core through the control link, still inside one 
 
 **Done when** the full window test suite passes against a daemon in another process; killing either side at each step of a query, a commit, a row edit and a structure change leaves the state above; and a cold start to the first window is at most 300 ms slower than before on the same machine. [ASSUMED: 300 ms.]
 
-## Phase 4 · The control link for plugins
+## Phase 4 · Everything set up from the editor
 
 - [ ] 4.1 A plugin uses the list of calls from 3.1. The language link refuses every control call, tested for each one.
-- [ ] 4.2 **Pairing.** A plugin asks once per installation. Both sides show the same short code, valid for a minute, and the user confirms in Troth's own window. Each side then proves itself at every connection without sending its secret. The secret is in the editor's own secret storage.
+- [ ] 4.2 **Pairing.** Once per installation, the daemon itself shows a small window that names the editor and asks. It needs no desktop program. Each side then proves itself at every connection without sending its secret. The secret is in the editor's own secret storage.
 - [ ] 4.3 The editor's name is what the plugin says of itself, and the window words it so.
 - [ ] 4.4 Say plainly what pairing does not do: another program running as the same user, or another extension in the same editor, may be able to act as that editor. Pairing stops accidents and repositories, not malware.
-- [ ] 4.5 Rights are separate: see the connections, approve folders, connect, read by query. Pairing asks for the first three together; reading by query is granted per root and target (phase 6). None allows overriding the warning about a powerful login.
+- [ ] 4.5 Rights are separate: see the connections, approve folders, connect, read by query. Pairing asks for the first three, and for editing connections, together; reading by query is granted per root and target (phase 6). None allows overriding the warning about a powerful login.
 - [ ] 4.6 A control call is sent only from a user's action in the editor's own UI, and refused in an untrusted workspace, checked at that moment.
 - [ ] 4.7 With pairing, the menu of phase 1 lists every database the user has, and choosing one approves it after one confirmation in the editor that names the folder and the database.
-- [ ] 4.8 Passwords are typed only in Troth's own window. A connection that needs one brings that window forward.
-- [ ] 4.9 Revoking in Settings › Editors ends open sessions and running work at once, and the plugin forgets what it holds.
-- [ ] 4.10 WSL is a release of its own: where the secret is kept, which distribution asks, and refusal when that is not certain. Until then a plugin inside WSL keeps phase 1 and 2.
+- [ ] 4.8 **Connections in the editor.** Add, test, change and remove one with the editor's own form and password field. Engine, address, login and database are enough to begin; the rest has its default and stands under "More". A pasted connection string fills in the form.
+- [ ] 4.9 **Offer what the project already knows**: `.env`, `docker-compose` and common framework settings may fill in the form, when the user asks for it. Nothing is saved or connected until the user presses Save (R1).
+- [ ] 4.10 A certificate that changed, and a database that is not the one seen before, are shown and accepted in the editor with the same facts and words as in the desktop window.
+- [ ] 4.11 **First use is one path**: choose a connection or make one, choose databases, and return to the same file with names working. No step names a part of Troth the user has not met.
+- [ ] 4.12 **Every "no names here" has one button** for its actual cause: connect, enter the password, choose a database, look at changed rules.
+- [ ] 4.13 **Check setup** tries each link from the editor to the database and names the first that fails, with its button. Its report holds no names and no secrets.
+- [ ] 4.14 Revoking in Settings › Editors ends open sessions and running work at once, and the plugin forgets what it holds.
+- [ ] 4.15 WSL is a release of its own: where the secret is kept, which distribution asks, and refusal when that is not certain. Until then a plugin inside WSL keeps phase 1 and 2.
 
-**Done when** a review by someone who did not write it finds no way for a repository, an unpaired process on the link, or an MCP session to approve, connect or run.
+**Done when** a person with an empty machine, one plugin and a database gets names in a file without opening another application or reading a manual; and a review by someone who did not write it finds no way for a repository, an unpaired process on the link, or an MCP session to approve, connect or run.
 
 ## Phase 5 · A native database tree
 
 - [ ] 5.1 VS Code: a tree view of its own. JetBrains: a tool window with the platform's tree.
 - [ ] 5.2 First databases, schemas, tables and columns, with Troth's words for what is stale, partial or hidden. Keys, routines and sources follow if the first is used.
 - [ ] 5.3 Shows what Troth holds. Reading from the server happens only when the user opens a level or asks for it, never when the editor restores the tree. 500 databases and 10,000 tables open within a second from held names, with the editor's own speed search.
-- [ ] 5.4 On a table: open, copy the name, insert the name, insert a SELECT, show DDL, use for this folder, open in Troth.
+- [ ] 5.4 On a table: open, copy the name, insert the name, insert a SELECT, show DDL, use for this folder. "Open in Troth" only where the desktop program is installed, here and everywhere.
 - [ ] 5.5 Follows the open file: its database is marked.
-- [ ] 5.6 Editing a connection, its password and its certificate stays in Troth.
+- [ ] 5.6 Connections are added and changed from the tree, with the form of 4.8.
 
 ## Phase 6 · Run a query from the editor
 
@@ -175,25 +182,26 @@ Reads only.
 - [ ] N.5 With the built-in database tools on, nothing is shown twice; Troth gives way unless the user chose otherwise.
 - [ ] N.6 Typing is not slowed: in a 5,000-line file, 19 of 20 completions and colourings answer within 100 ms, and none is more than a tenth slower than in 0.6.0. [ASSUMED: these limits.]
 - [ ] N.7 Tried in VS Code, PhpStorm, Android Studio, and Rider for C#, by eye and not by tests alone. An exception is written down with its reason.
+- [ ] N.8 Easy to read: plain words, one main action, and settings only where a default cannot serve most people.
+- [ ] N.9 Count the steps and the changes of window of each common task (first names in a file, another database for a folder, a first query) before and after, and write them here.
 
 ## Order and releases
 
 | Release | Contains | Waits for |
 |---|---|---|
-| A | Phase 1 | — |
-| B | 2.1–2.9 | — |
-| C | The rest of phase 2, as chosen | B in use |
-| D | 3A | — |
-| E | 3B | D in use without lost work |
-| F | Phases 4 and 5, WSL after them | E in use without lost work |
-| G | Phase 6 | F, and the proof of 6.1 |
+| A | The fault of 2.2, then phase 1 | — |
+| B | 3A | — |
+| C | 3B | B in use without lost work |
+| D | Phase 4, then the same for WSL | C in use without lost work |
+| E | Phase 5 | D |
+| F | Phase 6 | D, and the proof of 6.1 |
 
-A and B are useful alone, so stopping after either leaves nothing half-built. E is the step that is hard to take back: release it as a beta first.
+Phase 2 depends on none of these and goes in between, a few actions with each release. The way to D is kept short, since it ends the switching between applications. C is the step that is hard to take back: use it for a while before building on it.
 
 ## Decisions for the user
 
 - [ ] Q1. A personal folder choice beats a shared team rule (1.2).
 - [ ] Q2. Switching among targets already approved for a root happens in the editor without confirming in Troth (1.7). The review advised confirming each one there. Recommended as written: it gives no new names, and confirming would take away the point of the menu.
-- [ ] Q3. A paired editor may approve folders by itself (4.7), which today only Troth's window can.
+- [x] Q3. A paired editor may approve folders and set up connections by itself. Decided: a plugin alone must be enough.
 - [ ] Q4. What happens to an open transaction when its window vanishes (3.15).
 - [ ] Q5. Which features come first (2.1).
