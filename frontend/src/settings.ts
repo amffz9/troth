@@ -19,7 +19,7 @@ export interface Settings {
   fullNames: boolean;
   /** Asks the releases page once a day whether a newer Troth exists. */
   checkUpdates: boolean;
-  /** Troth goes on without its window while an editor or an assistant uses it (background.go). */
+  /** Troth goes on in the background when its window closes (background.go). */
   staysRunning: boolean;
 }
 

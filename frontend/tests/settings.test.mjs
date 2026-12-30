@@ -82,9 +82,9 @@ describe("The settings page", { skip }, () => {
     assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 1);
   });
 
-  it("lets Troth end with its window also while an editor uses it", async () => {
+  it("lets Troth end with its window", async () => {
     const { page } = started;
-    const box = `[...document.querySelectorAll('#settings-editors .setting label')].find(label => label.textContent.includes('Keep running'))`;
+    const box = `[...document.querySelectorAll('#settings-background .setting label')].find(label => label.textContent.includes('Keep Troth running'))`;
     await page.eval(`${box}.click()`);
     await page.waitFor(
       `JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.endsWith('settings')))).staysRunning === false`,

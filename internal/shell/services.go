@@ -25,6 +25,9 @@ type Services struct {
 	// Bring brings the window forward, for an editor that asks Troth to show
 	// something. Nil without a desktop window.
 	Bring func()
+	// ShowTraySettings opens the system's settings of the notification area.
+	// Nil without a desktop window.
+	ShowTraySettings func() error
 	// Log receives a call that failed inside the program (panic.go). Never
 	// what a server or the user wrote.
 	Log *slog.Logger
@@ -68,6 +71,9 @@ func (b *Bridge) Attach(s Services) {
 	}
 	if s.Bring != nil {
 		b.services.Bring = s.Bring
+	}
+	if s.ShowTraySettings != nil {
+		b.services.ShowTraySettings = s.ShowTraySettings
 	}
 	if s.Log != nil {
 		b.services.Log = s.Log

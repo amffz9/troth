@@ -47,7 +47,8 @@ async function listenForever() {
       let isLoaded = Promise.resolve();
       if (batch.reset) isLoaded = startOver();
       else applyEvents((batch.events ?? []).filter(isOfCore));
-      if (batch.events?.some(({ closing }) => closing)) void askToCloseWindow();
+      const closing = batch.events?.findLast((event) => event.closing);
+      if (closing) void askToCloseWindow(!!closing.ends);
       if (batch.events?.some(({ mcp }) => mcp)) void refetchMCP();
       if (batch.events?.some(({ editors }) => editors)) void refetchEditors();
       const { opens } = batch;

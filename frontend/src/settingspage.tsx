@@ -2,6 +2,8 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { AboutSettings } from "./aboutsettings";
+import { whereIcon } from "./background";
+import { invoke } from "./bridge";
 import { EditorSettings } from "./editorsettings";
 import { Choice, Group, Segments } from "./formfields";
 import { Icon, type IconName } from "./icons";
@@ -17,6 +19,7 @@ import "./styles/settings.css";
 const sections: Array<{ id: string; label: string; icon: IconName }> = [
   { id: "settings-appearance", label: "Appearance", icon: "gear" },
   { id: "settings-queries", label: "Queries", icon: "query" },
+  { id: "settings-background", label: "Background", icon: "play" },
   { id: "settings-assistants", label: "Assistants", icon: "database" },
   { id: "settings-editors", label: "Editors", icon: "plug" },
   { id: ABOUT_SECTION, label: "About", icon: "info" },
@@ -148,22 +151,31 @@ export function SettingsPage(props: { appState: State }) {
           </div>
         </Group>
       </section>
+      <section id="settings-background" aria-label="Background" tabIndex={-1}>
+        <Group
+          title="Background"
+          words="service daemon tray icon notification area close quit exit keep running window"
+        >
+          <Setting name="staysRunning" about="Keep Troth running when its window closes" settings={settings}>
+            <Choice
+              type="checkbox"
+              label="Keep Troth running when its window closes"
+              explanation="Connections stay open, and editors and assistants keep their names. Open queries end, and their texts are kept. Without it, closing the window quits Troth."
+              checked={settings.staysRunning}
+              onChange={(staysRunning) => setSetting("staysRunning", staysRunning)}
+            />
+          </Setting>
+          <p class="field-hint settings-aside">{`${whereIcon()} Click it to open this window; its menu quits Troth.`}</p>
+          {props.appState.info?.platform.os === "windows" && (
+            <Btn onClick={() => void invoke("showTraySettings")}>Choose which icons Windows shows…</Btn>
+          )}
+        </Group>
+      </section>
       <section id="settings-assistants" aria-label="Assistants" tabIndex={-1}>
         <AssistantSettings mcp={props.appState.mcp} conns={props.appState.conns} />
       </section>
       <section id="settings-editors" aria-label="Editors" tabIndex={-1}>
         <EditorSettings editors={props.appState.editors} conns={props.appState.conns} />
-        <Group title="Without the window" words="background service daemon tray close quit exit keep running">
-          <Setting name="staysRunning" about="Keep running for editors and assistants" settings={settings}>
-            <Choice
-              type="checkbox"
-              label="Keep running for editors and assistants when the window closes"
-              explanation="Connections stay open, and queries end. An icon in the system's notification area opens the window again or quits Troth. Troth ends by itself two minutes after the last editor or assistant has gone."
-              checked={settings.staysRunning}
-              onChange={(staysRunning) => setSetting("staysRunning", staysRunning)}
-            />
-          </Setting>
-        </Group>
       </section>
       <section id={ABOUT_SECTION} aria-label="About" tabIndex={-1}>
         <AboutSettings

@@ -5,7 +5,6 @@
 // (internal/editor/lsp).
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { connect } from "./connectionActions";
 import { DatabasePicker, TargetName } from "./databasepicker";
 import {
   approveRequest,
@@ -24,6 +23,8 @@ import {
 } from "./editorActions";
 import { Group, TextField } from "./formfields";
 import { Icon, type IconName } from "./icons";
+import { connectionStep } from "./nextstep";
+import { connectionState, databaseState } from "./states";
 import type { State } from "./store";
 import { dateTime, hhmm, vis } from "./text";
 import type {
@@ -264,13 +265,28 @@ function GrantState(props: { grant: EditorGrant; conns: ConnectionView[] }) {
   const connection = conns.find((one) => one.profile.id === grant.target.profile);
   if (grant.changed) return <span class="editors-state bad">No names: rules changed</span>;
   if (!connection) return <span class="editors-state bad">No names: its connection is deleted</span>;
-  if (!connection.databases?.length)
+  if (connection.transport !== "connected") {
+    const step = connectionStep(connection);
     return (
       <span class="editors-state bad">
-        <T text={`${connection.profile.label} is not open`} />
-        <Btn about={connection.profile.label} onClick={() => void connect(connection.profile.id)}>
-          Open connection
-        </Btn>
+        <T text={`Approved, but ${connection.profile.label} is ${connectionState(connection)?.word}`} />
+        {step && (
+          <Btn about={connection.profile.label} onClick={step.run}>
+            {step.label}
+          </Btn>
+        )}
+      </span>
+    );
+  }
+  const database = connection.databases?.find((one) => one.id === grant.target.database);
+  if (!database) return <span class="editors-state bad">No names: its database is gone</span>;
+  // The program gives no names of a database unless it knows that it is the same one.
+  if (database.identity !== "matching" && !database.opening)
+    return (
+      <span class="editors-state bad">
+        <T
+          text={`No names: ${database.name} is ${databaseState(connection, database)?.word ?? "not checked"}`}
+        />
       </span>
     );
   return (

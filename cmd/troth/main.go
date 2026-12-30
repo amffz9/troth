@@ -122,6 +122,7 @@ func run(args []string) int {
 		return 0
 	}
 
+	bridge.Attach(shell.Services{ShowTraySettings: platform.ShowTraySettings})
 	title := "Troth"
 	if isFake {
 		title = "Troth (demo data)"
@@ -139,7 +140,7 @@ func run(args []string) int {
 }
 
 // isUsed reports whether an editor with an approved folder, or an assistant,
-// is connected now. The program then goes on when its window closes. Either
+// is connected now. A Troth that an editor started ends when nobody is. Either
 // may be nil, when its link is off.
 func isUsed(editors api.Editors, assistants api.MCP) bool {
 	ctx := context.Background()

@@ -366,6 +366,8 @@ export interface NumberedEvent {
   event: CoreEvent;
   /** The user wants to close the window, and the program waits for an answer (closing.go). */
   closing?: boolean;
+  /** Beside closing: the program is to end with its window. */
+  ends?: boolean;
   /** The editor approvals may have changed (services.go). */
   editors?: boolean;
   /** The MCP state may have changed. */

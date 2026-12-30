@@ -110,6 +110,8 @@ var dispatchCases = map[string]dispatchCase{
 	"discardPlan":      {args: `{"plan":"x"}`, call: "DiscardPlan(x)", fails: true},
 	"closeWindow":      {args: `null`},     // for the window itself: closing_test.go
 	"quitProgram":      {args: `null`},     // the same
+	"holdWindow":       {args: `null`},     // the same
+	"showTraySettings": {args: `null`},     // for the system: nothing is attached here
 	"tookEditorOpen":   {args: `{"id":1}`}, // for the bridge itself: recorder_editors_test.go
 	"warnings":         {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
 }

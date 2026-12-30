@@ -106,6 +106,15 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
     ]);
   });
 
+  it("does not say that a folder gets names while its connection is closed", async () => {
+    const shop = "C:\\work\\shop";
+    await page.core("disconnect", { profile: "p-shop" });
+    await page.waitFor(`${grant(shop)}.textContent.includes('Approved, but shop-dev is not connected')`);
+    assert.doesNotMatch(await grantText(shop), /Gets names/);
+    await pressButton(page, ".editors-state .btn", "Connect");
+    await page.waitFor(`${grant(shop)}.textContent.includes('Gets names')`, 8000, "names again");
+  });
+
   const reports = "C:\\work\\reports";
   const alsoOf = (about, rest) => `${picker(about)}.querySelector${rest}`;
 

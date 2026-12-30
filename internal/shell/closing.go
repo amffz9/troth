@@ -21,13 +21,14 @@ const listensWithin = 3 * time.Second
 // savesWithin is how long the page gets to save when there is nothing to ask.
 const savesWithin = 2 * time.Second
 
-// mayClose decides about a request to close the window. When it returns false,
-// the page has been told.
-func (b *Bridge) mayClose() bool {
+// mayClose decides about a request to close the window, or, if ends is set, to
+// end the program. When it returns false, the page has been told.
+func (b *Bridge) mayClose(ends bool) bool {
 	canAnswer := b.mayAsk()
 	b.mu.Lock()
 	confirmed := b.closeConfirmed
-	number := b.windowNumber
+	b.closeNumber++
+	number := b.closeNumber
 	b.mu.Unlock()
 	if confirmed || !canAnswer {
 		return true
@@ -35,14 +36,14 @@ func (b *Bridge) mayClose() bool {
 	if !b.hasUnfinishedQuery() {
 		time.AfterFunc(savesWithin, func() {
 			b.mu.Lock()
-			isSameWindow := b.windowNumber == number
+			isUnanswered := b.closeNumber == number
 			b.mu.Unlock()
-			if isSameWindow && !b.hasUnfinishedQuery() {
+			if isUnanswered && !b.hasUnfinishedQuery() {
 				b.closeWindow() // also when the page is stuck
 			}
 		})
 	}
-	b.add(seqEvent{Closing: true})
+	b.add(seqEvent{Closing: true, Ends: ends})
 	return false
 }
 
@@ -63,8 +64,8 @@ func (b *Bridge) hasUnfinishedQuery() bool {
 }
 
 type closeWindowArgs struct {
-	// Ends is set when the user wants the program to end with its window, also
-	// while an editor uses it (background.go).
+	// Ends is set when the user wants the program to end with its window, instead
+	// of going on without one (background.go).
 	Ends bool `json:"ends"`
 }
 
@@ -85,7 +86,15 @@ func (b *Bridge) windowOpened(closeNow func()) {
 	defer b.mu.Unlock()
 	b.closeNow, b.closeConfirmed, b.windowGone, b.endsWithWindow = closeNow, false, false, false
 	b.listened = time.Time{}
-	b.windowNumber++
+	b.closeNumber++
+}
+
+// holdWindow keeps the window open while the page asks the user something: it
+// is there, so the time a silent page gets (savesWithin) does not apply.
+func (b *Bridge) holdWindow() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closeNumber++
 }
 
 // windowClosed says that nobody is there to be asked until windowOpened.
@@ -120,6 +129,19 @@ func (b *Bridge) onQuit(quit func()) {
 }
 
 func init() {
+	methods["showTraySettings"] = takes(func(_ context.Context, b *Bridge, _ noArgs) (any, error) {
+		b.mu.Lock()
+		show := b.services.ShowTraySettings
+		b.mu.Unlock()
+		if show == nil {
+			return nil, nil
+		}
+		return nil, show()
+	})
+	methods["holdWindow"] = takes(func(_ context.Context, b *Bridge, _ noArgs) (any, error) {
+		b.holdWindow()
+		return nil, nil
+	})
 	methods["quitProgram"] = takes(func(_ context.Context, b *Bridge, _ noArgs) (any, error) {
 		b.mu.Lock()
 		quit := b.quit

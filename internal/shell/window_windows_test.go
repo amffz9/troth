@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -114,8 +113,11 @@ func callsInWindow(t *testing.T, scene string) string {
 }
 
 // closingScript listens for events as the real window does. Asked whether the
-// window may close, it makes a call that shows it was asked, and then agrees.
-const closingScript = `
+// window may close, it makes a call that shows it was asked, and then agrees:
+// the program ends too, or goes on.
+func closingScript(ends bool) []byte { return fmt.Appendf(nil, closingScriptFormat, ends) }
+
+const closingScriptFormat = `
 const call = (method, args) => fetch("/wails/runtime", {method: "POST", headers: {"Content-Type": "application/json"},
   body: JSON.stringify({object: 0, method: 0, args: {"call-id": "c" + Math.random(), methodName: "troth/internal/shell.Service." + method, args}})});
 (async () => {
@@ -124,7 +126,7 @@ const call = (method, args) => fetch("/wails/runtime", {method: "POST", headers:
     since = batch.seq;
     if (!batch.events?.some(entry => entry.closing)) continue;
     await call("Invoke", ["connections", null]);
-    await call("Invoke", ["closeWindow", null]);
+    await call("Invoke", ["closeWindow", {ends: %t}]);
   }
 })();`
 
@@ -134,7 +136,7 @@ func closeWithTransaction() {
 	core := &busyCore{query: withTransaction}
 	window := NewWindow(NewBridge(core, Info{}), WindowOptions{Title: "Troth test", Dist: fstest.MapFS{
 		"index.html": {Data: []byte(`<!doctype html><title>own</title><script src="/own.js"></script>`)},
-		"own.js":     {Data: []byte(closingScript)},
+		"own.js":     {Data: closingScript(true)},
 	}})
 	go func() {
 		time.Sleep(4 * time.Second) // the web view starts and loads the page
@@ -156,17 +158,15 @@ func TestClosingTheRealWindowAsksFirst(t *testing.T) {
 	}
 }
 
-// goOnWithoutWindow closes the window while an editor uses the program, lets
-// a second copy ask for the window, and then stops using it and closes again.
+// goOnWithoutWindow closes the window, lets a second copy ask for it again,
+// and then ends the program.
 func goOnWithoutWindow() {
 	core := &busyCore{query: withTransaction}
 	core.query.ID = "q1"
-	var isUsed atomic.Bool
-	isUsed.Store(true)
 	activation := &Activation{}
-	window := NewWindow(NewBridge(core, Info{}), WindowOptions{Title: "Troth test", Activation: activation, IsUsed: isUsed.Load, Dist: fstest.MapFS{
+	window := NewWindow(NewBridge(core, Info{}), WindowOptions{Title: "Troth test", Activation: activation, Dist: fstest.MapFS{
 		"index.html": {Data: []byte(`<!doctype html><title>own</title><script src="/own.js"></script>`)},
-		"own.js":     {Data: []byte(closingScript)},
+		"own.js":     {Data: closingScript(false)},
 	}})
 	step := func(what string, is func() bool) {
 		for deadline := time.Now().Add(8 * time.Second); !is(); time.Sleep(20 * time.Millisecond) {
@@ -181,11 +181,6 @@ func goOnWithoutWindow() {
 		defer window.bridge.mu.Unlock()
 		return window.bridge.listening > 0
 	}
-	hasTray := func() bool {
-		window.mu.Lock()
-		defer window.mu.Unlock()
-		return window.win == nil && window.tray != nil
-	}
 	current := func() *application.WebviewWindow {
 		window.mu.Lock()
 		defer window.mu.Unlock()
@@ -195,15 +190,14 @@ func goOnWithoutWindow() {
 		step("the page listens", listens)
 		first := current()
 		first.Close()
-		step("it goes on without a window", hasTray)
+		step("the window has gone", func() bool { return current() == nil })
 		step("the page of the closed window has gone", func() bool { return !window.bridge.mayAsk() })
 
 		activation.Request()
 		step("a new window is there", func() bool { win := current(); return win != nil && win != first && win.IsVisible() })
 		step("the new page listens", window.bridge.mayAsk)
 
-		isUsed.Store(false)
-		current().Close()
+		window.app.Quit()
 	}()
 	if err := window.Run(); err != nil {
 		fmt.Println("window:", err)
@@ -211,9 +205,8 @@ func goOnWithoutWindow() {
 	fmt.Println("CALLS " + strings.Join(core.calls, " "))
 }
 
-// While an editor uses the program, closing its window ends the queries and
-// not the program, and asking for the window opens another. Without an editor
-// the program ends with its window.
+// Closing the window ends its queries and not the program, whoever uses it, and
+// asking for the window opens another. Quitting asks the page and ends all.
 func TestTheProgramGoesOnWithoutItsWindow(t *testing.T) {
 	if testing.Short() || os.Getenv("TROTH_SKIP_WINDOW") != "" {
 		t.Skip("skipped by -short or TROTH_SKIP_WINDOW: that the program goes on without its window stays unproven")

@@ -50,7 +50,6 @@ type Window struct {
 
 	mu        sync.Mutex
 	win       *application.WebviewWindow // nil while there is none
-	tray      *application.SystemTray    // nil while there is a window
 	quitAsked bool                       // the user wants to end the program, not only the window
 }
 
@@ -62,8 +61,8 @@ type WindowOptions struct {
 	// Activation is how a second copy of the program brings this window
 	// forward. May be nil.
 	Activation *Activation
-	// IsUsed reports whether an editor or an assistant uses the program, which
-	// then goes on when the window closes. Nil means nobody ever does.
+	// IsUsed reports whether an editor or an assistant uses the program. One
+	// that started closed ends when nobody does. Nil means nobody ever does.
 	IsUsed func() bool
 	// StartsClosed starts the program without a window, for an editor.
 	StartsClosed bool
@@ -114,9 +113,12 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 		w.attach(w.win, w.service)
 		w.setUp(w.win)
 	}
+	w.showTray()
+	// A click on the program's icon in a Mac's Dock.
+	w.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { go w.bringForward() })
 	w.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		if options.StartsClosed {
-			w.goOnWithoutWindow()
+			go w.quitWhenUnused(unusedFor, usedCheckEvery)
 		}
 		if options.Activation != nil {
 			options.Activation.ready(w.bringForward) // before this event Wails cannot show or focus the window
@@ -138,7 +140,7 @@ func (w *Window) mayQuit() bool {
 	w.mu.Lock()
 	w.quitAsked = true
 	w.mu.Unlock()
-	return w.bridge.mayClose()
+	return w.bridge.mayClose(true)
 }
 
 // returnToOwnPage goes back to the program's page whenever the web view has
@@ -159,7 +161,7 @@ func returnToOwnPage(win *application.WebviewWindow, pages *pageWatch) {
 func (w *Window) askBeforeClosing(win *application.WebviewWindow) {
 	w.bridge.windowOpened(win.Close)
 	win.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		if w.bridge.mayClose() {
+		if w.bridge.mayClose(false) {
 			go w.afterClosing()
 			return
 		}
@@ -197,7 +199,6 @@ func (w *Window) openAgain() *application.WebviewWindow {
 	w.setUp(win)
 	w.win = win
 	w.quitAsked = false
-	w.removeTray()
 	return win
 }
 

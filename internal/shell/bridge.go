@@ -54,7 +54,7 @@ type Bridge struct {
 	listened       time.Time // when the last one ended
 	closeConfirmed bool
 	closeNow       func() // nil without a desktop window
-	windowNumber   int    // advances with every window that opens
+	closeNumber    int    // counts requests to close and their answers; see mayClose
 	windowGone     bool   // the desktop window was closed and the program goes on
 	endsWithWindow bool   // see closeWindowArgs
 	quit           func() // ends the program; nil without a desktop window
@@ -490,7 +490,9 @@ type seqEvent struct {
 	Seq   uint64    `json:"seq"`
 	Event api.Event `json:"event"`
 	// Closing is set alone: the user wants to close the window (closing.go).
+	// Ends says that the program is to end with it.
 	Closing bool `json:"closing,omitempty"`
+	Ends    bool `json:"ends,omitempty"`
 	// Editors and MCP are set alone when the editor approvals or the MCP
 	// state may have changed; Opens when an editor asks to show something,
 	// which stands in the batch (opens.go).

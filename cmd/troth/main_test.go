@@ -177,16 +177,33 @@ func TestStartedByAnEditor(t *testing.T) {
 		t.Fatal("the user's start opened no window")
 	}
 
-	// No editor is connected, so the program ends with its window.
+	// Once the user has had its window, it stays when that closes. The first
+	// time the page explains this; asking again is an answer too.
 	window, err := findWindow(first.Process.Pid, title)
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeWindow(window)
+	closeForGood(t, window, func() bool { return !hasWindow() })
 	select {
 	case <-exited:
-	case <-time.After(10 * time.Second):
-		t.Fatal("it goes on without a window though nobody uses it")
+		t.Fatal("it ended with its window")
+	case <-time.After(time.Second):
+	}
+}
+
+// closeForGood closes a window whose page first explains that Troth keeps
+// running, and is asked again over that question.
+func closeForGood(t *testing.T, window uintptr, isClosed func() bool) {
+	t.Helper()
+	time.Sleep(2 * time.Second) // the page loads
+	closeWindow(window)
+	time.Sleep(3 * time.Second) // longer than a silent page gets
+	if isClosed() {
+		t.Fatal("it closed under the question")
+	}
+	closeWindow(window)
+	if !waitUntil(5*time.Second, isClosed) {
+		t.Fatal("the window does not close")
 	}
 }
 

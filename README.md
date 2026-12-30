@@ -264,10 +264,13 @@ approved for it, with no trip to Troth. Removing a folder, there or with "Discon
 in the editor, takes its names away at once. Approvals are kept in
 `editor-grants.json` in the settings folder.
 
-Troth's window need not be open. When it closes while an editor or an assistant
-uses Troth, the connections stay and Troth goes on with an icon in the system's
-notification area, which opens the window again or quits. It ends by itself two
-minutes after the last one has gone. **Connect by itself** in a connection's
+Troth runs in the background, and its window need not be open. Closing the
+window leaves the connections open and Troth's icon by the clock (in the menu bar
+on a Mac), which opens the window again or quits. Windows 11 puts new icons
+behind the ^ arrow; drag Troth's out to keep it in view. To have Troth end with
+its window, turn that off in Settings > Background.
+
+**Connect by itself** in a connection's
 settings goes further: an editor with the plugin then also starts Troth, without
 its window, so opening the editor is all it takes. That needs a saved password,
 or a login that has none. An older Troth cannot read the settings while

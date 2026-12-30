@@ -45,7 +45,7 @@ func TestClosingTellsThePageFirst(t *testing.T) {
 			}
 
 			// Act and expect.
-			if got := bridge.mayClose(); got != test.mayClose {
+			if got := bridge.mayClose(false); got != test.mayClose {
 				t.Fatalf("may close: %v, want %v", got, test.mayClose)
 			}
 			if test.mayClose {
@@ -60,7 +60,7 @@ func TestClosingTellsThePageFirst(t *testing.T) {
 			if reply := bridge.Invoke(context.Background(), "closeWindow", nil); reply.Error != "" {
 				t.Fatal(reply.Error)
 			}
-			if !bridge.mayClose() {
+			if !bridge.mayClose(false) {
 				t.Fatal("the window must close after the answer")
 			}
 		})
@@ -80,7 +80,7 @@ func TestClosingWithoutAnAnswer(t *testing.T) {
 		closed := make(chan struct{})
 		bridge.closeNow = func() { close(closed) }
 
-		bridge.mayClose()
+		bridge.mayClose(false)
 
 		select {
 		case <-closed:
@@ -92,5 +92,24 @@ func TestClosingWithoutAnAnswer(t *testing.T) {
 				t.Error("the window stays open")
 			}
 		}
+	}
+}
+
+// A page that asks the user something keeps the window open as long as it takes.
+func TestClosingWaitsForAQuestion(t *testing.T) {
+	bridge := NewBridge(&busyCore{query: finished}, Info{})
+	bridge.Events(context.Background(), 0, time.Millisecond)
+	closed := make(chan struct{})
+	bridge.closeNow = func() { close(closed) }
+
+	bridge.mayClose(false)
+	if reply := bridge.Invoke(context.Background(), "holdWindow", nil); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+
+	select {
+	case <-closed:
+		t.Fatal("it closed under the question")
+	case <-time.After(savesWithin + 500*time.Millisecond):
 	}
 }

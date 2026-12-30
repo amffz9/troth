@@ -75,3 +75,8 @@
   display: flex;
   gap: var(--tool-gap, 8px);
 }
+
+/* A word about a group as a whole, between its settings and its buttons. */
+.settings-aside {
+  margin: 12px 0;
+}

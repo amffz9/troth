@@ -68,9 +68,13 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 ## Without the window
 
-**The program goes on for whoever uses it.** Closing the window ends Troth unless an editor with an approved folder, or an assistant, is connected. Then the connections stay and the program goes on with an icon in the system's notification area, which opens the window again or quits. It ends by itself two minutes after the last one has gone, so nobody who uses no editor finds a program left behind. This is one process, not a service of the operating system: a service of its own is worth its handshake and versions only once a plugin brings its own copy (`daemon-and-native-plugins.md`, 3B).
+**Troth runs in the background, and the window is a view onto it.** Closing the window leaves Troth running, whether or not an editor uses it. Its icon, the program's own, stands in the notification area (the menu bar on a Mac) as long as it runs, also beside an open window, so there is one place to look for it; its menu opens the window or quits. The first time, the page explains this before it closes and offers to quit now and always; Settings › Background has the same choice. This is one process, not a service of the operating system: a service of its own is worth its handshake and versions only once a plugin brings its own copy (`daemon-and-native-plugins.md`, 3B).
 
-**Queries end with their window.** Without a window nobody can answer a question, look at a result or see that a transaction holds locks. So closing asks as before, and then ends every query tab; the texts come back with the next window. Settings › Editors can turn staying off, and "Quit Troth" in the menu ends all at once.
+**A Troth that only an editor started leaves with it.** Nobody asked for that one to stay, so it ends two minutes after the last editor or assistant has gone, unless its window was opened meanwhile.
+
+**Windows decides where the icon stands.** Windows 11 puts every new icon behind the ^ arrow, and a program is not to bring its own out. So the page says where it is, and a button opens the Windows settings for it. Windows remembers the choice for each path of `troth.exe`: a build in another folder starts behind the arrow again. On Linux the desktop has to show such icons (StatusNotifierItem); GNOME does so only with an extension, and starting Troth again opens the window there.
+
+**Queries end with their window.** Without a window nobody can answer a question, look at a result or see that a transaction holds locks. So closing asks as before, and then ends every query tab; the texts come back with the next window. "Quit Troth" in the menu ends all at once.
 
 **One choice makes the editor enough: "Connect by itself".** Names need a connection, and nothing an editor sends may connect. So the user says it once, for a connection, in Troth. That choice also lets an editor start Troth, because starting a program that has no connection would give no names. A Troth started by an editor shows its window only if nothing connects by itself. It is started once for each opening of an editor and never after it was there: whoever quits Troth has quit it.
 

@@ -319,7 +319,7 @@ describe("Changes", { skip }, () => {
     assert.deepEqual(await wire.calls("closeWindow"), []);
     await pressButton(page, ".question .btn", "Roll back and close");
     await page.waitFor(`window.__wire.calls.some(call => call.method === 'closeWindow')`);
-    // As Troth comes, it goes on for editors when its window closes.
+    // As Troth comes, it goes on when its window closes.
     assert.deepEqual(await wire.calls("closeWindow"), [{ ends: false }]);
     await wire.unchange("events");
     await pressButton(page, "#query-rollback");
@@ -331,10 +331,22 @@ describe("Changes", { skip }, () => {
     const before = await page.eval(closed);
     await write(page, "SELECT 'typed last'");
     await requestToClose();
+    // The first time, the page says that Troth keeps running, and holds the window for that.
+    await page.waitFor(`document.querySelector('.question')?.textContent.includes('keeps running')`);
+    assert.equal((await wire.calls("holdWindow")).length, 1);
+    assert.equal(await page.eval(closed), before);
+    await pressButton(page, ".question .btn", "Keep Troth running");
     await page.waitFor(`${closed} > ${before}`);
     const saved = `window.__wire.calls.findLastIndex(call =>
       call.method === 'saveQueries' && JSON.stringify(call.args).includes('typed last'))`;
     assert.ok(await page.eval(`${saved} >= 0 && ${saved} < ${closed}`));
+    await wire.unchange("events");
+
+    // The second time it just closes.
+    const again = await page.eval(closed);
+    await requestToClose();
+    await page.waitFor(`${closed} > ${again}`);
+    assert.equal((await wire.calls("holdWindow")).length, 1);
     await wire.unchange("events");
   });
 

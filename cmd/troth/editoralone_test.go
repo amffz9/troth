@@ -74,28 +74,10 @@ func TestAnEditorAloneIsEnough(t *testing.T) {
 	if !waitUntil(5*time.Second, isOpen) {
 		t.Fatal("no window when the user asks for it")
 	}
-	time.Sleep(time.Second) // the page loads
-	closeWindow(window)
-	if !waitUntil(5*time.Second, func() bool { return !isOpen() }) {
-		t.Fatal("the window does not close")
-	}
+	closeForGood(t, window, func() bool { return !isOpen() })
 	time.Sleep(500 * time.Millisecond)
 	if !hasNames() {
 		t.Fatal("no names after the window closed")
-	}
-
-	// Without the editor the program ends with its window.
-	editor.close()
-	if out, err := runWithTimeout(startByUser(exe, settings), 10*time.Second); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if !waitUntil(5*time.Second, isOpen) {
-		t.Fatal("no window when the user asks for it again")
-	}
-	time.Sleep(time.Second)
-	closeWindow(window)
-	if !waitUntil(10*time.Second, func() bool { return programOf(t, exe) == 0 }) {
-		t.Fatal("it goes on without a window though nobody uses it")
 	}
 }
 
