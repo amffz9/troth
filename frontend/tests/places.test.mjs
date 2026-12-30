@@ -7,6 +7,7 @@ import {
   command,
   expandBilling,
   isOpen,
+  isSettled,
   openRow,
   openSearch,
   session,
@@ -210,8 +211,9 @@ describe("Back and Forward", { skip }, () => {
 
   it("bring back how far a page was scrolled", async () => {
     const scrolled = `document.getElementById('panel').scrollTop`;
-    await page.waitFor(`document.querySelector('.structure')`);
+    await page.waitFor(`document.querySelector('.structure') && ${isSettled}`);
     await command(page, "Keep this tab");
+    await page.waitFor(`document.querySelector('.tab.on:not(.preview)')`, 3000, "the tab is kept");
     // Set up: pages that are longer than the window.
     await page.eval(`(() => {
       const long = new CSSStyleSheet();
