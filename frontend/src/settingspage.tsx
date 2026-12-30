@@ -153,6 +153,17 @@ export function SettingsPage(props: { appState: State }) {
       </section>
       <section id="settings-editors" aria-label="Editors" tabIndex={-1}>
         <EditorSettings editors={props.appState.editors} conns={props.appState.conns} />
+        <Group title="Without the window" words="background service daemon tray close quit exit keep running">
+          <Setting name="staysRunning" about="Keep running for editors and assistants" settings={settings}>
+            <Choice
+              type="checkbox"
+              label="Keep running for editors and assistants when the window closes"
+              explanation="Connections stay open, and queries end. An icon in the system's notification area opens the window again or quits Troth. Troth ends by itself two minutes after the last editor or assistant has gone."
+              checked={settings.staysRunning}
+              onChange={(staysRunning) => setSetting("staysRunning", staysRunning)}
+            />
+          </Setting>
+        </Group>
       </section>
       <section id={ABOUT_SECTION} aria-label="About" tabIndex={-1}>
         <AboutSettings

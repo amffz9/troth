@@ -66,7 +66,15 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **SQLite needs no re-assertion before each batch.** Its read-only session is opened `mode=ro`, which cannot be undone from SQL; `query_only` and the authorizer are further layers.
 
+## Without the window
+
+**The program goes on for whoever uses it.** Closing the window ends Troth unless an editor with an approved folder, or an assistant, is connected. Then the connections stay and the program goes on with an icon in the system's notification area, which opens the window again or quits. It ends by itself two minutes after the last one has gone, so nobody who uses no editor finds a program left behind. This is one process, not a service of the operating system: a service of its own is worth its handshake and versions only once a plugin brings its own copy (`daemon-and-native-plugins.md`, 3B).
+
+**Queries end with their window.** Without a window nobody can answer a question, look at a result or see that a transaction holds locks. So closing asks as before, and then ends every query tab; the texts come back with the next window. Settings › Editors can turn staying off, and "Quit Troth" in the menu ends all at once.
+
 ## Editors
+
+**What an editor asks to show is kept until it is shown.** It is not an ordinary event: a window that starts or lost contact skips those. Up to 16 requests wait in memory, two minutes at most, until the window confirms each by its number. When there is no window, one opens.
 
 **A file can ask for its own database.** `troth/requestBinding` with a document asks for that file alone and is shown as such ("VS Code wants a database for reports/daily.sql in C:\work\shop"). Approving it in a folder that is not approved yet also approves the folder, with the same database as its default, rather than keeping a second kind of grant without a default; the request says so before it is approved.
 

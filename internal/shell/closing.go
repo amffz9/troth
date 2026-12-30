@@ -24,22 +24,33 @@ const savesWithin = 2 * time.Second
 // mayClose decides about a request to close the window. When it returns false,
 // the page has been told.
 func (b *Bridge) mayClose() bool {
+	canAnswer := b.mayAsk()
 	b.mu.Lock()
-	canAnswer := b.listening > 0 || time.Since(b.listened) < listensWithin
 	confirmed := b.closeConfirmed
+	number := b.windowNumber
 	b.mu.Unlock()
 	if confirmed || !canAnswer {
 		return true
 	}
 	if !b.hasUnfinishedQuery() {
 		time.AfterFunc(savesWithin, func() {
-			if !b.hasUnfinishedQuery() {
+			b.mu.Lock()
+			isSameWindow := b.windowNumber == number
+			b.mu.Unlock()
+			if isSameWindow && !b.hasUnfinishedQuery() {
 				b.closeWindow() // also when the page is stuck
 			}
 		})
 	}
 	b.add(seqEvent{Closing: true})
 	return false
+}
+
+// mayAsk reports whether there is a page that can answer.
+func (b *Bridge) mayAsk() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !b.windowGone && (b.listening > 0 || time.Since(b.listened) < listensWithin)
 }
 
 func (b *Bridge) hasUnfinishedQuery() bool {
@@ -51,6 +62,12 @@ func (b *Bridge) hasUnfinishedQuery() bool {
 	return false
 }
 
+type closeWindowArgs struct {
+	// Ends is set when the user wants the program to end with its window, also
+	// while an editor uses it (background.go).
+	Ends bool `json:"ends"`
+}
+
 // closeWindow closes the window without asking again.
 func (b *Bridge) closeWindow() {
 	b.mu.Lock()
@@ -60,4 +77,56 @@ func (b *Bridge) closeWindow() {
 	if closeNow != nil {
 		go closeNow() // the page gets its answer first
 	}
+}
+
+// windowOpened starts over for a new window, which closeNow closes.
+func (b *Bridge) windowOpened(closeNow func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closeNow, b.closeConfirmed, b.windowGone, b.endsWithWindow = closeNow, false, false, false
+	b.listened = time.Time{}
+	b.windowNumber++
+}
+
+// windowClosed says that nobody is there to be asked until windowOpened.
+func (b *Bridge) windowClosed() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closeNow, b.saveDialog, b.openDialog = nil, nil, nil
+	b.windowGone = true
+}
+
+// staysRunning reports whether the user lets the program go on without its
+// window.
+func (b *Bridge) staysRunning() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !b.endsWithWindow
+}
+
+// endQueries closes every query tab of a window that is gone. The server
+// rolls back what was not committed, as the user was told.
+func (b *Bridge) endQueries(ctx context.Context) {
+	for _, query := range b.core.Queries(ctx) {
+		_ = b.core.CloseQuery(ctx, query.ID, true) // gone already is as good
+	}
+}
+
+// onQuit sets what ends the program.
+func (b *Bridge) onQuit(quit func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.quit = quit
+}
+
+func init() {
+	methods["quitProgram"] = takes(func(_ context.Context, b *Bridge, _ noArgs) (any, error) {
+		b.mu.Lock()
+		quit := b.quit
+		b.mu.Unlock()
+		if quit != nil {
+			go quit() // it asks first, as closing the window does
+		}
+		return nil, nil
+	})
 }

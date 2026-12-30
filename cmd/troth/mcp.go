@@ -3,8 +3,8 @@ package main
 // `troth mcp` is the MCP server an AI assistant starts: it opens no window,
 // writes nothing but MCP messages to standard output, and relays tool calls
 // to the running program's MCP link. The running program listens on that
-// link while its window is open; MCP itself is off until the user turns it
-// on there. See internal/mcp.
+// link as long as it runs, with or without its window; MCP itself is off
+// until the user turns it on there. See internal/mcp.
 
 import (
 	"context"

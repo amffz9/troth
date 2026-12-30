@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -36,10 +37,21 @@ func (s *Service) SetWindowTheme(theme string) {
 	}
 }
 
-// Window is a running desktop window.
+// Window is the desktop window, and the program around it that can go on
+// without one (background.go).
 type Window struct {
-	app *application.App
-	win *application.WebviewWindow
+	app        *application.App
+	bridge     *Bridge
+	service    *Service
+	pages      *pageWatch
+	options    WindowOptions
+	winOptions application.WebviewWindowOptions
+	attach     func(*application.WebviewWindow, *Service) // see configureWindowFrame
+
+	mu        sync.Mutex
+	win       *application.WebviewWindow // nil while there is none
+	tray      *application.SystemTray    // nil while there is a window
+	quitAsked bool                       // the user wants to end the program, not only the window
 }
 
 // WindowOptions configure the desktop window.
@@ -50,6 +62,9 @@ type WindowOptions struct {
 	// Activation is how a second copy of the program brings this window
 	// forward. May be nil.
 	Activation *Activation
+	// IsUsed reports whether an editor or an assistant uses the program, which
+	// then goes on when the window closes. Nil means nobody ever does.
+	IsUsed func() bool
 }
 
 // NewWindow prepares the Wails application. Run blocks until it closes.
@@ -63,19 +78,21 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	pages := &pageWatch{}
-	service := &Service{bridge: bridge}
+	w := &Window{bridge: bridge, service: &Service{bridge: bridge}, pages: &pageWatch{}, options: options}
 	appOptions := application.Options{
 		Name:     "Troth",
-		Services: []application.Service{application.NewService(service)},
-		Assets:   application.AssetOptions{Handler: Assets(options.Dist), Middleware: pages.guard, DisableLogging: true},
+		Services: []application.Service{application.NewService(w.service)},
+		Assets:   application.AssetOptions{Handler: Assets(options.Dist), Middleware: w.pages.guard, DisableLogging: true},
 		Logger:   logger,
 		LogLevel: slog.LevelWarn,
-		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		// Whether the program ends with its window is decided in afterClosing.
+		Windows: application.WindowsOptions{DisableQuitOnLastWindowClosed: true},
+		Linux:   application.LinuxOptions{DisableQuitOnLastWindowClosed: true},
+		Mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		// Quitting without closing the window first, as Cmd+Q does on a Mac.
-		ShouldQuit: bridge.mayClose,
+		ShouldQuit: w.mayQuit,
 	}
-	winOptions := application.WebviewWindowOptions{
+	w.winOptions = application.WebviewWindowOptions{
 		Name:                       "main",
 		Title:                      options.Title,
 		Width:                      1440,
@@ -85,22 +102,35 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 		URL:                        "/",
 		DefaultContextMenuDisabled: true,
 	}
-	attachFrame := configureWindowFrame(&appOptions, &winOptions)
-	app := application.New(appOptions)
-	win := app.Window.NewWithOptions(winOptions)
-	attachFrame(win, service)
-	returnToOwnPage(win, pages)
-	askBeforeClosing(win, bridge)
-	offerSaveDialog(app, win, bridge)
-	offerOpenDialog(app, win, bridge)
-	window := &Window{app: app, win: win}
+	w.attach = configureWindowFrame(&appOptions, &w.winOptions)
+	w.app = application.New(appOptions)
+	bridge.onQuit(w.app.Quit)
+	w.win = w.app.Window.NewWithOptions(w.winOptions)
+	w.attach(w.win, w.service)
+	w.setUp(w.win)
 	if options.Activation != nil {
 		// Before this event Wails cannot show or focus the window.
-		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-			options.Activation.ready(window.bringForward)
+		w.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			options.Activation.ready(w.bringForward)
 		})
 	}
-	return window
+	return w
+}
+
+// setUp gives a new window what it needs beside its page.
+func (w *Window) setUp(win *application.WebviewWindow) {
+	returnToOwnPage(win, w.pages)
+	w.askBeforeClosing(win)
+	offerSaveDialog(w.app, win, w.bridge)
+	offerOpenDialog(w.app, win, w.bridge)
+}
+
+// mayQuit decides about a request to end the program.
+func (w *Window) mayQuit() bool {
+	w.mu.Lock()
+	w.quitAsked = true
+	w.mu.Unlock()
+	return w.bridge.mayClose()
 }
 
 // returnToOwnPage goes back to the program's page whenever the web view has
@@ -118,25 +148,50 @@ func returnToOwnPage(win *application.WebviewWindow, pages *pageWatch) {
 
 // askBeforeClosing keeps the window open until the user has answered, when
 // closing would undo something (closing.go).
-func askBeforeClosing(win *application.WebviewWindow, bridge *Bridge) {
-	bridge.mu.Lock()
-	bridge.closeNow = win.Close
-	bridge.mu.Unlock()
+func (w *Window) askBeforeClosing(win *application.WebviewWindow) {
+	w.bridge.windowOpened(win.Close)
 	win.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		if !bridge.mayClose() {
-			event.Cancel()
+		if w.bridge.mayClose() {
+			go w.afterClosing()
+			return
 		}
+		w.mu.Lock()
+		w.quitAsked = false // this asks for the window alone, whatever was asked before
+		w.mu.Unlock()
+		event.Cancel()
 	})
 }
 
-// bringForward shows the window above others; a second copy asks for it.
+// bringForward shows the window above others, and opens one if there is none.
+// A second copy of the program asks for it, and an editor that wants to show
+// something.
 func (w *Window) bringForward() {
-	if w.win.IsMinimised() {
-		w.win.Restore()
+	w.mu.Lock()
+	win := w.win
+	if win == nil {
+		win = w.openAgain()
 	}
-	w.win.Show()
-	w.win.Focus()
+	w.mu.Unlock()
+	if win.IsMinimised() {
+		win.Restore()
+	}
+	win.Show()
+	win.Focus()
 }
 
-// Run shows the window and blocks until the user closes it.
+// openAgain makes a new window in a program that runs without one. It is
+// shown by the caller, once everything is attached. w.mu is held.
+func (w *Window) openAgain() *application.WebviewWindow {
+	options := w.winOptions
+	options.Hidden = true
+	win := w.app.Window.NewWithOptions(options)
+	application.InvokeSync(func() { w.attach(win, w.service) }) // the frame belongs to that thread
+	w.setUp(win)
+	w.win = win
+	w.quitAsked = false
+	w.removeTray()
+	return win
+}
+
+// Run shows the window and blocks until the program ends.
 func (w *Window) Run() error { return w.app.Run() }

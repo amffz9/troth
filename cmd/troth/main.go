@@ -10,8 +10,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"troth/frontend"
+	"troth/internal/api"
 	"troth/internal/editor/link"
 	"troth/internal/platform"
 	"troth/internal/shell"
@@ -111,12 +113,24 @@ func run(args []string) int {
 	if isFake {
 		title = "Troth (demo data)"
 	}
-	window := shell.NewWindow(bridge, shell.WindowOptions{Title: title, Dist: frontend.Dist(), Logger: logger, Activation: &activation})
+	window := shell.NewWindow(bridge, shell.WindowOptions{Title: title, Dist: frontend.Dist(), Logger: logger, Activation: &activation,
+		IsUsed: func() bool { return isUsed(editors, mcpHub) }})
 	if err := window.Run(); err != nil {
 		logger.Error("window stopped with an error")
 		return 1
 	}
 	return 0
+}
+
+// isUsed reports whether an editor with an approved folder, or an assistant,
+// is connected now. The program then goes on when its window closes. Either
+// may be nil, when its link is off.
+func isUsed(editors api.Editors, assistants api.MCP) bool {
+	ctx := context.Background()
+	if editors != nil && slices.ContainsFunc(editors.EditorGrants(ctx), func(grant api.EditorGrant) bool { return len(grant.Connected) > 0 }) {
+		return true
+	}
+	return assistants != nil && assistants.MCPState(ctx).Connected
 }
 
 // openLog writes warnings and errors to troth.log in the private log folder.

@@ -82,6 +82,19 @@ describe("The settings page", { skip }, () => {
     assert.equal(await page.eval(`document.querySelectorAll('.tabs .tab').length`), 1);
   });
 
+  it("lets Troth end with its window also while an editor uses it", async () => {
+    const { page } = started;
+    const box = `[...document.querySelectorAll('#settings-editors .setting label')].find(label => label.textContent.includes('Keep running'))`;
+    await page.eval(`${box}.click()`);
+    await page.waitFor(
+      `JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.endsWith('settings')))).staysRunning === false`,
+      2000,
+      "the choice kept",
+    );
+    await page.eval(`${box}.closest('.setting').querySelector('button').click()`);
+    await page.waitFor(`${box}.querySelector('input').checked`, 2000, "how Troth comes");
+  });
+
   it("says which build this is, and the demo does not check for a newer one", async () => {
     const { page } = started;
     await command(page, "About Troth");

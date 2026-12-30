@@ -2,8 +2,8 @@ package main
 
 // `troth editor` is the proxy an editor starts: it opens no window, writes
 // nothing but LSP to standard output, and relays to the running program's
-// editor link. The running program listens on that link while its window is
-// open. See internal/editor/README.md.
+// editor link. The running program listens on that link as long as it runs,
+// with or without its window. See internal/editor/README.md.
 
 import (
 	"log/slog"

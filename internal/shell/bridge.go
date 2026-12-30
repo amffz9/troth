@@ -54,6 +54,10 @@ type Bridge struct {
 	listened       time.Time // when the last one ended
 	closeConfirmed bool
 	closeNow       func() // nil without a desktop window
+	windowNumber   int    // advances with every window that opens
+	windowGone     bool   // the desktop window was closed and the program goes on
+	endsWithWindow bool   // see closeWindowArgs
+	quit           func() // ends the program; nil without a desktop window
 
 	saveDialog saveDialog // nil without a desktop window (savedialog.go)
 	openDialog openDialog // nil without a desktop window (opendialog.go)
@@ -391,7 +395,10 @@ var methods = map[string]method{
 		return nil, changes.DiscardPlan(ctx, args.Plan)
 	}),
 
-	"closeWindow": takes(func(_ context.Context, b *Bridge, _ noArgs) (any, error) {
+	"closeWindow": takes(func(_ context.Context, b *Bridge, args closeWindowArgs) (any, error) {
+		b.mu.Lock()
+		b.endsWithWindow = args.Ends
+		b.mu.Unlock()
 		b.closeWindow()
 		return nil, nil
 	}),

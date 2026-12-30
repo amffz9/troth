@@ -97,7 +97,7 @@ export function closeTabs(tabs: Tab[]) {
 /** The program asks before the window closes: texts are saved, and an open transaction would be rolled back. */
 export async function askToCloseWindow() {
   await saveQueriesNow();
-  const closeWindow = () => void invoke("closeWindow");
+  const closeWindow = () => void invoke("closeWindow", { ends: !state.settings.staysRunning });
   const unfinished = state.tabs.filter((tab): tab is QueryTab => tab.kind === "query" && isUnfinished(tab));
   if (unfinished.length) askToDiscard(unfinished, closeWindow);
   else closeWindow();

@@ -1,5 +1,6 @@
 // The menu of Troth itself: what belongs to no connection.
 import { attentionCount } from "./attention";
+import { invoke } from "./bridge";
 import { newConnection } from "./connectionActions";
 import { openAttention } from "./databaseActions";
 import { refetchConnections } from "./heldViews";
@@ -79,6 +80,7 @@ export function trothMenu(): Menu {
         },
       ],
       [{ label: "About Troth", icon: "info" as const, run: openAbout }, ...newerVersionItems()],
+      [{ label: "Quit Troth", off: noContact(), run: () => void invoke("quitProgram") }],
     ],
   };
 }

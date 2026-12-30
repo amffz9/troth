@@ -319,6 +319,8 @@ describe("Changes", { skip }, () => {
     assert.deepEqual(await wire.calls("closeWindow"), []);
     await pressButton(page, ".question .btn", "Roll back and close");
     await page.waitFor(`window.__wire.calls.some(call => call.method === 'closeWindow')`);
+    // As Troth comes, it goes on for editors when its window closes.
+    assert.deepEqual(await wire.calls("closeWindow"), [{ ends: false }]);
     await wire.unchange("events");
     await pressButton(page, "#query-rollback");
     await page.waitFor(`!document.querySelector('.query-transaction')`);
