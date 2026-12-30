@@ -80,7 +80,10 @@ func NewHub(cfg Config) *Hub {
 		perm = permissions{Version: permissionsVersion, Databases: []approval{}}
 	}
 	h.perm = perm
-	h.cancelCore = cfg.Structure.Subscribe(func(api.Event) {
+	h.cancelCore = cfg.Structure.Subscribe(func(event api.Event) {
+		if event.Query != "" {
+			return // the progress of a query changes nothing that is held
+		}
 		select {
 		case h.signal <- struct{}{}:
 		default:

@@ -110,7 +110,11 @@ func NewServer(cfg Config) (*Server, error) {
 	for _, g := range grants {
 		g.revision = s.revision
 	}
-	s.stopWatch = cfg.Catalogs.Subscribe(func(api.Event) { s.notifyAll("catalog") })
+	s.stopWatch = cfg.Catalogs.Subscribe(func(event api.Event) {
+		if event.Query == "" { // the progress of a query changes no names
+			s.notifyAll("catalog")
+		}
+	})
 	return s, nil
 }
 
