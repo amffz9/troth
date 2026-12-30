@@ -56,8 +56,11 @@ export const canReturnTo = (tab: Tab) => {
 
 function stepIndex(direction: 1 | -1): number | undefined {
   const { steps, at } = state.trail;
+  // A form that was closed is done with. Only "Reopen closed tab" brings it back.
+  const isClosedForm = ({ id, kind }: Tab) =>
+    kind === "connection" && !state.tabs.some((tab) => tab.id === id);
   for (let i = at + direction; steps[i]; i += direction)
-    if (steps[i].id !== state.active && canReturnTo(steps[i])) return i;
+    if (steps[i].id !== state.active && canReturnTo(steps[i]) && !isClosedForm(steps[i])) return i;
   return undefined;
 }
 

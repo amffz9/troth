@@ -64,6 +64,10 @@ export const newEditorState = (text: string) =>
 
 export const textOf = (tab: QueryTab) => tab.editor.doc.toString();
 
+/** Whether the text is no longer the one that was run last, which the results are of. */
+export const isEditedSinceRun = (tab: QueryTab) =>
+  !!tab.ran && (tab.editor.doc.length !== tab.ran.text.length || textOf(tab) !== tab.ran.text);
+
 /** The selected part; from equals to when nothing is selected. */
 export const selectionOf = (tab: QueryTab) => {
   const { from, to } = tab.editor.selection.main;
@@ -133,6 +137,7 @@ function followUpdate(update: ViewUpdate) {
   const tab = mounted?.view === update.view ? mounted.tab : undefined;
   if (!tab) return;
   const hadSelection = !update.startState.selection.main.empty;
+  const wasEdited = isEditedSinceRun(tab);
   tab.editor = update.state;
   if (update.docChanged) for (const listener of textListeners) listener(tab);
   if (update.docChanged || update.selectionSet) for (const listener of selectionListeners) listener(tab);
@@ -140,7 +145,9 @@ function followUpdate(update: ViewUpdate) {
   // right is about the place of the cursor.
   const hasSelection = !update.state.selection.main.empty;
   const hasMoved = update.docChanged || update.selectionSet;
-  if (hadSelection !== hasSelection || (state.detailsOpen && hasMoved)) changed();
+  // The results say whether they are still of this text.
+  const isEditedNow = update.docChanged && isEditedSinceRun(tab) !== wasEdited;
+  if (isEditedNow || hadSelection !== hasSelection || (state.detailsOpen && hasMoved)) changed();
 }
 
 /** Tab writes spaces, or moves whole lines that are selected. After Escape it leaves the field. */

@@ -3,10 +3,10 @@
 // No value, an empty text and the word NULL are three different things and look
 // like it. Enter or F2 opens the marked value for writing, when its row can be
 // changed (resultactions.ts).
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { nameOfKey } from "./keys";
 import { openMenuFor, runShortcut } from "./menu";
-import { nextLimit, runForMoreRows } from "./queryActions";
+import { nextLimit, ranPart, runForMoreRows } from "./queryActions";
 import { copyCell, copyView, resultMenu } from "./querymenu";
 import {
   actionsFor,
@@ -18,14 +18,16 @@ import {
   stopEditing,
 } from "./resultactions";
 import { ResultForms } from "./resultform";
-import { fullLength, loadedRows, retryRows, rowAt, rowsError } from "./resultrows";
+import { fullLength, holdAllRows, holdsAllRows, loadedRows, retryRows, rowAt, rowsError } from "./resultrows";
 import { changed, type QueryTab } from "./store";
+import { isEditedSinceRun } from "./sqleditor";
 import { dottedName, vis } from "./text";
-import type { QueryColumn, QueryRun, QueryValue } from "./types";
+import type { QueryColumn, QueryResult, QueryRun, QueryValue } from "./types";
 import { Icon } from "./icons";
 import { Btn, T } from "./ui";
 
 import { sizes } from "./layout";
+import { counted } from "./words";
 const OVERSCAN = 10;
 
 /** What stands over a column such as that of SELECT 1. */
@@ -66,7 +68,7 @@ export function ResultGrid(props: {
     term: string;
     field: number;
     sort?: Sort;
-    loaded: number;
+    searched: number;
   }>();
   const ids = view?.changes === result.changes ? view?.ids : undefined;
   const count = ids?.length ?? result.rows;
@@ -131,7 +133,21 @@ export function ResultGrid(props: {
     box.current!.scrollTop = cell.row * rowHeight;
     box.current?.focus();
   };
-  function apply(action: "find" | "filter" | "sort", sort: Sort | null | undefined = active?.sort) {
+  const asked = useRef(0); // only the last thing asked for is done
+  useEffect(() => () => void asked.current++, []);
+  async function apply(action: "find" | "filter" | "sort", sort: Sort | null | undefined = active?.sort) {
+    const mine = ++asked.current;
+    if (!holdsAllRows(tab, run, index)) {
+      setMessage(`Reading all ${counted(result.rows, "row")}…`);
+      const error = await holdAllRows(tab, run, index);
+      if (mine !== asked.current) return;
+      if (error) {
+        setMessage(error);
+        setTools(true);
+        return;
+      }
+    }
+    const { row: markedRow } = tab.cell;
     const all = loadedRows(tab, run, index);
     const term = action === "sort" ? (active?.term ?? "") : filter;
     const field = action === "sort" ? (active?.field ?? -1) : scope;
@@ -146,7 +162,7 @@ export function ResultGrid(props: {
       const positions = ids && new Map(ids.map((id, i) => [id, i]));
       const rank = (id: number) => (positions ? (positions.get(id) ?? -1) : id);
       const options = matches.filter((m) => rank(m.id) >= 0).sort((a, b) => rank(a.id) - rank(b.id));
-      const next = options.find((m) => rank(m.id) > rank(cell.row)) ?? options[0];
+      const next = options.find((m) => rank(m.id) > rank(markedRow)) ?? options[0];
       if (!next) {
         setMessage("No match in this view.");
         return;
@@ -180,8 +196,9 @@ export function ResultGrid(props: {
     const order = matches.map((m) => m.id);
     setView({
       ids: order,
-      loaded: all.length,
-      changes: result.changes,
+      searched: all.length,
+      // As it is now: a row can have changed while the others were read.
+      changes: tab.held?.run?.results?.[index]?.changes,
       term,
       field,
       sort: sort ?? undefined,
@@ -191,7 +208,7 @@ export function ResultGrid(props: {
   }
   const sortBy = (column: number) => {
     const direction = active?.sort?.column === column ? active.sort.direction : 0;
-    apply("sort", direction === -1 ? null : { column, direction: direction === 1 ? -1 : 1 });
+    void apply("sort", direction === -1 ? null : { column, direction: direction === 1 ? -1 : 1 });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     // Keys in a button or on a resize handle are for that, and not for the marked row.
@@ -239,8 +256,8 @@ export function ResultGrid(props: {
             <input
               id="result-find"
               type="search"
-              aria-label="Find in loaded rows"
-              placeholder="Find in loaded rows"
+              aria-label="Find in these rows"
+              placeholder="Find in these rows"
               value={filter}
               onInput={(e) => {
                 setFilter(e.currentTarget.value);
@@ -249,7 +266,7 @@ export function ResultGrid(props: {
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  apply("find");
+                  void apply("find");
                 }
                 if (e.key === "Escape") {
                   setTools(false);
@@ -273,9 +290,9 @@ export function ResultGrid(props: {
               </option>
             ))}
           </select>
-          <Btn onClick={() => apply("find")}>Next</Btn>
-          <Btn onClick={() => apply("filter")}>Filter</Btn>
-          <span role="status">{message || "Loaded rows only"}</span>
+          <Btn onClick={() => void apply("find")}>Next</Btn>
+          <Btn onClick={() => void apply("filter")}>Filter</Btn>
+          <span role="status">{message || searchedWords(result)}</span>
           <button
             type="button"
             class="inspect-close"
@@ -293,7 +310,7 @@ export function ResultGrid(props: {
         <div class="result-scope">
           <Icon name="filter" />
           <strong>
-            {count} of {active.loaded} loaded rows
+            {count.toLocaleString("en")} of {active.searched.toLocaleString("en")} rows
           </strong>
           {active.term && (
             <span>
@@ -363,7 +380,7 @@ export function ResultGrid(props: {
                     <button
                       type="button"
                       class="column-sort"
-                      title={vis("Sort loaded rows by " + (column.name || NO_NAME))}
+                      title={vis("Sort these rows by " + (column.name || NO_NAME))}
                       onClick={() => sortBy(i)}
                     >
                       {column.name ? <T text={column.name} /> : <i>{NO_NAME}</i>}{" "}
@@ -588,6 +605,10 @@ function Value(props: { value: QueryValue }) {
 const isNumeric = (type: string) =>
   /^((big|small|tiny)?int|decimal|numeric|(small)?money|float|real)\b/i.test(type);
 
+/** What find and filter look through: "Searches all 19 rows". */
+const searchedWords = ({ rows, more }: QueryResult) =>
+  `Searches ${more ? "the first" : "all"} ${rows.toLocaleString("en")} rows${more ? " that were read" : ""}`;
+
 // ---- widths ---------------------------------------------------------------------------
 
 const NUMBER_WIDTH = 60;
@@ -618,6 +639,7 @@ function Foot(props: { tab: QueryTab; run: QueryRun; index: number }) {
   const about = aboutMarked(tab, run, index);
   const hasMore = result.more && run.state !== "running";
   const { source } = result;
+  const isEdited = isEditedSinceRun(tab);
   if (!hasMore && !about && !source) return null;
   return (
     <div class="result-foot">
@@ -633,8 +655,8 @@ function Foot(props: { tab: QueryTab; run: QueryRun; index: number }) {
             <b>More rows exist.</b> These are the first {result.rows.toLocaleString("en")}.
           </span>
           {nextLimit(tab) > run.limit && (
-            <Btn onClick={() => runForMoreRows(tab)}>
-              {`Run again for ${nextLimit(tab).toLocaleString("en")}`}
+            <Btn onClick={() => runForMoreRows(tab)} title={isEdited ? vis(ranPart(tab)) : undefined}>
+              {`${isEdited ? "Run the earlier SQL" : "Run again"} for ${nextLimit(tab).toLocaleString("en")}`}
             </Btn>
           )}
         </>

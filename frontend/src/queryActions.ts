@@ -101,7 +101,8 @@ export function queryObject(profileId: string, { key, schema, name }: DbObject) 
 /** The first rows of a table, written as a query and run at once. */
 export async function showRows(profileId: string, { key, schema, name }: DbObject) {
   const place = { profile: profileId, db: key.db };
-  const text = `SELECT *\nFROM ${nameInQuery(place, schema, name)};\n`;
+  const titledFor = nameInQuery(place, schema, name);
+  const text = `SELECT *\nFROM ${titledFor};\n`;
   const title = `Rows of ${qualifiedName(schema, name)}`;
   const isSame = (tab: QueryTab) => tab.isPreview && samePlace(tabPlace(tab), { ...place, key });
   const open = state.tabs.find((tab): tab is QueryTab => tab.kind === "query" && isSame(tab));
@@ -109,7 +110,13 @@ export async function showRows(profileId: string, { key, schema, name }: DbObjec
     activate(open.id);
     if (open.startingRun || open.held?.transaction.open || open.held?.run?.state === "running") return;
   } else
-    openTab({ ...makeQueryTab(place, title, text), isPreview: true, rowsOf: key, split: SPLIT_FOR_ROWS });
+    openTab({
+      ...makeQueryTab(place, title, text),
+      titledFor,
+      isPreview: true,
+      rowsOf: key,
+      split: SPLIT_FOR_ROWS,
+    });
   const tab = open ?? (state.tabs.find(({ id }) => id === state.active) as QueryTab);
   await runQuery(tab);
 }
@@ -209,12 +216,35 @@ async function run(tab: QueryTab, ran: NonNullable<QueryTab["ran"]>, limit = 0) 
   changed();
   const values = parameterValues(tab);
   try {
-    if (await tell(tab, "runQuery", { input: { ...ran, limit, values } })) return;
+    if (await tell(tab, "runQuery", { input: { ...ran, limit, values } })) {
+      dropWrongTitle(tab, ran.text);
+      return;
+    }
   } finally {
     tab.startingRun = false;
   }
   Object.assign(tab, { ran: before, shown, cell });
   focusMissingParameter(tab);
+}
+
+/** The part of the text that was run last. */
+export function ranPart({ ran }: QueryTab): string {
+  if (!ran) return "";
+  return ran.from < ran.to ? ran.text.slice(ran.from, ran.to) : ran.text;
+}
+
+/** A title such as "Rows of dbo.Orders" goes once SQL ran that no longer names that table. */
+function dropWrongTitle(tab: QueryTab, text: string) {
+  const { titledFor } = tab;
+  if (!titledFor) return;
+  // [dbo].[Orders] and dbo.orders are the same table.
+  const plain = (sql: string) => sql.replace(/[[\]"`]/g, "").toLowerCase();
+  const isNamed = plain(text)
+    .split(plain(titledFor))
+    .some((rest, i) => i > 0 && !/^\w/.test(rest));
+  if (isNamed) return;
+  Object.assign(tab, { title: freeTitle(), titledFor: undefined, rowsOf: undefined });
+  changed();
 }
 
 const MORE_ROWS = 5;
@@ -227,8 +257,7 @@ export function runForMoreRows(tab: QueryTab) {
   const { ran } = tab;
   if (!ran || nextLimit(tab) <= (tab.held?.run?.limit ?? 0)) return;
   const again = () => void run(tab, ran, nextLimit(tab));
-  const part = ran.from < ran.to ? ran.text.slice(ran.from, ran.to) : ran.text;
-  if (!changesSomething(part)) return again();
+  if (!changesSomething(ranPart(tab))) return again();
   ask({
     title: "This text may change data a second time",
     text: "More rows can only be read by running the whole text again, with every statement in it.",

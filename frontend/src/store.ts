@@ -125,6 +125,8 @@ export interface QueryTab {
   isPreview: boolean;
   /** That table, which the explorer then marks. */
   rowsOf?: ObjectKey;
+  /** The table that the title names, as the text writes it. The title goes with it. */
+  titledFor?: string;
   /** Where it runs. A USE in its text can change that. */
   profile: string;
   db: string;

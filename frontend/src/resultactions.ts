@@ -130,6 +130,7 @@ export async function followKey(tab: QueryTab, run: QueryRun, result: number, ro
   if (!isOpen(tab) || state.active !== tab.id) return;
   const { profile, database, title, text } = reply.value;
   const opened = makeQueryTab({ profile, db: database }, title, text);
+  opened.titledFor = /^FROM (.+)$/m.exec(text)?.[1];
   openTab(opened);
   await runQuery(opened);
 }

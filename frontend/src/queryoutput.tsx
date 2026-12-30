@@ -3,12 +3,12 @@
 import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Icon } from "./icons";
-import { dismissNotice, newQuery } from "./queryActions";
+import { dismissNotice, newQuery, ranPart } from "./queryActions";
 import { ResultGrid } from "./resultgrid";
 import { moveInRow } from "./rowkeys";
-import { selectInText, textOf } from "./sqleditor";
+import { isEditedSinceRun, selectInText, textOf } from "./sqleditor";
 import { changed, dbView, type QueryTab } from "./store";
-import { hhmmss } from "./text";
+import { hhmmss, vis } from "./text";
 import type { QueryNotice, QueryRun, RunMessage } from "./types";
 import { copyCell } from "./querymenu";
 import { exportItems } from "./resultexport";
@@ -87,8 +87,8 @@ function Run(props: OutputProps & { run: QueryRun }) {
           <div class="result-actions">
             <button
               type="button"
-              aria-label="Find or filter loaded rows"
-              title="Find or filter loaded rows"
+              aria-label="Find or filter rows"
+              title="Find or filter rows"
               aria-pressed={tools}
               onClick={() => {
                 setTools(!tools);
@@ -139,6 +139,7 @@ function Run(props: OutputProps & { run: QueryRun }) {
         {run.editing && <Editing words={run.editing} />}
         {isRunning ? <Waiting run={run} /> : <HowItEnded run={run} />}
       </div>
+      {isEditedSinceRun(tab) && <EarlierSQL tab={tab} />}
       {shown === "messages" ? (
         <Messages tab={tab} messages={messages} />
       ) : (
@@ -154,6 +155,25 @@ function Run(props: OutputProps & { run: QueryRun }) {
         />
       )}
     </>
+  );
+}
+
+/** Says that the results below are not of the text above, and leads to the SQL that they are of. */
+function EarlierSQL(props: { tab: QueryTab }) {
+  const { tab } = props;
+  return (
+    <div class="result-scope" role="status">
+      <Icon name="info" />
+      <span>These results are from the SQL before your edit.</span>
+      <button
+        type="button"
+        class="link"
+        title={vis(ranPart(tab))}
+        onClick={() => newQuery({ profile: tab.profile, db: tab.db }, ranPart(tab))}
+      >
+        Open that SQL
+      </button>
+    </div>
   );
 }
 

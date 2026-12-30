@@ -167,6 +167,44 @@ describe("A query and its results", { skip }, () => {
     assert.ok((await page.eval(`document.querySelectorAll('.result-grid tbody tr').length`)) < 80);
   });
 
+  it("filters all rows that were read, however far somebody scrolled", async () => {
+    const filtered = async () => {
+      await page.eval(`document.getElementById('result-grid').focus()`);
+      await page.press("f", ["Ctrl"]);
+      await page.waitFor(`document.activeElement?.id === 'result-find'`);
+      assert.match(await page.text(".grid-tools [role=status]"), /^Searches the first 500 rows/);
+      await page.type("1");
+      await pressButton(page, ".grid-tools .btn", "Filter");
+      await page.waitFor(`document.querySelector('.result-scope strong')`);
+      const words = await page.text(".result-scope strong");
+      await pressButton(page, ".result-scope .link", "Reset view");
+      return words;
+    };
+    await run(page, "SELECT * FROM dbo.Customers  ");
+    const before = await filtered(); // only the first rows have been in sight
+    assert.match(before, / of 500 rows$/);
+    await page.press("End", ["Ctrl"]);
+    await page.waitFor(`document.querySelector('tr[aria-rowindex="501"] td')?.textContent`);
+    assert.equal(await filtered(), before);
+  });
+
+  it("says when the results are no longer of the text, and which SQL they are of", async () => {
+    assert.doesNotMatch(await page.text(".query-output"), /before your edit/);
+    await write(page, "SELECT 1 AS other;");
+    await page.waitFor(
+      `document.querySelector('.query-output').textContent.includes('from the SQL before your edit')`,
+    );
+    assert.match(await page.text(".result-foot"), /Run the earlier SQL for 2,500/);
+    const count = await page.eval(`document.querySelectorAll('.tabs .tab').length`);
+    await pressButton(page, ".result-scope .link", "Open that SQL");
+    await page.waitFor(`document.querySelectorAll('.tabs .tab').length === ${count + 1}`);
+    await page.waitFor(`${editor(".cm-content")}?.textContent.includes('dbo.Customers')`);
+    await page.press("w", ["Ctrl"]);
+    await page.waitFor(`document.querySelectorAll('.tabs .tab').length === ${count}`);
+    await run(page, "SELECT * FROM dbo.Customers");
+    await page.waitFor(`!document.querySelector('.query-output').textContent.includes('before your edit')`);
+  });
+
   it("says that more rows exist, and gets them when asked", async () => {
     assert.match(await page.text(".result-foot"), /More rows exist\. These are the first 500\./);
     await pressButton(page, ".result-foot .btn", "Run again for 2,500");

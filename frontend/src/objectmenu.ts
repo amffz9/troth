@@ -6,7 +6,7 @@ import type { Menu, MenuItem } from "./menu";
 import { copyItem, copyMenu, detailsItem, noRead, queryItem } from "./menuitems";
 import { showInExplorer } from "./navigation";
 import { openObject, readObject } from "./objectActions";
-import { openPalette } from "./palette";
+import { findElsewhere } from "./palette";
 import { placeName } from "./places";
 import { queryObject, showRows } from "./queryActions";
 import { selectList, selectStatement, tableName } from "./sqlnames";
@@ -70,7 +70,11 @@ function opening(profileId: string, object: DbObject): MenuItem[] {
       run: open("source"),
     },
     ...(isTable ? [{ label: "Show neighbours", icon: "schema" as const, run: open("neighbours") }] : []),
-    { icon: "search", label: `Find ${shown} in other databases…`, run: () => openPalette("search", name) },
+    {
+      icon: "search",
+      label: `Find ${shown} in other databases…`,
+      run: () => findElsewhere(profileId, object),
+    },
   ];
 }
 

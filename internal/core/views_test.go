@@ -120,3 +120,13 @@ func TestDetailsPanel(t *testing.T) {
 		t.Fatalf("details: %+v", details)
 	}
 }
+
+// A server can have hundreds of databases; the coverage line stays readable.
+func TestCoverageNamesOnlyAFewDatabases(t *testing.T) {
+	if got := firstOf([]string{"a", "b", "c", "d", "e", "f"}); got != "a, b, c, d, e, f" {
+		t.Error(got)
+	}
+	if got := firstOf([]string{"a", "b", "c", "d", "e", "f", "g", "h"}); got != "a, b, c, d, e, f and 2 more" {
+		t.Error(got)
+	}
+}

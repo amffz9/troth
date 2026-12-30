@@ -60,7 +60,7 @@ func (f *Fake) OpenObject(ctx context.Context, id m.ProfileID, key m.ObjectKey) 
 		*obj = prev
 		obj.open = true
 		obj.state, obj.attempt = api.UnitStale, 0
-		obj.err = "Catalog changing: the two passes differed in all 3 attempts. The earlier read is kept."
+		obj.err = "Catalog changing, 3 attempts failed. Showing the earlier read." // also the reason, as in the real core
 		obj.mark = api.Mark{Kind: api.MarkStale, At: prev.mark.At, Reasons: []string{"Catalog changing, 3 attempts failed. Showing the earlier read."}}
 	case "failed":
 		*obj = prev

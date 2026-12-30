@@ -9,7 +9,7 @@ import { conn, isUnconfirmed, type State } from "./store";
 import { argumentsOf, qualifiedName, quoteName, vis } from "./text";
 import type { SearchHit, SearchView } from "./types";
 import { Access, Glyph, T } from "./ui";
-import { classWord } from "./words";
+import { classWord, counted } from "./words";
 
 /** Search results are no held view; only lost contact makes them unconfirmed. */
 const SEARCH = "search";
@@ -35,7 +35,7 @@ export function SearchPalette(props: { palette: OpenPalette; appState: State }) 
         setView(result.view);
         setError(result.error);
         setAnsweredQuery(query);
-        if (picked.current) open(result.view?.hits?.[0], picked.current.keep);
+        if (picked.current) open(hitsOf(result.view)[0], picked.current.keep);
         picked.current = null;
       },
       query ? 90 : 0,
@@ -45,7 +45,16 @@ export function SearchPalette(props: { palette: OpenPalette; appState: State }) 
       window.clearTimeout(timer);
     };
   }, [query, props.appState.conns]); // a new list arrives with every event, so the hits follow
-  const hits = view?.hits ?? [];
+  const [isBroad, setBroad] = useState(false);
+  const elsewhere = query === props.palette.query && !isBroad ? props.palette.elsewhere : undefined;
+  const hitsOf = (found: SearchView | undefined) =>
+    (found?.hits ?? []).filter((hit) => !elsewhere || isSameElsewhere(hit, elsewhere));
+  const hits = hitsOf(view);
+  const broaden = () => {
+    setBroad(true);
+    if (elsewhere) setQuery(elsewhere.object.name);
+    document.getElementById("palette-input")?.focus();
+  };
   return (
     <PaletteBox
       mode="Names"
@@ -74,8 +83,20 @@ export function SearchPalette(props: { palette: OpenPalette; appState: State }) 
             <T text={hits[selected] && hitState(hits[selected])?.why} />
           </p>
           <p class="coverage" role="status" aria-live="polite" data-query={answeredQuery}>
-            {view && query && !hits.length && <b>Nothing found in what was searched. </b>}
-            {view && view.total > hits.length && (
+            {elsewhere && view && (
+              <>
+                <b>
+                  {hits.length
+                    ? `In ${counted(hits.length, "other database")}. `
+                    : "In no other database searched. "}
+                </b>
+                <button type="button" class="link" onClick={broaden}>
+                  Similar names too
+                </button>{" "}
+              </>
+            )}
+            {!elsewhere && view && query && !hits.length && <b>Nothing found in what was searched. </b>}
+            {!elsewhere && view && view.total > hits.length && (
               <b>
                 {hits.length} of {view.total} shown.{" "}
               </b>
@@ -86,6 +107,16 @@ export function SearchPalette(props: { palette: OpenPalette; appState: State }) 
       )}
     />
   );
+}
+
+/** Whether a hit is an object of the same kind and name in another database. */
+function isSameElsewhere(hit: SearchHit, { profile, object }: NonNullable<OpenPalette["elsewhere"]>) {
+  const { key, schema, name } = hit.object;
+  const same = (a = "", b = "") => a.toLowerCase() === b.toLowerCase();
+  const isHere = hit.profile === profile && key.db === object.key.db;
+  const isSameObject =
+    key.class === object.key.class && same(name, object.name) && same(schema, object.schema);
+  return !hit.column && !isHere && isSameObject;
 }
 
 const hitState = (hit: SearchHit) => unitState({ state: "read", mark: hit.mark }, isUnconfirmed(SEARCH));

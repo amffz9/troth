@@ -41,8 +41,8 @@ test("renaming a chosen column preserves the primary key in the plan", () => {
   column.name = "Id";
   assert.deepEqual(changeOf(draft).createTable.primaryKey, ["Id"]);
 });
-import { command, expandBilling, session, skip } from "./scene.mjs";
-import { tabs, newQuery, write } from "./queryscene.mjs";
+import { command, expandBilling, openRow, session, skip } from "./scene.mjs";
+import { newQuery, run, tabs, write } from "./queryscene.mjs";
 
 async function windowFor(t) {
   const started = await session();
@@ -135,7 +135,8 @@ test("loaded-row tools retain original row identities", { skip }, async (t) => {
   const { page, wire } = await windowFor(t);
   await expandBilling(page);
   await wire.change("queryRows", (reply) => {
-    if (reply.value?.rows?.length >= 3) reply.value.rows[2][1] = "unique  value";
+    // Only in the first page: the rows further down are searched too.
+    if (reply.value?.rows?.[0]?.[0] === "1001") reply.value.rows[2][1] = "unique  value";
   });
   await page.rowKey("Customers", null, { exact: true });
   await page.press("Enter", ["Alt"]);
@@ -250,4 +251,31 @@ test("a value the program refuses stays in its field", { skip }, async (t) => {
   await page.press("Escape");
   await page.waitFor("document.activeElement.id!=='cell-field'");
   assert.equal(await page.text("#marked-cell"), before);
+});
+
+test("a title that names a table goes once the query is about something else", { skip }, async (t) => {
+  const { page } = await windowFor(t);
+  await expandBilling(page);
+  await page.rowKey("Orders", null, { exact: true });
+  await page.press("Enter", ["Alt"]);
+  await page.waitFor("document.querySelector('.run-end')?.textContent");
+  const title = () => page.text(".tabs .tab.on");
+  await run(page, "SELECT * FROM dbo.Orders WHERE 1 = 1;");
+  assert.match(await title(), /Rows of dbo\.Orders/);
+  await run(page, "SELECT COUNT(*) AS n FROM dbo.Customers;");
+  assert.match(await title(), /Query \d/);
+});
+
+test("Back passes over a connection form that was closed", { skip }, async (t) => {
+  const { page } = await windowFor(t);
+  const isFormOpen = "!!document.querySelector('#panel .connection-form, #panel form')";
+  await expandBilling(page);
+  await openRow(page, "Orders");
+  await page.press("n", ["Ctrl"]);
+  await page.waitFor(isFormOpen);
+  await page.press("w", ["Ctrl"]);
+  await page.waitFor(`!${isFormOpen}`);
+  await page.press("ArrowLeft", ["Alt"]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(await page.eval(isFormOpen), false);
 });

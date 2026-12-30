@@ -167,18 +167,27 @@ func (coverage *searchCoverage) add(label string, unit *unitState, reasons viewR
 func (coverage *searchCoverage) line(databases int) string {
 	line := fmt.Sprintf("searched names in %d of %d databases", coverage.searched, databases)
 	if len(coverage.restricted) > 0 {
-		line += "; only names visible to this login in: " + strings.Join(coverage.restricted, ", ")
+		line += "; only names visible to this login in: " + firstOf(coverage.restricted)
 	}
 	if len(coverage.staleIn) > 0 {
-		line += "; held names are stale in: " + strings.Join(coverage.staleIn, ", ")
+		line += "; held names are stale in: " + firstOf(coverage.staleIn)
 	}
 	if len(coverage.partialIn) > 0 {
-		line += "; names known to be incomplete in: " + strings.Join(coverage.partialIn, ", ")
+		line += "; names known to be incomplete in: " + firstOf(coverage.partialIn)
 	}
 	if len(coverage.notSearched) > 0 {
-		line += "; not searched: " + strings.Join(coverage.notSearched, ", ")
+		line += "; not searched: " + firstOf(coverage.notSearched)
 	}
 	return line
+}
+
+// firstOf lists a few databases and counts the others: a server can have hundreds.
+func firstOf(labels []string) string {
+	const most = 6
+	if len(labels) <= most {
+		return strings.Join(labels, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(labels[:most], ", "), len(labels)-most)
 }
 
 // identityShort names an identity problem in a few words.

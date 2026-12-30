@@ -2,7 +2,7 @@
 // thing itself, with or without a mouse, and what cannot run now says why.
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { command, expandBilling, isOpen, openRow, openSearch, session, skip } from "./scene.mjs";
+import { command, expandBilling, isOpen, openRow, openSearch, pressButton, session, skip } from "./scene.mjs";
 
 /** A fresh window before all tests of a group, closed after them. */
 function eachFresh(use) {
@@ -262,14 +262,19 @@ describe("Search and the keys of the window", { skip }, () => {
   it("looks for the same name in other databases", async () => {
     await command(page, "Find dbo.Orders in other databases…");
     await page.waitFor(
-      `document.querySelector('.palette .coverage')?.dataset.query === 'Orders'`,
+      `document.querySelector('.palette .coverage')?.dataset.query === 'dbo.Orders'`,
       3000,
       "the search for the name",
     );
-    const places = await page.eval(
-      `[...document.querySelectorAll('#palette-list .where')].map(where => where.textContent)`,
-    );
-    assert.ok(new Set(places).size > 1, "each hit says where it is: " + places);
+    const places = () =>
+      page.eval(`[...document.querySelectorAll('#palette-list .where')].map(where => where.textContent)`);
+    const isHere = (place) => /billing-dev › Billing$/.test(place);
+    assert.ok(!(await places()).some(isHere), "not the table it started from: " + (await places()));
+    assert.match(await page.text(".palette .coverage"), /other database/);
+    await pressButton(page, ".palette .link", "Similar names too");
+    await page.waitFor(`document.querySelector('.palette .coverage')?.dataset.query === 'Orders'`);
+    const broad = await places();
+    assert.ok(broad.some(isHere) && new Set(broad).size > 1, "each hit says where it is: " + broad);
     await page.press("Escape");
     // The focus goes back once the window has drawn. The next test must not be overtaken by that.
     await page.waitFor(

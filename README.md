@@ -369,7 +369,7 @@ In a query:
 |---|---|
 | Ctrl+Enter or F5 | Run the text, or what is selected |
 | Ctrl+Alt+Enter | Run the statement at the cursor |
-| Ctrl+F in results | Find, filter or sort loaded rows |
+| Ctrl+F in results | Find, filter or sort the rows |
 | Ctrl+Space | Suggest |
 | Tab or Enter | Take the marked suggestion |
 | Escape, then Tab | Leave the text. Tab alone indents. |

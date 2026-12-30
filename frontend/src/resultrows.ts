@@ -62,7 +62,54 @@ export function retryRows(tab: QueryTab, result: number) {
   changed();
 }
 
-// A local view must never initiate a fetch for every page of a large result.
+/** How many pages are asked for at once when all rows are wanted. */
+const PAGES_AT_ONCE = 10;
+
+/** The first page of a result that is missing or no longer right, or undefined when every row is held. */
+function firstMissingPage(held: HeldRows, result: number, count: number): number | undefined {
+  for (let number = 0; number * PAGE < count; number++) {
+    const page = held.pages.get(`${result} ${number}`);
+    const expected = Math.min(PAGE, count - number * PAGE);
+    if (!page || page.isOld || page.error !== undefined || page.rows.length < expected) return number;
+  }
+  return undefined;
+}
+
+export const holdsAllRows = (tab: QueryTab, run: QueryRun, result: number) =>
+  firstMissingPage(heldRows(tab, run), result, run.results![result].rows) === undefined;
+
+/**
+ * Fetches the rows of a result that the window does not hold yet, so that find,
+ * filter and sort never depend on how far somebody scrolled. The program has
+ * them; no SQL runs again. Returns why that failed, if it did.
+ */
+export async function holdAllRows(tab: QueryTab, run: QueryRun, result: number): Promise<string | undefined> {
+  const held = heldRows(tab, run);
+  const count = run.results![result].rows;
+  for (;;) {
+    const first = firstMissingPage(held, result, count);
+    if (first === undefined) return undefined;
+    const changesAsked = held.changes;
+    const from = first * PAGE;
+    const reply = await ask(tab, held.run, result, from, PAGES_AT_ONCE * PAGE);
+    if (!isOpen(tab) || heldOf.get(tab) !== held) return "These rows are no longer held.";
+    const rows = reply.value?.rows ?? [];
+    if (rows.length < Math.min(PAGES_AT_ONCE * PAGE, count - from))
+      return reply.error ?? "Not all rows could be read.";
+    if (held.changes !== changesAsked) continue; // a row changed meanwhile
+    const cut = reply.value!.cut ?? [];
+    for (let at = 0; at < rows.length; at += PAGE) {
+      const start = from + at;
+      const cutHere = cut.filter(({ row }) => row >= start && row < start + PAGE);
+      held.pages.set(`${result} ${start / PAGE}`, {
+        rows: rows.slice(at, at + PAGE),
+        cut: new Map(cutHere.map(({ row, column, length }) => [`${row} ${column}`, length])),
+        isComing: false,
+      });
+    }
+  }
+}
+
 export function loadedRows(tab: QueryTab, run: QueryRun, result: number) {
   const rows: { id: number; values: QueryValue[] }[] = [];
   for (const [key, page] of heldRows(tab, run).pages) {

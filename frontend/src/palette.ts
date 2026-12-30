@@ -5,6 +5,7 @@ import { menuInFocus } from "./contextmenu";
 import { focusSoon } from "./focus";
 import type { Menu } from "./menu";
 import { changed, state } from "./store";
+import type { DbObject } from "./types";
 
 /** What a chosen database is for. */
 export interface PlacePurpose {
@@ -18,6 +19,8 @@ export interface OpenPalette {
   query: string;
   /** What could be done with the thing in focus when it was opened. */
   on: () => Menu | undefined;
+  /** For "search" only: finds this object in other databases, until something else is typed. */
+  elsewhere?: { profile: string; object: DbObject };
   /** For "place" only. */
   wanted?: PlacePurpose;
 }
@@ -42,6 +45,12 @@ export function closePalette() {
     const isThere = back && back !== document.body && document.contains(back);
     return isThere ? back : document.getElementById("tree");
   });
+}
+
+/** Looks for a table or another object of the same name and kind in every other database. */
+export function findElsewhere(profile: string, object: DbObject) {
+  openPalette("search", [object.schema, object.name].filter(Boolean).join("."));
+  state.palette!.elsewhere = { profile, object };
 }
 
 /** Closes it first, so that what is chosen can put the focus where it belongs. */
