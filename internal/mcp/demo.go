@@ -43,12 +43,15 @@ func demoSession(ctx context.Context, hub *Hub) (endedByUser bool) {
 		{ID: 1, Tool: toolListDatabases, Arguments: json.RawMessage(`{}`)},
 		{ID: 2, Tool: toolSearch, Arguments: json.RawMessage(`{"query":"Orders"}`)},
 	}
-	for _, call := range calls {
-		if out.write(call) != nil {
-			return false
-		}
-	}
 	for {
+		// One call after the other: the program answers calls that come
+		// together in any order.
+		if len(calls) > 0 {
+			if out.write(calls[0]) != nil {
+				return false
+			}
+			calls = calls[1:]
+		}
 		line, err := r.next()
 		if err != nil {
 			return false
