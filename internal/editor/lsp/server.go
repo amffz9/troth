@@ -19,6 +19,10 @@ import (
 // *fakecore.Fake implement it.
 type Catalogs interface {
 	EditorCatalog(target api.EditorTarget) (complete.Catalog, api.EditorCatalogInfo)
+	// EditorInfo is what EditorCatalog says beside the names. It costs the
+	// same however many databases a connection has, so it is what checks
+	// whether an answer still holds.
+	EditorInfo(target api.EditorTarget) api.EditorCatalogInfo
 	Subscribe(fn func(api.Event)) (cancel func())
 }
 
@@ -411,12 +415,12 @@ func (s *Server) checkTargetExists(t api.EditorTarget) error {
 	if problem := checkTarget(t); problem != "" {
 		return errors.New(problem)
 	}
-	_, info := s.cfg.Catalogs.EditorCatalog(api.EditorTarget{Profile: t.Profile, Database: t.Database})
+	info := s.cfg.Catalogs.EditorInfo(api.EditorTarget{Profile: t.Profile, Database: t.Database})
 	if info.Missing {
 		return errors.New(info.Problem)
 	}
 	for _, id := range t.Also {
-		if _, info := s.cfg.Catalogs.EditorCatalog(api.EditorTarget{Profile: t.Profile, Database: id}); info.Missing {
+		if info := s.cfg.Catalogs.EditorInfo(api.EditorTarget{Profile: t.Profile, Database: id}); info.Missing {
 			return errors.New("a further database: " + info.Problem)
 		}
 	}

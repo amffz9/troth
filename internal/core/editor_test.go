@@ -1,11 +1,13 @@
 package core
 
 import (
+	"fmt"
 	"testing"
 
 	"troth/internal/api"
 	"troth/internal/complete"
 	m "troth/internal/model"
+	"troth/internal/query"
 )
 
 func editorColumns(catalog complete.Catalog, text string) []string {
@@ -83,5 +85,36 @@ func TestEditorCatalog(t *testing.T) {
 	}
 	if _, info = f.core.EditorCatalog(api.EditorTarget{Profile: "nobody", Database: f.billingID}); !info.Missing {
 		t.Fatal("an unknown connection is not reported missing")
+	}
+}
+
+// BenchmarkEditor measures what an editor's request costs on a connection
+// with many databases: reading the catalog, and checking that it still holds.
+func BenchmarkEditor(b *testing.B) {
+	for _, databases := range []int{1, 100, 1000} {
+		core := &Core{profiles: map[m.ProfileID]*profileState{}}
+		profile := newProfState(m.Profile{ID: "p", Label: "many"}, SystemClock.Now())
+		profile.transport = api.Connected
+		for i := range databases {
+			id := m.DatabaseID(fmt.Sprintf("d%d", i))
+			profile.databases[id] = &databaseState{id: id, name: string(id)}
+		}
+		core.profiles["p"] = profile
+		target := api.EditorTarget{Profile: "p", Database: "d0"}
+		host := queryHost{core: core}
+		b.Run(fmt.Sprintf("catalog/%d", databases), func(b *testing.B) {
+			for b.Loop() {
+				found, err := host.Target("p", "d0")
+				if err != nil {
+					b.Fatal(err)
+				}
+				query.EditorCatalog(found, host.Held("p"), nil)
+			}
+		})
+		b.Run(fmt.Sprintf("check/%d", databases), func(b *testing.B) {
+			for b.Loop() {
+				core.EditorInfo(target)
+			}
+		})
 	}
 }

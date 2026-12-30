@@ -30,8 +30,10 @@ type ProxyConfig struct {
 	// Dial connects to Troth and completes the hello.
 	Dial func() (io.ReadWriteCloser, error)
 	// Retry is the pause between attempts while Troth is not running.
-	Retry   time.Duration
-	Version string
+	Retry time.Duration
+	// WritesWithin is how long one write to Troth may take; 0 means writesWithin.
+	WritesWithin time.Duration
+	Version      string
 	// Start starts the Troth program when the editor asks (StartMethod);
 	// nil if this proxy cannot.
 	Start func() error
@@ -67,23 +69,49 @@ type inbound struct {
 	raw []byte
 }
 
-// mailbox is an unbounded queue, so that a reader never blocks a writer on
-// the other side.
+// mostWaiting is how many bytes a mailbox holds before its reader has to wait.
+// It leaves room for the largest message and what follows it.
+const mostWaiting = 64 << 20
+
+// writesWithin is how long one write to Troth may take. A Troth that does not
+// read for longer is let go; the next connection gets the texts of then, so no
+// edit is lost.
+const writesWithin = 10 * time.Second
+
+// mailbox is a queue between a reader and the proxy's loop. It is large, so
+// that a reader rarely waits, and never drops anything: when it is full the
+// reader waits, and with it whoever writes to it.
 type mailbox struct {
 	mu     sync.Mutex
+	room   *sync.Cond // the queue was taken, or closed
 	items  []inbound
+	bytes  int
+	limit  int
+	closed bool // nobody takes from it any more
 	err    error
 	signal chan struct{}
 }
 
-func newMailbox() *mailbox { return &mailbox{signal: make(chan struct{}, 1)} }
+func newMailbox() *mailbox {
+	b := &mailbox{signal: make(chan struct{}, 1), limit: mostWaiting}
+	b.room = sync.NewCond(&b.mu)
+	return b
+}
 
+// put adds a message, once there is room for it, or the error that ended
+// the reading.
 func (b *mailbox) put(in inbound, err error) {
 	b.mu.Lock()
-	if err != nil {
+	for b.bytes > 0 && b.bytes+len(in.raw) > b.limit && !b.closed {
+		b.room.Wait()
+	}
+	switch {
+	case b.closed:
+	case err != nil:
 		b.err = err
-	} else {
+	default:
 		b.items = append(b.items, in)
+		b.bytes += len(in.raw)
 	}
 	b.mu.Unlock()
 	select {
@@ -96,9 +124,30 @@ func (b *mailbox) take() ([]inbound, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	items := b.items
-	b.items = nil
-	err := b.err
-	return items, err
+	b.items, b.bytes = nil, 0
+	b.room.Broadcast()
+	return items, b.err
+}
+
+// close lets a waiting reader go.
+func (b *mailbox) close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed, b.items, b.bytes = true, nil, 0
+	b.room.Broadcast()
+}
+
+// impatient is a connection whose writes end in time: one that takes too long
+// closes it, and so fails.
+type impatient struct {
+	io.ReadWriteCloser
+	limit time.Duration
+}
+
+func (c impatient) Write(p []byte) (int, error) {
+	timer := time.AfterFunc(c.limit, func() { c.Close() })
+	defer timer.Stop()
+	return c.ReadWriteCloser.Write(p)
 }
 
 func readInto(r io.Reader, box *mailbox) {
@@ -154,10 +203,14 @@ func RunProxy(ctx context.Context, in io.Reader, out io.Writer, cfg ProxyConfig)
 	if cfg.Retry <= 0 {
 		cfg.Retry = time.Second
 	}
+	if cfg.WritesWithin <= 0 {
+		cfg.WritesWithin = writesWithin
+	}
 	p := &proxy{cfg: cfg, editor: lsp.NewWriter(out), pending: map[string]string{}, ownIDs: map[string]bool{},
 		enc: lsp.UTF16, docs: map[string]*proxyDoc{}, rules: map[string]json.RawMessage{}}
 	fromEditor := newMailbox()
 	go readInto(in, fromEditor)
+	defer fromEditor.close()
 	defer p.disconnect()
 
 	retry := time.NewTimer(0)
@@ -535,6 +588,7 @@ func (p *proxy) lost() {
 func (p *proxy) disconnect() {
 	if p.conn != nil {
 		p.conn.Close()
+		p.fromSrv.close()
 		p.conn, p.server, p.fromSrv = nil, nil, nil
 	}
 }
@@ -546,6 +600,7 @@ func (p *proxy) connect() {
 	if err != nil {
 		return
 	}
+	conn = impatient{conn, p.cfg.WritesWithin}
 	p.conn, p.server, p.fromSrv = conn, lsp.NewWriter(conn), newMailbox()
 	go readInto(conn, p.fromSrv)
 	if p.initParams == nil || !p.initDone {

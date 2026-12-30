@@ -353,3 +353,8 @@ func shownObjects(opened chan<- api.EditorOpen) func(api.EditorOpen) bool {
 		return true
 	}
 }
+
+func (s *stubCatalogs) EditorInfo(target api.EditorTarget) api.EditorCatalogInfo {
+	_, info := s.EditorCatalog(target)
+	return info
+}

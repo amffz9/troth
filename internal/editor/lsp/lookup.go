@@ -446,7 +446,7 @@ func (sess *session) openInTroth(ctx context.Context, snap snapshot, params json
 	if !ok {
 		return nil, &ResponseError{Code: CodeRefused, Message: "This database is not approved for any folder of this editor."}
 	}
-	_, info := sess.srv.cfg.Catalogs.EditorCatalog(api.EditorTarget{Profile: ref.Profile, Database: ref.Database})
+	info := sess.srv.cfg.Catalogs.EditorInfo(api.EditorTarget{Profile: ref.Profile, Database: ref.Database})
 	sess.beforeAnswer("troth/openInTroth")
 	if info.Problem != "" || !sess.stillAllowed(snap, ref, info.Generations) {
 		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the object was looked up; ask again"}

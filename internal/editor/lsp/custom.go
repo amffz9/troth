@@ -196,7 +196,7 @@ func (sess *session) explainTarget(ctx context.Context, snap snapshot, params js
 				t, ok = b.grant.folders[strings.TrimPrefix(c.Alias, folderAlias)]
 			}
 			if ok {
-				_, info := sess.srv.cfg.Catalogs.EditorCatalog(t)
+				info := sess.srv.cfg.Catalogs.EditorInfo(t)
 				cv.Target = &TargetView{Profile: t.Profile, Database: t.Database, Connection: info.Connection,
 					DatabaseName: info.DatabaseName, ReadOnly: info.ReadOnly, Also: t.Also}
 			}

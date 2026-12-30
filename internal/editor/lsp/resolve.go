@@ -251,7 +251,7 @@ func (sess *session) catalogFor(b *binding) (complete.Catalog, api.EditorCatalog
 // stillTrue reports whether the catalog's generations are unchanged and the
 // target is still usable.
 func (sess *session) stillTrue(target api.EditorTarget, gens map[m.DatabaseID]api.EditorGeneration) bool {
-	_, info := sess.srv.cfg.Catalogs.EditorCatalog(target)
+	info := sess.srv.cfg.Catalogs.EditorInfo(target)
 	if info.Problem != "" || len(info.Generations) != len(gens) {
 		return false
 	}

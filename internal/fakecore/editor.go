@@ -14,7 +14,7 @@ import (
 // databases, as held, with a query tab's refusals. A connection that is not
 // up, or a database that has become another one, gives nothing.
 func (f *Fake) EditorCatalog(target api.EditorTarget) (complete.Catalog, api.EditorCatalogInfo) {
-	info := f.editorInfo(target)
+	info := f.EditorInfo(target)
 	if info.Problem != "" {
 		return complete.Catalog{}, info
 	}
@@ -26,7 +26,8 @@ func (f *Fake) EditorCatalog(target api.EditorTarget) (complete.Catalog, api.Edi
 	return query.EditorCatalog(t, host.Held(target.Profile), target.Also), info
 }
 
-func (f *Fake) editorInfo(target api.EditorTarget) api.EditorCatalogInfo {
+// EditorInfo is EditorCatalog without the names.
+func (f *Fake) EditorInfo(target api.EditorTarget) api.EditorCatalogInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	conn, err := f.conn(target.Profile)

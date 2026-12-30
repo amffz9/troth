@@ -14,7 +14,7 @@ import (
 // name: an editor never sees names of a database that has become another one,
 // or of a connection that was closed.
 func (c *Core) EditorCatalog(target api.EditorTarget) (complete.Catalog, api.EditorCatalogInfo) {
-	info := c.editorInfo(target)
+	info := c.EditorInfo(target)
 	if info.Problem != "" {
 		return complete.Catalog{}, info
 	}
@@ -26,9 +26,10 @@ func (c *Core) EditorCatalog(target api.EditorTarget) (complete.Catalog, api.Edi
 	return query.EditorCatalog(t, host.Held(target.Profile), target.Also), info
 }
 
-// editorInfo reads the generations first: a change after this point makes
+// EditorInfo reads the generations of a target and whether it can be used.
+// EditorCatalog calls it before it reads the names: a change after this point makes
 // the answer that uses the catalog look out of date, never the other way.
-func (c *Core) editorInfo(target api.EditorTarget) api.EditorCatalogInfo {
+func (c *Core) EditorInfo(target api.EditorTarget) api.EditorCatalogInfo {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	profile, ok := c.profiles[target.Profile]

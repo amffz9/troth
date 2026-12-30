@@ -349,14 +349,14 @@ func (sess *session) choicesOf(snap snapshot, params []PathParam) ChoicesResult 
 // choiceView describes a target. One whose connection or database is gone, or
 // cannot be named, is left out.
 func (sess *session) choiceView(g *grant, t api.EditorTarget) (ChoiceView, bool) {
-	_, info := sess.srv.cfg.Catalogs.EditorCatalog(t)
+	info := sess.srv.cfg.Catalogs.EditorInfo(t)
 	if info.Missing || info.Connection == "" {
 		return ChoiceView{}, false
 	}
 	v := ChoiceView{ID: targetID(t), Connection: info.Connection, Database: info.DatabaseName, ReadOnly: info.ReadOnly,
 		Default: targetID(t) == targetID(g.target), Also: []string{}, Aliases: []string{}, Problem: info.Problem}
 	for _, id := range t.Also {
-		if _, other := sess.srv.cfg.Catalogs.EditorCatalog(api.EditorTarget{Profile: t.Profile, Database: id, Also: []m.DatabaseID{}}); !other.Missing && other.DatabaseName != "" {
+		if other := sess.srv.cfg.Catalogs.EditorInfo(api.EditorTarget{Profile: t.Profile, Database: id, Also: []m.DatabaseID{}}); !other.Missing && other.DatabaseName != "" {
 			v.Also = append(v.Also, other.DatabaseName)
 		}
 	}
@@ -400,7 +400,7 @@ func (sess *session) appliesTo(b binding, p api.EditorPath) (applies, from strin
 	if b.state != StateBound {
 		return "", b.reason
 	}
-	_, info := sess.srv.cfg.Catalogs.EditorCatalog(b.target)
+	info := sess.srv.cfg.Catalogs.EditorInfo(b.target)
 	if info.Connection == "" {
 		return "", info.Problem
 	}

@@ -555,3 +555,109 @@ func TestProxyStopsTryingAtShutdown(t *testing.T) {
 		t.Fatalf("exit code %d", c)
 	}
 }
+
+func (s stubCatalogs) EditorInfo(target api.EditorTarget) api.EditorCatalogInfo {
+	_, info := s.EditorCatalog(target)
+	return info
+}
+
+// stalling is a connection that stops taking anything once told to, as a
+// Troth that hangs: a write to it returns only when it is closed.
+type stalling struct {
+	io.ReadWriteCloser
+	stalls atomic.Bool
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (s *stalling) Write(p []byte) (int, error) {
+	if s.stalls.Load() {
+		<-s.closed
+		return 0, errors.New("closed")
+	}
+	return s.ReadWriteCloser.Write(p)
+}
+
+func (s *stalling) Close() error {
+	s.once.Do(func() { close(s.closed) })
+	return s.ReadWriteCloser.Close()
+}
+
+// A Troth that hangs is let go, and the next connection has every edit made
+// meanwhile.
+func TestProxyLeavesATrothThatHangs(t *testing.T) {
+	tr := newTroth(t)
+	tr.up.Store(true)
+	var dials atomic.Int32
+	first := &stalling{closed: make(chan struct{})}
+	dial := func() (io.ReadWriteCloser, error) {
+		conn, err := tr.dial()
+		if err != nil || dials.Add(1) > 1 {
+			return conn, err
+		}
+		first.ReadWriteCloser = conn
+		return first, nil
+	}
+	e, _ := startProxy(t, ProxyConfig{Dial: dial, Retry: 10 * time.Millisecond, WritesWithin: 50 * time.Millisecond})
+	e.call("initialize", initParams(true), nil)
+	e.notify("initialized", map[string]any{})
+	e.notify("troth/rules", map[string]any{"rootUri": root, "text": nil})
+	uri := root + "/q.sql"
+	e.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "languageId": "sql", "version": 1, "text": ""}})
+	var res struct {
+		Request string `json:"request"`
+	}
+	e.call("troth/requestBinding", map[string]any{"rootUri": root}, &res)
+	if _, err := tr.srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	first.stalls.Store(true)
+	text := "SELECT o. FROM dbo.Orders o"
+	for i := range text { // typed letter by letter
+		e.notify("textDocument/didChange", map[string]any{"textDocument": map[string]any{"uri": uri, "version": 2 + i},
+			"contentChanges": []map[string]any{{"range": lsp.Range{Start: lsp.Position{Character: i}, End: lsp.Position{Character: i}}, "text": text[i : i+1]}}})
+	}
+	e.until("running again", func(m lsp.Message) bool { return dials.Load() > 1 && statusNote("running")(m) })
+	if got := e.complete(uri, lsp.Position{Character: 9}); !slices.Equal(got, []string{"Id", "PlacedAt"}) {
+		t.Fatalf("names in the text of now: %v", got)
+	}
+}
+
+// A full mailbox makes its reader wait and drops nothing; a message larger
+// than the limit passes alone; closing lets a waiting reader go.
+func TestMailboxIsBounded(t *testing.T) {
+	box := newMailbox()
+	box.limit = 10
+	put := func(size int) chan struct{} {
+		done := make(chan struct{})
+		go func() { box.put(inbound{raw: make([]byte, size)}, nil); close(done) }()
+		return done
+	}
+	waits := func(done chan struct{}) bool {
+		select {
+		case <-done:
+			return false
+		case <-time.After(50 * time.Millisecond):
+			return true
+		}
+	}
+	if waits(put(100)) {
+		t.Fatal("a large message has to pass when nothing waits")
+	}
+	second := put(1)
+	if !waits(second) {
+		t.Fatal("no limit")
+	}
+	if items, _ := box.take(); len(items) != 1 || waits(second) {
+		t.Fatal("the reader did not go on")
+	}
+	third := put(10)
+	if !waits(third) {
+		t.Fatal("no limit the second time")
+	}
+	box.close()
+	if waits(third) {
+		t.Fatal("closing left the reader waiting")
+	}
+}
