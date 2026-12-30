@@ -43,6 +43,11 @@ async function listenForever() {
     abandonPoll = () => poll.abort();
     try {
       const batch = await pollEvents(since, poll.signal);
+      if (batch.programEnded) {
+        state.programEnded = true;
+        contactLost();
+        return;
+      }
       since = batch.seq;
       let isLoaded = Promise.resolve();
       if (batch.reset) isLoaded = startOver();

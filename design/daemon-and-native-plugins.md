@@ -97,7 +97,7 @@ Written once in the shared language server. VS Code takes most of it through the
 
 ## Phase 3 · The daemon
 
-**Built first, on the advice of the review of 333d4bd: the background mode.** The desktop program goes on in the background when its window closes, and an editor starts it without a window once a connection may connect by itself (`decisions.md`, "Without the window"). It covers, inside one program: 3.13; 3.14 except stopping it from the editor; the confirmed one-time events of 3.7; the quiet second start of 3.12; and 3.17 for the window. What is left is worth doing when a plugin must work with no desktop program installed, or a second client can run queries.
+**Built first, on the advice of the review of 333d4bd: the background mode.** The desktop program goes on in the background when its window closes, and an editor starts it without a window once a connection may connect by itself (`decisions.md`, "Without the window"). Since then the window is also a process of its own, started by the program over a private pipe (`decisions.md`), which covers 3.9 and, for that one window, 3.16. It covers, inside one program: 3.13; 3.14 except stopping it from the editor; the confirmed one-time events of 3.7; the quiet second start of 3.12; and 3.17 for the window. What is left is worth doing when a plugin must work with no desktop program installed, or a second client can run queries.
 
 Two steps, each released on its own. No plugin changes in either, so a fault shows in one place.
 

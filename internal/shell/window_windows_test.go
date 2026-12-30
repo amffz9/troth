@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -11,7 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
+	"troth/internal/api"
 )
 
 // A Wails window must run on the main thread of its own process, so this test
@@ -30,8 +31,30 @@ func TestMain(m *testing.M) {
 	case "background":
 		goOnWithoutWindow()
 		return
+	case "window of background":
+		showWindowOfBackground()
+		return
 	}
 	os.Exit(m.Run())
+}
+
+// windowInProcess is a window whose program is in the same process, for tests
+// of the window alone. The program is ended with it.
+func windowInProcess(core api.Core, page fstest.MapFS) *Window {
+	bridge := NewBridge(core, Info{})
+	toWindow, fromProgram := io.Pipe()
+	toProgram, fromWindow := io.Pipe()
+	window := NewWindow(WindowOptions{Title: "Troth test", Dist: page, In: toWindow, Out: fromWindow})
+	desktop := NewDesktop(bridge, DesktopOptions{
+		Start: func() (*WindowProcess, error) {
+			never := make(chan struct{})
+			return &WindowProcess{In: fromProgram, Out: toProgram, Wait: func() error { <-never; return nil }, Kill: func() {}}, nil
+		},
+		Quit: func() {},
+		Tell: func(string) {},
+	})
+	desktop.Show()
+	return window
 }
 
 // ownScript calls the core as the real window does, with a harmless method.
@@ -61,21 +84,27 @@ func showForeignPage() {
 		}
 	}))
 
-	window := NewWindow(NewBridge(core, Info{}), WindowOptions{Title: "Troth test", Dist: fstest.MapFS{
-		"index.html": {Data: []byte(`<!doctype html><title>own</title><script src="/own.js"></script>`)},
-		"own.js":     {Data: []byte(ownScript)},
-	}})
+	window := windowInProcess(core, pageWith([]byte(ownScript)))
 	go func() {
 		time.Sleep(4 * time.Second) // the web view starts and loads the own page
 		window.win.SetURL("http://" + listener.Addr().String() + "/")
 		<-visited
 		time.Sleep(3 * time.Second) // the foreign call, and the way back
+		window.closes.Store(true)
 		window.app.Quit()
 	}()
 	if err := window.Run(); err != nil {
 		fmt.Println("window:", err)
 	}
 	fmt.Println("CALLS " + strings.Join(core.calls, " "))
+}
+
+// pageWith is a page that runs a script.
+func pageWith(script []byte) fstest.MapFS {
+	return fstest.MapFS{
+		"index.html": {Data: []byte(`<!doctype html><title>own</title><script src="/own.js"></script>`)},
+		"own.js":     {Data: script},
+	}
 }
 
 // A foreign page in the real window cannot call the core, and the window goes
@@ -134,10 +163,7 @@ const call = (method, args) => fetch("/wails/runtime", {method: "POST", headers:
 // a transaction is open.
 func closeWithTransaction() {
 	core := &busyCore{query: withTransaction}
-	window := NewWindow(NewBridge(core, Info{}), WindowOptions{Title: "Troth test", Dist: fstest.MapFS{
-		"index.html": {Data: []byte(`<!doctype html><title>own</title><script src="/own.js"></script>`)},
-		"own.js":     {Data: closingScript(true)},
-	}})
+	window := windowInProcess(core, pageWith(closingScript(true)))
 	go func() {
 		time.Sleep(4 * time.Second) // the web view starts and loads the page
 		window.win.Close()
@@ -158,60 +184,97 @@ func TestClosingTheRealWindowAsksFirst(t *testing.T) {
 	}
 }
 
-// goOnWithoutWindow closes the window, lets a second copy ask for it again,
-// and then ends the program.
+// showWindowOfBackground is the window's process of goOnWithoutWindow.
+func showWindowOfBackground() {
+	toProgram := os.Stdout
+	os.Stdout = os.Stderr
+	window := NewWindow(WindowOptions{Title: "Troth test", Dist: pageWith(closingScript(false)), In: os.Stdin, Out: toProgram})
+	if err := window.Run(); err != nil {
+		fmt.Println("window:", err)
+	}
+}
+
+// goOnWithoutWindow opens the window, closes it, lets a second copy ask for it
+// again, lets that one crash, opens a third, and then ends the program.
 func goOnWithoutWindow() {
 	core := &busyCore{query: withTransaction}
 	core.query.ID = "q1"
+	bridge := NewBridge(core, Info{})
 	activation := &Activation{}
-	window := NewWindow(NewBridge(core, Info{}), WindowOptions{Title: "Troth test", Activation: activation, Dist: fstest.MapFS{
-		"index.html": {Data: []byte(`<!doctype html><title>own</title><script src="/own.js"></script>`)},
-		"own.js":     {Data: closingScript(false)},
-	}})
+	var processes []*exec.Cmd
+	told := make(chan string, 1)
+	background := NewBackground(bridge, BackgroundOptions{
+		Title:      "Troth test",
+		Activation: activation,
+		StartWindow: func() (*WindowProcess, error) {
+			cmd := exec.Command(os.Args[0])
+			cmd.Env = append(os.Environ(), windowVariable+"=window of background")
+			cmd.Stderr = os.Stderr
+			in, _ := cmd.StdinPipe()
+			out, _ := cmd.StdoutPipe()
+			processes = append(processes, cmd)
+			return &WindowProcess{In: in, Out: out, Wait: cmd.Wait, Kill: func() { _ = cmd.Process.Kill() }}, cmd.Start()
+		},
+		Tell: func(message string) { told <- message },
+	})
+	desktop := background.desktop
 	step := func(what string, is func() bool) {
-		for deadline := time.Now().Add(8 * time.Second); !is(); time.Sleep(20 * time.Millisecond) {
+		for deadline := time.Now().Add(12 * time.Second); !is(); time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				fmt.Println("CALLS never: " + what)
+				_ = processes[len(processes)-1].Process.Kill() // our own
 				os.Exit(0)
 			}
 		}
 	}
 	listens := func() bool {
-		window.bridge.mu.Lock()
-		defer window.bridge.mu.Unlock()
-		return window.bridge.listening > 0
+		bridge.mu.Lock()
+		defer bridge.mu.Unlock()
+		return bridge.listening > 0
 	}
-	current := func() *application.WebviewWindow {
-		window.mu.Lock()
-		defer window.mu.Unlock()
-		return window.win
+	isGone := func() bool {
+		desktop.mu.Lock()
+		defer desktop.mu.Unlock()
+		return desktop.open == nil
 	}
 	go func() {
 		step("the page listens", listens)
-		first := current()
-		first.Close()
-		step("the window has gone", func() bool { return current() == nil })
-		step("the page of the closed window has gone", func() bool { return !window.bridge.mayAsk() })
+		desktop.mu.Lock()
+		open := desktop.open
+		desktop.mu.Unlock()
+		desktop.close(open) // as its close button does
+		step("the window has gone", isGone)
 
 		activation.Request()
-		step("a new window is there", func() bool { win := current(); return win != nil && win != first && win.IsVisible() })
-		step("the new page listens", window.bridge.mayAsk)
+		step("the page of the second window listens", listens)
+		_ = processes[1].Process.Kill()
+		step("the crashed window has gone", isGone)
+		if message := <-told; message != windowEnded {
+			fmt.Println("CALLS told: " + message)
+			os.Exit(0)
+		}
 
-		window.app.Quit()
+		activation.Request()
+		step("the page of the third window listens", listens)
+		background.app.Quit()
 	}()
-	if err := window.Run(); err != nil {
-		fmt.Println("window:", err)
+	if err := background.Run(); err != nil {
+		fmt.Println("background:", err)
 	}
 	fmt.Println("CALLS " + strings.Join(core.calls, " "))
 }
 
-// Closing the window ends its queries and not the program, whoever uses it, and
-// asking for the window opens another. Quitting asks the page and ends all.
+// Closing the window ends its queries and not the program, and so does a crash
+// of the window; asking for the window opens another. Quitting asks the page
+// and ends all.
 func TestTheProgramGoesOnWithoutItsWindow(t *testing.T) {
 	if testing.Short() || os.Getenv("TROTH_SKIP_WINDOW") != "" {
 		t.Skip("skipped by -short or TROTH_SKIP_WINDOW: that the program goes on without its window stays unproven")
 	}
-	if calls := callsInWindow(t, "background"); calls != "Connections() CloseQuery(q1, true) Connections()" {
-		t.Fatalf("calls: %q, want one from each window as it is asked, and the query ended between", calls)
+	want := "Connections() CloseQuery(q1, true)" + // closed, after its page was asked
+		" CloseQuery(q1, true)" + // crashed
+		" Connections() CloseQuery(q1, true)" // quit, after its page was asked
+	if calls := callsInWindow(t, "background"); calls != want {
+		t.Fatalf("calls:\n%s\nwant:\n%s", calls, want)
 	}
 }

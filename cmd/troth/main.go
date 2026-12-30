@@ -1,4 +1,5 @@
-// Command troth is the structure browser. `troth --demo` shows made-up data
+// Command troth is the structure browser. It is two processes: the program
+// itself, and its window (window.go), which it starts. `troth --demo` shows made-up data
 // and connects to nothing. `troth --background` starts without the window.
 package main
 
@@ -31,7 +32,8 @@ func main() { os.Exit(run(os.Args[1:])) }
 var (
 	defaultFolders = platform.DefaultFolders
 	instanceName   = "troth"
-	showStartError = showStartErrorWindow
+	showStartError = func(message string) { showMessage("Troth could not start", message) }
+	tell           = func(message string) { showMessage("Troth", message) }
 )
 
 func run(args []string) int {
@@ -40,6 +42,9 @@ func run(args []string) int {
 	}
 	if len(args) > 0 && args[0] == "mcp" {
 		return runMCP(args[1:])
+	}
+	if len(args) > 0 && args[0] == windowCommand {
+		return runWindow(args[1:])
 	}
 	fs := flag.NewFlagSet("troth", flag.ContinueOnError)
 	demo := fs.Bool("demo", false, "show made-up data; connects to nothing")
@@ -80,6 +85,7 @@ func run(args []string) int {
 	inst, first, err := platform.AcquireInstance(name, folders.Config, onWish)
 	if err == nil && !first && !forEditor { // the editor wants its names, and those are there
 		wish := platform.WishWindow
+		platform.LetOthersComeForward()
 		if *inBackground {
 			wish = platform.WishStay
 		}
@@ -148,14 +154,16 @@ func run(args []string) int {
 	if isFake {
 		title = "Troth (demo data)"
 	}
-	window := shell.NewWindow(bridge, shell.WindowOptions{Title: title, Dist: frontend.Dist(), Logger: logger, Activation: &activation,
+	program := shell.NewBackground(bridge, shell.BackgroundOptions{Title: title, Logger: logger, Activation: &activation,
+		StartWindow: windowStarter(title),
+		Tell:        tell,
 		// With nothing that connects by itself an editor would get no names, so
 		// the user needs the window.
 		StartsClosed: *inBackground || forEditor && connecting > 0,
 		EndsUnused:   !*inBackground,
 		IsUsed:       func() bool { return staysAnyway.Load() || isUsed(editors, mcpHub) }})
-	if err := window.Run(); err != nil {
-		logger.Error("window stopped with an error")
+	if err := program.Run(); err != nil {
+		logger.Error("Troth stopped with an error")
 		return 1
 	}
 	return 0

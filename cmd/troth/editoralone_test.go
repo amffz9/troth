@@ -48,7 +48,7 @@ func TestAnEditorAloneIsEnough(t *testing.T) {
 	var pid int
 	t.Cleanup(func() {
 		if process, err := os.FindProcess(pid); err == nil && pid != 0 {
-			_ = process.Kill() // the copy the editor started; does nothing if it has ended
+			killTroth(process) // the copy the editor started
 		}
 	})
 	hasNames := func() bool {

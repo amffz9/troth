@@ -233,6 +233,8 @@ export interface State {
   warnings: string[];
   /** Since when the program has not answered, or undefined while it does. See contact.ts. */
   contactLost?: string;
+  /** The program has ended and will not answer again: this window can only be read and closed. */
+  programEnded?: boolean;
   /** Held views that could not be fetched again, by view id, with the reason. See heldViews.ts. */
   outdated: Map<string, string>;
   /** Held views whose fetch has been under way for longer than a moment, by view id. */

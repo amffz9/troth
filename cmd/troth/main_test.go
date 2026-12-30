@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,18 +22,23 @@ import (
 // buildTroth builds the release-shaped binary: plain `go build`, no tags. Only
 // its instance name differs, so that a copy of Troth the user has open neither
 // answers for the one under test nor is brought forward by it.
-func buildTroth(t *testing.T) string {
+func buildTroth(t *testing.T, linkerFlags ...string) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "troth"+exeSuffix())
 	gobin := filepath.Join(runtime.GOROOT(), "bin", "go"+exeSuffix())
-	ownName := fmt.Sprintf("-X main.instanceName=troth-test-%d", time.Now().UnixNano())
-	cmd := exec.Command(gobin, "build", "-ldflags", ownName, "-o", exe, ".")
+	ownName := "-X main.instanceName=" + unusedInstanceName()
+	flags := strings.Join(append(linkerFlags, ownName), " ")
+	cmd := exec.Command(gobin, "build", "-ldflags", flags, "-o", exe, ".")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	return exe
 }
+
+// unusedInstanceName is a name that no other copy uses, also none of a test that
+// runs at the same time.
+func unusedInstanceName() string { return fmt.Sprintf("troth-test-%012x", rand.Int64N(1<<48)) }
 
 func exeSuffix() string {
 	if runtime.GOOS == "windows" {
@@ -69,7 +75,7 @@ func TestX1AndD4Window(t *testing.T) {
 		close(exited)
 	}()
 	t.Cleanup(func() {
-		_ = first.Process.Kill() // our own process; does nothing if it has exited
+		killTroth(first.Process)
 		<-exited
 	})
 
@@ -151,7 +157,7 @@ func TestStartedByAnEditor(t *testing.T) {
 	exited := make(chan struct{})
 	go func() { _ = first.Wait(); close(exited) }()
 	t.Cleanup(func() {
-		_ = first.Process.Kill() // our own process; does nothing if it has exited
+		killTroth(first.Process)
 		<-exited
 	})
 	hasWindow := func() bool { _, err := findWindow(first.Process.Pid, title); return err == nil }
@@ -207,6 +213,18 @@ func closeForGood(t *testing.T, window uintptr, isClosed func() bool) {
 	}
 }
 
+// killTroth ends a Troth that the test started, and its window, which would
+// otherwise stay open to say that the program is gone. It does nothing to one
+// that has ended.
+func killTroth(program *os.Process) {
+	if window, err := childOf(program.Pid); err == nil {
+		if process, err := os.FindProcess(window); err == nil {
+			_ = process.Kill()
+		}
+	}
+	_ = program.Kill()
+}
+
 // waitUntil checks a condition every 50 ms and reports whether it came true.
 func waitUntil(limit time.Duration, condition func() bool) bool {
 	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
@@ -231,7 +249,7 @@ func runWithTimeout(cmd *exec.Cmd, limit time.Duration) (string, error) {
 	case err := <-done:
 		return buf.String(), err
 	case <-time.After(limit):
-		_ = cmd.Process.Kill()
+		killTroth(cmd.Process)
 		<-done
 		return buf.String(), fmt.Errorf("did not exit within %v", limit)
 	}
@@ -363,7 +381,7 @@ func replaceStartHooks(t *testing.T, folders platform.Folders, show func(string)
 	t.Helper()
 	savedFolders, savedName, savedShow := defaultFolders, instanceName, showStartError
 	defaultFolders = func(string) (platform.Folders, error) { return folders, nil }
-	instanceName = fmt.Sprintf("troth-test-%d", time.Now().UnixNano())
+	instanceName = unusedInstanceName()
 	showStartError = show
 	return func() { defaultFolders, instanceName, showStartError = savedFolders, savedName, savedShow }
 }
@@ -403,7 +421,7 @@ func TestStartedAtSignIn(t *testing.T) {
 	if err := first.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = first.Process.Kill(); _ = first.Wait() })
+	t.Cleanup(func() { killTroth(first.Process); _ = first.Wait() })
 	hasWindow := func() bool { _, err := findWindow(first.Process.Pid, "Troth (demo data)"); return err == nil }
 
 	time.Sleep(2 * time.Second) // a window would be there by then

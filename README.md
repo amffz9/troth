@@ -268,7 +268,9 @@ Troth runs in the background, and its window need not be open. Closing the
 window leaves the connections open and Troth's icon by the clock (in the menu bar
 on a Mac), which opens the window again or quits. Windows 11 puts new icons
 behind the ^ arrow; drag Troth's out to keep it in view. To have Troth end with
-its window, turn that off in Settings > Background.
+its window, turn that off in Settings > Background. The window is a process of
+its own, so `troth.exe` is listed twice while it is open; if the window fails,
+connections, editors and assistants go on.
 
 **Start Troth when I sign in**, in the same place, is off until you turn it on
 (Windows only so far). Troth then starts with its icon alone; the icon, or

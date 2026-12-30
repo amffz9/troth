@@ -55,25 +55,21 @@ func (b *Bridge) chooseDatabaseFile(_ context.Context, args chooseDatabaseFileAr
 	return FileChoice{Path: path}, nil
 }
 
-// offerOpenDialog gives the bridge the system's dialog, shown over the window.
-func offerOpenDialog(app *application.App, win *application.WebviewWindow, bridge *Bridge) {
-	bridge.mu.Lock()
-	defer bridge.mu.Unlock()
-	bridge.openDialog = func(folder string) (string, error) {
-		path, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-			CanChooseFiles: true,
-			Title:          "Choose the database file",
-			ButtonText:     "Choose",
-			Directory:      folder,
-			Filters: []application.FileFilter{
-				{DisplayName: "SQLite databases (*.db, *.sqlite, *.sqlite3)", Pattern: "*.db;*.sqlite;*.sqlite3"},
-				{DisplayName: "All files (*.*)", Pattern: "*.*"},
-			},
-			Window: win,
-		}).PromptForSingleSelection()
-		if err != nil && err.Error() == cancelledByUser {
-			return "", nil
-		}
-		return path, err
+// showOpenDialog shows the system's dialog over the window, in its process.
+func showOpenDialog(app *application.App, win *application.WebviewWindow, folder string) (string, error) {
+	path, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		CanChooseFiles: true,
+		Title:          "Choose the database file",
+		ButtonText:     "Choose",
+		Directory:      folder,
+		Filters: []application.FileFilter{
+			{DisplayName: "SQLite databases (*.db, *.sqlite, *.sqlite3)", Pattern: "*.db;*.sqlite;*.sqlite3"},
+			{DisplayName: "All files (*.*)", Pattern: "*.*"},
+		},
+		Window: win,
+	}).PromptForSingleSelection()
+	if err != nil && err.Error() == cancelledByUser {
+		return "", nil
 	}
+	return path, err
 }

@@ -1,5 +1,5 @@
-// Calls into the Go program. In the desktop window the request never leaves the
-// process: the web view hands it to Wails, which calls the bound Service. The
+// Calls into the Go program. In the desktop window the web view hands the
+// request to the window's process, which passes it on to Troth's own. The
 // development browser server speaks the same small protocol.
 import type { NumberedEvent, WantedOpen } from "./types";
 
@@ -56,6 +56,8 @@ export interface EventBatch {
   events: NumberedEvent[] | null;
   /** What editors asked to show and this window has not taken yet (opens.go). */
   opens?: WantedOpen[];
+  /** The program is gone for good, and this window is all that is left of it (window.go). */
+  programEnded?: boolean;
 }
 
 /**

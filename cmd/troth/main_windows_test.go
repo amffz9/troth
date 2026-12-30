@@ -24,8 +24,34 @@ const (
 	wmClose    = 0x10
 )
 
-// findWindow returns the visible window of a process that has this title.
+// findWindow returns Troth's window. pid is the program, and the window is of a
+// process that it started.
 func findWindow(pid int, title string) (uintptr, error) {
+	child, err := childOf(pid)
+	if err != nil {
+		return 0, err
+	}
+	return windowOf(child, title)
+}
+
+// childOf returns the process that Troth, as process pid, shows its window in.
+func childOf(pid int) (int, error) {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if int(entry.ParentProcessID) == pid && windows.UTF16ToString(entry.ExeFile[:]) == "troth.exe" {
+			return int(entry.ProcessID), nil
+		}
+	}
+	return 0, fmt.Errorf("process %d has started no window", pid)
+}
+
+// windowOf returns the visible window of a process that has this title.
+func windowOf(pid int, title string) (uintptr, error) {
 	var found windows.HWND
 	visit := syscall.NewCallback(func(window windows.HWND, _ uintptr) uintptr {
 		var owner uint32

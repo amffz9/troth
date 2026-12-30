@@ -107,6 +107,13 @@ function layoutClasses(appState: State): string {
 function LostContact(props: { appState: State }) {
   const since = props.appState.contactLost;
   if (since === undefined) return null;
+  if (props.appState.programEnded)
+    return (
+      <p class="lost-contact" role="alert">
+        <b>Troth stopped at {hhmmss(since)}.</b> Open transactions are rolled back by their servers. Copy what
+        you still need from here, close this window and start Troth again.
+      </p>
+    );
   return (
     <p class="lost-contact" role="alert">
       <b>No contact with the program since {hhmmss(since)}.</b> Everything here is from before and may be out

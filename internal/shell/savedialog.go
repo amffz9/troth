@@ -72,25 +72,21 @@ func (b *Bridge) chooseExportFile(_ context.Context, args chooseExportFileArgs) 
 	return ExportChoice{Path: path, Replace: statErr == nil && dialogAsksBeforeReplacing}, nil
 }
 
-// offerSaveDialog gives the bridge the system's dialog, shown over the window.
-func offerSaveDialog(app *application.App, win *application.WebviewWindow, bridge *Bridge) {
-	bridge.mu.Lock()
-	defer bridge.mu.Unlock()
-	bridge.saveDialog = func(name string, chosen api.ExportFormat) (string, error) {
-		format := formatNames[chosen]
-		path, err := app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
-			CanCreateDirectories: true,
-			Title:                "Export the result",
-			Filename:             name,
-			ButtonText:           "Export",
-			Filters:              []application.FileFilter{{DisplayName: format.label + " (*." + format.extension + ")", Pattern: "*." + format.extension}},
-			Window:               win,
-		}).PromptForSingleSelection()
-		if err != nil && err.Error() == cancelledByUser {
-			return "", nil
-		}
-		return path, err
+// showSaveDialog shows the system's dialog over the window, in its process.
+func showSaveDialog(app *application.App, win *application.WebviewWindow, name string, chosen api.ExportFormat) (string, error) {
+	format := formatNames[chosen]
+	path, err := app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		CanCreateDirectories: true,
+		Title:                "Export the result",
+		Filename:             name,
+		ButtonText:           "Export",
+		Filters:              []application.FileFilter{{DisplayName: format.label + " (*." + format.extension + ")", Pattern: "*." + format.extension}},
+		Window:               win,
+	}).PromptForSingleSelection()
+	if err != nil && err.Error() == cancelledByUser {
+		return "", nil
 	}
+	return path, err
 }
 
 // dialogAsksBeforeReplacing is set where the dialog itself asks before it

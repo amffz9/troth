@@ -68,7 +68,13 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 ## Without the window
 
-**Troth runs in the background, and the window is a view onto it.** Closing the window leaves Troth running, whether or not an editor uses it. Its icon, the program's own, stands in the notification area (the menu bar on a Mac) as long as it runs, also beside an open window, so there is one place to look for it; its menu opens the window or quits. The first time, the page explains this before it closes and offers to quit now and always; Settings › Background has the same choice. This is one process, not a service of the operating system: a service of its own is worth its handshake and versions only once a plugin brings its own copy (`daemon-and-native-plugins.md`, 3B).
+**Troth runs in the background, and the window is a view onto it.** Closing the window leaves Troth running, whether or not an editor uses it. Its icon, the program's own, stands in the notification area (the menu bar on a Mac) as long as it runs, also beside an open window, so there is one place to look for it; its menu opens the window or quits. The first time, the page explains this before it closes and offers to quit now and always; Settings › Background has the same choice.
+
+**The window is a process of its own.** `troth.exe` runs twice: Troth itself owns the core, the settings, the links of editors and assistants and the icon; it starts `troth window` for the window, which holds nothing but its page. The library for the window ends its process on some errors of the web view, and that used to take every connection, transaction and editor with it. The two talk over the window's own standard input and output (`internal/shell/link.go`), so there is no address to protect, no handshake and no version to compare: Troth starts only its own file, and refuses once that file was replaced. This is not yet the daemon that plugins bring along (`daemon-and-native-plugins.md`, 3B), which needs all of those.
+
+**A window that crashes ends its queries as closing it does.** An open transaction would go on holding locks with nobody to end it. The user is told in a message box, since no window of Troth is there. If Troth itself ends, its window stays, says so, and can still be read and copied from.
+
+**The window comes forward by permission.** Windows lets only the program the user works with put a window in front. So a second `troth.exe`, and the icon, pass that on before they ask for the window (`platform.LetOthersComeForward`).
 
 **Starting at sign-in is the user's to turn on.** Troth is a portable file, and nobody expects one to add itself to what Windows starts. The entry is a value in the user's own Run key with `--background`. Each start of the real program lets an entry that is there point to itself, so the copy used last is the one that starts; an entry is never made by that. What the user turned off in Windows' own list of startup apps counts as off.
 

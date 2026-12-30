@@ -3,31 +3,50 @@ package shell
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"troth/internal/platform"
 )
 
+// eventsWait is how long the program lets a page wait for events.
+const eventsWait = 20 * time.Second
+
 // Service is the one object bound into the window. Its method names are part
-// of the window's code: troth/internal/shell.Service.Invoke and .Events.
+// of the window's code: troth/internal/shell.Service.Invoke and .Events. It
+// passes every call on to the program and its answer back, unread.
 type Service struct {
-	bridge   *Bridge
+	program  *link
 	setTheme func(string)
 }
 
-// Invoke runs one core call in process.
-func (s *Service) Invoke(ctx context.Context, method string, args json.RawMessage) Reply {
-	return s.bridge.Invoke(ctx, method, args)
+// Invoke runs one core call in the program.
+func (s *Service) Invoke(ctx context.Context, method string, args json.RawMessage) (json.RawMessage, error) {
+	if method == "openReleasePage" || method == "showTraySettings" {
+		platform.LetOthersComeForward() // the program opens another one's window
+	}
+	return s.program.ask(ctx, askInvoke, invokeQuestion{Method: method, Args: args})
 }
 
-// Events waits up to 20 seconds for events after since.
-func (s *Service) Events(ctx context.Context, since uint64) EventBatch {
-	return s.bridge.Events(ctx, since, 20*time.Second)
+// programEnded is the batch of events of a program that is gone for good: the
+// page says so and stops asking.
+var programEnded = json.RawMessage(`{"seq":0,"reset":false,"events":null,"programEnded":true}`)
+
+// Events waits up to eventsWait for events after since.
+func (s *Service) Events(ctx context.Context, since uint64) (json.RawMessage, error) {
+	batch, err := s.program.ask(ctx, askEvents, since)
+	if errors.Is(err, errLinkEnded) {
+		return programEnded, nil
+	}
+	return batch, err
 }
 
 // SetWindowTheme keeps the native Windows caption in step with Appearance.
@@ -37,20 +56,15 @@ func (s *Service) SetWindowTheme(theme string) {
 	}
 }
 
-// Window is the desktop window, and the program around it that can go on
-// without one (background.go).
+// Window is the desktop window, in a process of its own. It holds nothing but
+// its page: everything the page asks goes to the program, which is the other
+// end of the link (desktop.go).
 type Window struct {
-	app        *application.App
-	bridge     *Bridge
-	service    *Service
-	pages      *pageWatch
-	options    WindowOptions
-	winOptions application.WebviewWindowOptions
-	attach     func(*application.WebviewWindow, *Service) // see configureWindowFrame
-
-	mu        sync.Mutex
-	win       *application.WebviewWindow // nil while there is none
-	quitAsked bool                       // the user wants to end the program, not only the window
+	app     *application.App
+	win     *application.WebviewWindow
+	program *link
+	pages   *pageWatch
+	closes  atomic.Bool // the window may close, and the process ends with it
 }
 
 // WindowOptions configure the desktop window.
@@ -58,43 +72,56 @@ type WindowOptions struct {
 	Title  string
 	Dist   fs.FS        // built frontend files, index.html at the root
 	Logger *slog.Logger // receives Wails' own messages; never core data
-	// Activation is how a second copy of the program brings this window
-	// forward. May be nil.
-	Activation *Activation
-	// StartsClosed starts the program without a window.
-	StartsClosed bool
-	// EndsUnused ends a program that started closed once IsUsed has said for a
-	// while that nobody uses it, and no window was opened.
-	EndsUnused bool
-	IsUsed     func() bool
+	// In and Out are the program's end of the link.
+	In  io.Reader
+	Out io.Writer
+	// WebViewArgument is for the tests of the real program; else "".
+	WebViewArgument string
 }
 
-// NewWindow prepares the Wails application. Run blocks until it closes.
-func NewWindow(bridge *Bridge, options WindowOptions) *Window {
+// NewWindow prepares the window. Run blocks until it closes.
+func NewWindow(options WindowOptions) *Window {
 	// A development server address in the environment would replace the
 	// embedded files with someone else's page, which could then call the core.
 	_ = os.Unsetenv("FRONTEND_DEVSERVER_URL")
 	_ = os.Unsetenv("WAILS_INTERNAL_DEV_READY_TOKEN")
 
-	logger := options.Logger
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
+	w := &Window{pages: &pageWatch{}}
+	var activation Activation
+	w.program = newLink(options.Out, map[string]answerer{
+		askComeForward: func(context.Context, json.RawMessage) (any, error) {
+			go activation.Request()
+			return nil, nil
+		},
+		askClose: func(context.Context, json.RawMessage) (any, error) {
+			go w.win.Close() // askBeforeClosing decides
+			return nil, nil
+		},
+		askSaveDialog: func(_ context.Context, value json.RawMessage) (any, error) {
+			var question saveQuestion
+			if err := json.Unmarshal(value, &question); err != nil {
+				return nil, err
+			}
+			return showSaveDialog(w.app, w.win, question.Name, question.Format)
+		},
+		askOpenDialog: func(_ context.Context, value json.RawMessage) (any, error) {
+			var folder string
+			if err := json.Unmarshal(value, &folder); err != nil {
+				return nil, err
+			}
+			return showOpenDialog(w.app, w.win, folder)
+		},
+	})
+	service := &Service{program: w.program}
+
+	appOptions := applicationOptions(options.Logger)
+	appOptions.Services = []application.Service{application.NewService(service)}
+	appOptions.Assets = application.AssetOptions{Handler: Assets(options.Dist), Middleware: w.pages.guard, DisableLogging: true}
+	appOptions.ShouldQuit = w.mayQuit
+	if options.WebViewArgument != "" {
+		appOptions.Windows.AdditionalBrowserArgs = []string{options.WebViewArgument}
 	}
-	w := &Window{bridge: bridge, service: &Service{bridge: bridge}, pages: &pageWatch{}, options: options}
-	appOptions := application.Options{
-		Name:     "Troth",
-		Services: []application.Service{application.NewService(w.service)},
-		Assets:   application.AssetOptions{Handler: Assets(options.Dist), Middleware: w.pages.guard, DisableLogging: true},
-		Logger:   logger,
-		LogLevel: slog.LevelWarn,
-		// Whether the program ends with its window is decided in afterClosing.
-		Windows: application.WindowsOptions{DisableQuitOnLastWindowClosed: true},
-		Linux:   application.LinuxOptions{DisableQuitOnLastWindowClosed: true},
-		Mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
-		// Quitting without closing the window first, as Cmd+Q does on a Mac.
-		ShouldQuit: w.mayQuit,
-	}
-	w.winOptions = application.WebviewWindowOptions{
+	winOptions := application.WebviewWindowOptions{
 		Name:                       "main",
 		Title:                      options.Title,
 		Width:                      1440,
@@ -104,44 +131,74 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 		URL:                        "/",
 		DefaultContextMenuDisabled: true,
 	}
-	w.attach = configureWindowFrame(&appOptions, &w.winOptions)
+	attachFrame := configureWindowFrame(&appOptions, &winOptions)
 	w.app = application.New(appOptions)
-	bridge.onQuit(w.app.Quit)
-	if options.StartsClosed {
-		bridge.windowClosed()
-	} else {
-		w.win = w.app.Window.NewWithOptions(w.winOptions)
-		w.attach(w.win, w.service)
-		w.setUp(w.win)
-	}
-	w.showTray()
+	w.win = w.app.Window.NewWithOptions(winOptions)
+	attachFrame(w.win, service)
+	w.returnToOwnPage()
+	w.askBeforeClosing()
 	// A click on the program's icon in a Mac's Dock.
-	w.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { go w.bringForward() })
+	w.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { go w.comeForward() })
 	w.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		if options.StartsClosed && options.EndsUnused {
-			go w.quitWhenUnused(unusedFor, usedCheckEvery)
-		}
-		if options.Activation != nil {
-			options.Activation.ready(w.bringForward) // before this event Wails cannot show or focus the window
-		}
+		activation.ready(w.comeForward) // before this event Wails cannot show or focus the window
 	})
+	go w.program.listen(options.In)
 	return w
 }
 
-// setUp gives a new window what it needs beside its page.
-func (w *Window) setUp(win *application.WebviewWindow) {
-	returnToOwnPage(win, w.pages)
-	w.askBeforeClosing(win)
-	offerSaveDialog(w.app, win, w.bridge)
-	offerOpenDialog(w.app, win, w.bridge)
+// applicationOptions are those of both processes, with no window yet.
+func applicationOptions(logger *slog.Logger) application.Options {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return application.Options{
+		Name:     "Troth",
+		Logger:   logger,
+		LogLevel: slog.LevelWarn,
+		// When a process ends is decided here and in background.go.
+		Windows: application.WindowsOptions{DisableQuitOnLastWindowClosed: true},
+		Linux:   application.LinuxOptions{DisableQuitOnLastWindowClosed: true},
+		Mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
+	}
 }
 
-// mayQuit decides about a request to end the program.
+// Run shows the window and blocks until it has closed.
+func (w *Window) Run() error { return w.app.Run() }
+
+// askBeforeClosing keeps the window open until the program lets it close: the
+// page is asked first, when closing would undo something (closing.go). A
+// program that is gone, or says nothing, holds up nobody.
+func (w *Window) askBeforeClosing() {
+	w.win.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		ctx, cancel := context.WithTimeout(context.Background(), answersWithin)
+		defer cancel()
+		answer, err := w.program.ask(ctx, askMayClose, nil)
+		mayClose := err != nil
+		if err == nil {
+			_ = json.Unmarshal(answer, &mayClose)
+		}
+		if !mayClose {
+			event.Cancel()
+			return
+		}
+		w.closes.Store(true)
+		go w.app.Quit()
+	})
+}
+
+// answersWithin is how long the program gets to say whether the window may
+// close. It answers from memory.
+const answersWithin = 5 * time.Second
+
+// mayQuit decides about a request to end this process other than by closing
+// the window, such as Cmd+Q on a Mac: that is meant for all of Troth. It runs
+// on the window's own thread, so it does not wait for the program.
 func (w *Window) mayQuit() bool {
-	w.mu.Lock()
-	w.quitAsked = true
-	w.mu.Unlock()
-	return w.bridge.mayClose(true)
+	if w.closes.Load() || w.program.hasEnded() {
+		return true
+	}
+	go func() { _, _ = w.program.ask(context.Background(), askQuit, nil) }()
+	return false
 }
 
 // returnToOwnPage goes back to the program's page whenever the web view has
@@ -149,59 +206,19 @@ func (w *Window) mayQuit() bool {
 // finished page only after the fact; ownPagesOnly is what keeps that page away
 // from the core. Only Windows is covered: how the other web views ask for the
 // program's page was not checked, and a wrong guess would reload without end.
-func returnToOwnPage(win *application.WebviewWindow, pages *pageWatch) {
-	win.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
-		if pages.foreignPageLoaded() {
-			win.SetURL("/")
+func (w *Window) returnToOwnPage() {
+	w.win.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
+		if w.pages.foreignPageLoaded() {
+			w.win.SetURL("/")
 		}
 	})
 }
 
-// askBeforeClosing keeps the window open until the user has answered, when
-// closing would undo something (closing.go).
-func (w *Window) askBeforeClosing(win *application.WebviewWindow) {
-	w.bridge.windowOpened(win.Close)
-	win.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		if w.bridge.mayClose(false) {
-			go w.afterClosing()
-			return
-		}
-		w.mu.Lock()
-		w.quitAsked = false // this asks for the window alone, whatever was asked before
-		w.mu.Unlock()
-		event.Cancel()
-	})
-}
-
-// bringForward shows the window above others, and opens one if there is none.
-// A second copy of the program asks for it, and an editor that wants to show
-// something.
-func (w *Window) bringForward() {
-	w.mu.Lock()
-	win := w.win
-	if win == nil {
-		win = w.openAgain()
+// comeForward shows the window above others.
+func (w *Window) comeForward() {
+	if w.win.IsMinimised() {
+		w.win.Restore()
 	}
-	w.mu.Unlock()
-	if win.IsMinimised() {
-		win.Restore()
-	}
-	win.Show()
-	win.Focus()
+	w.win.Show()
+	w.win.Focus()
 }
-
-// openAgain makes a new window in a program that runs without one. It is
-// shown by the caller, once everything is attached. w.mu is held.
-func (w *Window) openAgain() *application.WebviewWindow {
-	options := w.winOptions
-	options.Hidden = true
-	win := w.app.Window.NewWithOptions(options)
-	application.InvokeSync(func() { w.attach(win, w.service) }) // the frame belongs to that thread
-	w.setUp(win)
-	w.win = win
-	w.quitAsked = false
-	return win
-}
-
-// Run shows the window and blocks until the program ends.
-func (w *Window) Run() error { return w.app.Run() }

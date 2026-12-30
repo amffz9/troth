@@ -13,3 +13,5 @@ func minimise(uintptr)         {}
 func isMinimised(uintptr) bool { return false }
 
 func closeWindow(uintptr) {}
+
+func childOf(int) (int, error) { return 0, errors.New("written for Windows only") }
