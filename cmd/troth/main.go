@@ -1,5 +1,5 @@
 // Command troth is the structure browser. `troth --demo` shows made-up data
-// and connects to nothing.
+// and connects to nothing. `troth --background` starts without the window.
 package main
 
 import (
@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 
 	"troth/frontend"
 	"troth/internal/api"
@@ -41,6 +43,7 @@ func run(args []string) int {
 	}
 	fs := flag.NewFlagSet("troth", flag.ContinueOnError)
 	demo := fs.Bool("demo", false, "show made-up data; connects to nothing")
+	inBackground := fs.Bool(strings.TrimPrefix(platform.BackgroundFlag, "--"), false, "start without the window; the icon by the clock opens it")
 	dev := devFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -57,25 +60,37 @@ func run(args []string) int {
 	logger, closeLog := openLog(folders.Logs)
 	defer closeLog()
 
-	// One owner per user. A second copy brings the first window forward and exits.
-	// It may ask while this one is still starting; activation remembers that.
+	// One owner per user. A second copy tells the first what is wanted and exits.
+	// It may do so while this one is still starting; activation remembers that.
 	var activation shell.Activation
+	var staysAnyway atomic.Bool // also if an editor started it and has gone
+	onWish := func(wish platform.Wish) {
+		switch wish {
+		case platform.WishWindow:
+			activation.Request()
+		case platform.WishStay:
+			staysAnyway.Store(true)
+		}
+	}
 	name := instanceName
 	if *demo {
 		name += "-demo"
 	}
 	forEditor := os.Getenv(link.ForEditor) != ""
-	acquire := platform.AcquireInstance
-	if forEditor {
-		acquire = platform.AcquireInstanceQuietly // the editor wants its names, not the window
+	inst, first, err := platform.AcquireInstance(name, folders.Config, onWish)
+	if err == nil && !first && !forEditor { // the editor wants its names, and those are there
+		wish := platform.WishWindow
+		if *inBackground {
+			wish = platform.WishStay
+		}
+		err = platform.TellFirst(name, folders.Config, wish)
 	}
-	inst, first, err := acquire(name, folders.Config, activation.Request)
 	if err != nil {
 		showStartError("Troth could not check whether it is already running.\n\n" + err.Error())
 		return 1
 	}
 	if !first {
-		if forEditor {
+		if forEditor || *inBackground {
 			fmt.Println("Troth is already running.")
 		} else {
 			fmt.Println("Troth is already running; its window was brought forward.")
@@ -88,6 +103,12 @@ func run(args []string) int {
 	if !*demo && !dev.enabled() {
 		if err := link.RecordProgram(folders.Config); err != nil {
 			logger.Warn("Where Troth runs from could not be written down; an editor may not find it.")
+		}
+	}
+	background, signIn := openBackground(*demo, name, folders.Config, logger)
+	if !dev.enabled() {
+		if err := signIn.FollowProgram(); err != nil {
+			logger.Warn("What starts at sign-in could not be read or changed; it may start an older place of Troth.")
 		}
 	}
 
@@ -109,7 +130,7 @@ func run(args []string) int {
 	defer stopMCP()
 	bridge := shell.NewBridge(core, programInfo(isFake))
 	defer bridge.Close()
-	bridge.Attach(shell.Services{Editors: editors, MCP: mcpHub, Bring: activation.Request, Log: logger})
+	bridge.Attach(shell.Services{Editors: editors, MCP: mcpHub, Bring: activation.Request, Background: background, SignIn: signIn, Log: logger})
 	if !isFake { // the demo connects to nothing
 		bridge.Attach(shell.Services{Updates: update.Checker{Current: version}})
 	}
@@ -128,10 +149,11 @@ func run(args []string) int {
 		title = "Troth (demo data)"
 	}
 	window := shell.NewWindow(bridge, shell.WindowOptions{Title: title, Dist: frontend.Dist(), Logger: logger, Activation: &activation,
-		IsUsed: func() bool { return isUsed(editors, mcpHub) },
 		// With nothing that connects by itself an editor would get no names, so
 		// the user needs the window.
-		StartsClosed: forEditor && connecting > 0})
+		StartsClosed: *inBackground || forEditor && connecting > 0,
+		EndsUnused:   !*inBackground,
+		IsUsed:       func() bool { return staysAnyway.Load() || isUsed(editors, mcpHub) }})
 	if err := window.Run(); err != nil {
 		logger.Error("window stopped with an error")
 		return 1

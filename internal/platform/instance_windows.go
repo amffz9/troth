@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"errors"
 	"time"
 	"unsafe"
@@ -11,7 +12,7 @@ import (
 // clientPatience is how long the first copy waits for the message of a copy
 // that has connected. A copy that stalls holds up the next one, and the
 // program's exit, for no longer than this. It is less than the time
-// signalFirst keeps trying, so a copy behind a stalled one still gets through.
+// tellFirst keeps trying, so a copy behind a stalled one still gets through.
 const clientPatience = time.Second
 
 // On Windows the slot is a named pipe whose name carries the user's SID and
@@ -25,7 +26,7 @@ func pipeName(name string) (string, *windows.SID, error) {
 	return `\\.\pipe\` + name + "-" + sid.String(), sid, nil
 }
 
-func acquire(instance *Instance, name, _, message string) (bool, error) {
+func acquire(instance *Instance, name, _ string) (bool, error) {
 	path, sid, err := pipeName(name)
 	if err != nil {
 		return false, err
@@ -47,12 +48,12 @@ func acquire(instance *Instance, name, _, message string) (bool, error) {
 		1, 0, 512, 0, attributes)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_PIPE_BUSY) {
-			return false, signalFirst(path16, message)
+			return false, nil
 		}
 		return false, err
 	}
 
-	server, err := newPipeServer(pipe, instance.fire)
+	server, err := newPipeServer(pipe, instance.hear)
 	if err != nil {
 		_ = windows.CloseHandle(pipe)
 		return false, err
@@ -64,8 +65,8 @@ func acquire(instance *Instance, name, _, message string) (bool, error) {
 
 // pipeServer answers later copies, one at a time, until it is closed.
 type pipeServer struct {
-	pipe     windows.Handle
-	activate func()
+	pipe windows.Handle
+	hear func(line string)
 
 	stop     windows.Handle // event, set by close
 	finished chan struct{}  // closed when run has returned
@@ -76,7 +77,7 @@ type pipeServer struct {
 	buffer    [64]byte
 }
 
-func newPipeServer(pipe windows.Handle, activate func()) (*pipeServer, error) {
+func newPipeServer(pipe windows.Handle, hear func(line string)) (*pipeServer, error) {
 	stop, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		return nil, err
@@ -86,7 +87,7 @@ func newPipeServer(pipe windows.Handle, activate func()) (*pipeServer, error) {
 		_ = windows.CloseHandle(stop)
 		return nil, err
 	}
-	server := &pipeServer{pipe: pipe, activate: activate, stop: stop, finished: make(chan struct{})}
+	server := &pipeServer{pipe: pipe, hear: hear, stop: stop, finished: make(chan struct{})}
 	server.operation.HEvent = operationDone
 	return server, nil
 }
@@ -103,9 +104,7 @@ func (s *pipeServer) run() {
 		if _, err := s.wait(windows.ConnectNamedPipe(s.pipe, &s.operation), noLimit); errors.Is(err, errStopped) {
 			return
 		} else if err == nil {
-			if s.receive() == activateMessage {
-				s.activate()
-			}
+			s.hear(s.receive())
 		} else {
 			time.Sleep(50 * time.Millisecond) // an unexpected failure must not spin
 		}
@@ -118,7 +117,7 @@ func (s *pipeServer) run() {
 func (s *pipeServer) receive() string {
 	deadline := time.Now().Add(clientPatience)
 	var message []byte
-	for len(message) < len(activateMessage) {
+	for len(message) < longestWish && !bytes.HasSuffix(message, []byte("\n")) {
 		count, err := s.wait(windows.ReadFile(s.pipe, s.buffer[:], nil, &s.operation), time.Until(deadline))
 		if err != nil || count == 0 {
 			break // the other copy closed, stalled, or the program is closing
@@ -203,9 +202,17 @@ func madeByThisUser(pipe windows.Handle) error {
 	return errForeignPipe
 }
 
-// signalFirst gives the first copy the message. It keeps trying for a
+// tellFirst gives the first copy the message. It keeps trying for a
 // while, because the pipe serves one copy at a time.
-func signalFirst(path16 *uint16, message string) error {
+func tellFirst(name, _, message string) error {
+	path, _, err := pipeName(name)
+	if err != nil {
+		return err
+	}
+	path16, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		pipe, err := windows.CreateFile(path16, windows.GENERIC_WRITE|windows.READ_CONTROL, 0, nil, windows.OPEN_EXISTING, 0, 0)

@@ -384,3 +384,40 @@ func settingsApart(t *testing.T) []string {
 	}
 	return append(env, "AppData="+t.TempDir())
 }
+
+// TestStartedAtSignIn starts Troth as its sign-in entry does: without a
+// window, and it stays although nobody uses it. Starting Troth as the user
+// does opens the window.
+func TestStartedAtSignIn(t *testing.T) {
+	if testing.Short() || os.Getenv("TROTH_SKIP_WINDOW") != "" || runtime.GOOS != "windows" {
+		t.Skip("needs a real window on Windows: a start at sign-in stays unproven in this run")
+	}
+	exe := buildTroth(t)
+	settings := settingsApart(t)
+	start := func(args ...string) *exec.Cmd {
+		cmd := exec.Command(exe, append([]string{"--demo"}, args...)...)
+		cmd.Env = settings
+		return cmd
+	}
+	first := start(platform.BackgroundFlag)
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = first.Process.Kill(); _ = first.Wait() })
+	hasWindow := func() bool { _, err := findWindow(first.Process.Pid, "Troth (demo data)"); return err == nil }
+
+	time.Sleep(2 * time.Second) // a window would be there by then
+	if out, err := runWithTimeout(start(platform.BackgroundFlag), 10*time.Second); err != nil || !strings.Contains(out, "already running") {
+		t.Fatalf("a second such start: %v\n%s", err, out)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if hasWindow() {
+		t.Fatal("a start at sign-in opened a window")
+	}
+	if out, err := runWithTimeout(start(), 10*time.Second); err != nil {
+		t.Fatalf("the user's start: %v\n%s", err, out)
+	}
+	if !waitUntil(5*time.Second, hasWindow) {
+		t.Fatal("the user's start opened no window")
+	}
+}

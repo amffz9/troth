@@ -84,15 +84,32 @@ describe("The settings page", { skip }, () => {
 
   it("lets Troth end with its window", async () => {
     const { page } = started;
-    const box = `[...document.querySelectorAll('#settings-background .setting label')].find(label => label.textContent.includes('Keep Troth running'))`;
+    const box = `[...document.querySelectorAll('#settings-background label')].find(label => label.textContent.includes('Keep Troth running'))`;
+    const isChecked = `${box}.querySelector('input').checked`;
     await page.eval(`${box}.click()`);
-    await page.waitFor(
-      `JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.endsWith('settings')))).staysRunning === false`,
-      2000,
-      "the choice kept",
-    );
-    await page.eval(`${box}.closest('.setting').querySelector('button').click()`);
-    await page.waitFor(`${box}.querySelector('input').checked`, 2000, "how Troth comes");
+    await page.waitFor(`!${isChecked}`, 2000, "the choice taken");
+    assert.equal((await page.core("background")).value.staysRunning, false);
+    await page.eval(`${box}.click()`);
+    await page.waitFor(isChecked, 2000, "the choice taken back");
+    // Expect: the demo offers no start at sign-in, for nothing is to start it.
+    assert.doesNotMatch(await page.text("#settings-background"), /sign in/i);
+  });
+
+  it("hands over that closing the window quits Troth, which an older Troth had the window keep", async () => {
+    // Set up: a program that was never told, and the window's settings of before.
+    const demo = await session();
+    try {
+      await demo.page.eval(`localStorage.setItem('troth.settings', '{"theme":"dark","staysRunning":false}')`);
+      await demo.page.goto(demo.demo.url);
+      await demo.page.waitFor(`document.querySelectorAll('.trow').length >= 8`);
+      const isHandedOver = async () => (await demo.page.core("background")).value.staysRunningChosen;
+      for (let tries = 0; !(await isHandedOver()) && tries < 40; tries++)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      const { value } = await demo.page.core("background");
+      assert.deepEqual([value.staysRunning, value.staysRunningChosen], [false, true]);
+    } finally {
+      await demo.stop();
+    }
   });
 
   it("says which build this is, and the demo does not check for a newer one", async () => {

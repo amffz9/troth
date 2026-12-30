@@ -13,6 +13,8 @@
 //   - origin.go: keeping pages other than the program's own away from the core.
 //   - bridge.go: method dispatch, argument checking and the event queue.
 //   - closing.go: asking before the window closes on an open transaction.
+//   - bridge_background.go: whether Troth goes on without its window, and
+//     whether it starts when the user signs in.
 //   - services.go: the editor link and MCP beside the core, and their events;
 //     bridge_mcp.go holds the window's calls for AI assistants.
 //   - savedialog.go: the system's dialog for where an exported result goes;

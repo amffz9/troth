@@ -15,6 +15,7 @@ import (
 	"os/signal"
 
 	"troth/frontend"
+	"troth/internal/config"
 	"troth/internal/fakecore"
 	"troth/internal/platform"
 	"troth/internal/shell"
@@ -33,7 +34,8 @@ func main() {
 	defer bridge.Close()
 	hub, stopMCP := demoMCP(ctx, fake)
 	defer stopMCP()
-	bridge.Attach(shell.Services{MCP: hub})
+	background, _ := config.OpenBackground("") // kept in memory
+	bridge.Attach(shell.Services{MCP: hub, Background: background})
 	editors, stopEditors := demoEditors(fake)
 	defer stopEditors()
 	if editors != nil {

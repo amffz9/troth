@@ -61,11 +61,12 @@ type WindowOptions struct {
 	// Activation is how a second copy of the program brings this window
 	// forward. May be nil.
 	Activation *Activation
-	// IsUsed reports whether an editor or an assistant uses the program. One
-	// that started closed ends when nobody does. Nil means nobody ever does.
-	IsUsed func() bool
-	// StartsClosed starts the program without a window, for an editor.
+	// StartsClosed starts the program without a window.
 	StartsClosed bool
+	// EndsUnused ends a program that started closed once IsUsed has said for a
+	// while that nobody uses it, and no window was opened.
+	EndsUnused bool
+	IsUsed     func() bool
 }
 
 // NewWindow prepares the Wails application. Run blocks until it closes.
@@ -117,7 +118,7 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 	// A click on the program's icon in a Mac's Dock.
 	w.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { go w.bringForward() })
 	w.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		if options.StartsClosed {
+		if options.StartsClosed && options.EndsUnused {
 			go w.quitWhenUnused(unusedFor, usedCheckEvery)
 		}
 		if options.Activation != nil {

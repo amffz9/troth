@@ -20,9 +20,11 @@
 //
 // An object's source comes with the object, as the core holds it. Reading it
 // from the database again is the user's decision and never happens here.
+import { takeBackground } from "./background";
 import { invokeHeld, type Reply } from "./bridge";
 import { objectsToList } from "./tableParts";
 import type {
+  BackgroundChoices,
   ConnectionView,
   CoreEvent,
   DetailsView,
@@ -175,6 +177,13 @@ const infoView: HeldView<Info> = {
   },
 };
 
+const backgroundView: HeldView<BackgroundChoices> = {
+  id: "background",
+  wanted: always,
+  ask: () => invokeHeld<BackgroundChoices>("background"),
+  accept: takeBackground,
+};
+
 const connectionsView: HeldView<ConnectionView[] | null> = {
   id: CONNECTIONS,
   wanted: always,
@@ -306,6 +315,7 @@ export function showDetailsOf(target: Place | undefined) {
 export async function refetchEverything() {
   await Promise.all([
     refetch(infoView),
+    refetch(backgroundView),
     refetchConnections(),
     refetchWarnings(),
     ...refetchWhere(() => true),

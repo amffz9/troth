@@ -13,7 +13,7 @@ func firstCopy(t *testing.T) (name string, instance *Instance, activated chan st
 	t.Helper()
 	name = fmt.Sprintf("troth-test-%d", time.Now().UnixNano()%1e12)
 	activated = make(chan struct{}, 4)
-	instance, first, err := AcquireInstance(name, t.TempDir(), func() { activated <- struct{}{} })
+	instance, first, err := AcquireInstance(name, t.TempDir(), func(Wish) { activated <- struct{}{} })
 	if err != nil || !first {
 		t.Fatalf("first copy: first=%v err=%v", first, err)
 	}
@@ -52,9 +52,9 @@ func send(t *testing.T, pipe windows.Handle, text string) {
 func TestD4MessageInPiecesIsUnderstood(t *testing.T) {
 	name, _, activated := firstCopy(t)
 	pipe := connectRaw(t, name)
-	send(t, pipe, activateMessage[:3])
+	send(t, pipe, WishWindow.line()[:3])
 	time.Sleep(100 * time.Millisecond) // the first piece is read on its own
-	send(t, pipe, activateMessage[3:])
+	send(t, pipe, WishWindow.line()[3:])
 	select {
 	case <-activated:
 	case <-time.After(3 * time.Second):
@@ -71,6 +71,9 @@ func TestD4StalledCopyDoesNotBlockTheNext(t *testing.T) {
 	_, first, err := AcquireInstance(name, t.TempDir(), nil)
 	if err != nil || first {
 		t.Fatalf("the copy after a stalled one: first=%v err=%v", first, err)
+	}
+	if err := TellFirst(name, t.TempDir(), WishWindow); err != nil {
+		t.Fatal(err)
 	}
 	select {
 	case <-activated:

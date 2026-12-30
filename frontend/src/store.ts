@@ -7,6 +7,7 @@ import type { EditorState, StateEffect } from "@codemirror/state";
 import type { ConnectionDraft } from "./connectionDraft";
 import type { ChangeDraft } from "./changedraft";
 import type {
+  BackgroundChoices,
   CertificateChange,
   ChangeOptions,
   ConnectionView,
@@ -215,6 +216,8 @@ export interface State {
   /** Whether the explorer lies over the page. Only a narrow window needs to ask; see layout.ts. */
   explorerOpen: boolean;
   settings: Settings;
+  /** How Troth goes on without this window, as the program last said. See background.ts. */
+  background?: BackgroundChoices;
   /** The explorer width the user chose, in pixels; see layout.ts. */
   explorerWidth: number;
   details?: { target: Place; view?: DetailsView };

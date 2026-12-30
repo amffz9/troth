@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { AboutSettings } from "./aboutsettings";
-import { whereIcon } from "./background";
+import { setStartsAtSignIn, setStaysRunning, whereIcon } from "./background";
 import { invoke } from "./bridge";
 import { EditorSettings } from "./editorsettings";
 import { Choice, Group, Segments } from "./formfields";
@@ -57,7 +57,7 @@ function Setting(props: {
 }
 
 export function SettingsPage(props: { appState: State }) {
-  const { settings, keepsQueries } = props.appState;
+  const { settings, keepsQueries, background } = props.appState;
   const page = useRef<HTMLDivElement>(null);
   return (
     <div class="page settings-page" ref={page}>
@@ -154,17 +154,26 @@ export function SettingsPage(props: { appState: State }) {
       <section id="settings-background" aria-label="Background" tabIndex={-1}>
         <Group
           title="Background"
-          words="service daemon tray icon notification area close quit exit keep running window"
+          words="service daemon tray icon notification area close quit exit keep running window start boot login sign in startup autostart"
         >
-          <Setting name="staysRunning" about="Keep Troth running when its window closes" settings={settings}>
+          {background && (
             <Choice
               type="checkbox"
               label="Keep Troth running when its window closes"
-              explanation="Connections stay open, and editors and assistants keep their names. Open queries end, and their texts are kept. Without it, closing the window quits Troth."
-              checked={settings.staysRunning}
-              onChange={(staysRunning) => setSetting("staysRunning", staysRunning)}
+              explanation="Connections stay open, and editors and assistants keep their names. Open queries end, and their texts are kept. Without it, closing the window quits Troth, also one that started when you signed in."
+              checked={background.staysRunning}
+              onChange={(on) => void setStaysRunning(on)}
             />
-          </Setting>
+          )}
+          {background?.canStartAtSignIn && (
+            <Choice
+              type="checkbox"
+              label="Start Troth when I sign in"
+              explanation="Only its icon appears, without the window. If you move troth.exe, start it once from its new place."
+              checked={background.startsAtSignIn}
+              onChange={(on) => void setStartsAtSignIn(on)}
+            />
+          )}
           <p class="field-hint settings-aside">{`${whereIcon()} Click it to open this window; its menu quits Troth.`}</p>
           {props.appState.info?.platform.os === "windows" && (
             <Btn onClick={() => void invoke("showTraySettings")}>Choose which icons Windows shows…</Btn>

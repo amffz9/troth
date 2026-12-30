@@ -270,6 +270,12 @@ on a Mac), which opens the window again or quits. Windows 11 puts new icons
 behind the ^ arrow; drag Troth's out to keep it in view. To have Troth end with
 its window, turn that off in Settings > Background.
 
+**Start Troth when I sign in**, in the same place, is off until you turn it on
+(Windows only so far). Troth then starts with its icon alone; the icon, or
+starting Troth as usual, opens the window. The entry follows `troth.exe`: after
+you move it or go on with a newer one, start that once by hand. `troth
+--background` starts Troth the same way.
+
 **Connect by itself** in a connection's
 settings goes further: an editor with the plugin then also starts Troth, without
 its window, so opening the editor is all it takes. That needs a saved password,

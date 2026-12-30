@@ -101,10 +101,10 @@ export function closeTabs(tabs: Tab[]) {
  */
 export async function askToCloseWindow(ends: boolean) {
   await saveQueriesNow();
-  const closeWindow = () => void invoke("closeWindow", { ends: ends || !state.settings.staysRunning });
+  const closeWindow = () => void invoke("closeWindow", { ends });
   const unfinished = state.tabs.filter((tab): tab is QueryTab => tab.kind === "query" && isUnfinished(tab));
   if (unfinished.length) askToDiscard(unfinished, closeWindow);
-  else if (ends || !state.settings.staysRunning || knowsBackground()) closeWindow();
+  else if (ends || state.background?.staysRunning === false || knowsBackground()) closeWindow();
   else explainBackground(closeWindow);
 }
 

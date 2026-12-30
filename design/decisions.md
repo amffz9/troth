@@ -70,6 +70,10 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **Troth runs in the background, and the window is a view onto it.** Closing the window leaves Troth running, whether or not an editor uses it. Its icon, the program's own, stands in the notification area (the menu bar on a Mac) as long as it runs, also beside an open window, so there is one place to look for it; its menu opens the window or quits. The first time, the page explains this before it closes and offers to quit now and always; Settings › Background has the same choice. This is one process, not a service of the operating system: a service of its own is worth its handshake and versions only once a plugin brings its own copy (`daemon-and-native-plugins.md`, 3B).
 
+**Starting at sign-in is the user's to turn on.** Troth is a portable file, and nobody expects one to add itself to what Windows starts. The entry is a value in the user's own Run key with `--background`. Each start of the real program lets an entry that is there point to itself, so the copy used last is the one that starts; an entry is never made by that. What the user turned off in Windows' own list of startup apps counts as off.
+
+**The program keeps how it goes on without a window, not the page.** It acts on that when no page is open. "Closing the window quits Troth" therefore also counts for a Troth that started at sign-in. The page hands over once what an older Troth had it keep.
+
 **A Troth that only an editor started leaves with it.** Nobody asked for that one to stay, so it ends two minutes after the last editor or assistant has gone, unless its window was opened meanwhile.
 
 **Windows decides where the icon stands.** Windows 11 puts every new icon behind the ^ arrow, and a program is not to bring its own out. So the page says where it is, and a button opens the Windows settings for it. Windows remembers the choice for each path of `troth.exe`: a build in another folder starts behind the arrow again. On Linux the desktop has to show such icons (StatusNotifierItem); GNOME does so only with an extension, and starting Troth again opens the window there.

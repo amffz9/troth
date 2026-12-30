@@ -186,7 +186,11 @@ func TestD4SecondCopySignalsFirst(t *testing.T) {
 	name := "troth-test-" + strings.ToLower(hex.EncodeToString([]byte(time.Now().Format("150405.000")))[:12])
 	dir := t.TempDir()
 	activated := make(chan struct{}, 4)
-	instance, first, err := AcquireInstance(name, dir, func() { activated <- struct{}{} })
+	instance, first, err := AcquireInstance(name, dir, func(wish Wish) {
+		if wish == WishWindow {
+			activated <- struct{}{}
+		}
+	})
 	if err != nil || !first {
 		t.Fatalf("first copy: first=%v err=%v", first, err)
 	}
@@ -236,6 +240,9 @@ func TestD4Helper(t *testing.T) {
 		instance.Close()
 		t.Fatal("second copy acquired the slot")
 	}
+	if err := TellFirst(name, os.Getenv("TROTH_TEST_DIR"), WishWindow); err != nil {
+		t.Fatal(err)
+	}
 	t.Log("SECOND-COPY-NOT-OWNER")
 }
 
@@ -247,14 +254,14 @@ func TestD4ClosingDoesNotWaitForTheWindow(t *testing.T) {
 	asked, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	var once sync.Once
-	instance, first, err := AcquireInstance(name, dir, func() { once.Do(func() { close(asked) }); <-release })
+	instance, first, err := AcquireInstance(name, dir, func(Wish) { once.Do(func() { close(asked) }); <-release })
 	if err != nil || !first {
 		t.Fatalf("first copy: first=%v err=%v", first, err)
 	}
 	// On a busy machine the first copy can give up on a slow second one, so
 	// the second asks again, as a person would start the program again.
 	for waiting := true; waiting; {
-		if _, _, err := AcquireInstance(name, dir, nil); err != nil {
+		if err := TellFirst(name, dir, WishWindow); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -282,5 +289,8 @@ func TestD4ClosingDoesNotWaitForTheWindow(t *testing.T) {
 func TestInstanceNameChecked(t *testing.T) {
 	if _, _, err := AcquireInstance(`..\evil`, t.TempDir(), nil); err == nil {
 		t.Fatal("bad name accepted")
+	}
+	if err := TellFirst(`..\evil`, t.TempDir(), WishWindow); err == nil {
+		t.Fatal("bad name accepted by TellFirst")
 	}
 }

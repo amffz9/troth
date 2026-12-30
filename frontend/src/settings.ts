@@ -19,8 +19,6 @@ export interface Settings {
   fullNames: boolean;
   /** Asks the releases page once a day whether a newer Troth exists. */
   checkUpdates: boolean;
-  /** Troth goes on in the background when its window closes (background.go). */
-  staysRunning: boolean;
 }
 
 /** The choices of a setting that has more than two, in the order they are offered. */
@@ -41,7 +39,6 @@ export const defaultSettings: Settings = {
   wrapSource: false,
   fullNames: false,
   checkUpdates: true,
-  staysRunning: true,
 };
 
 const STORED_AS = "settings";
@@ -57,7 +54,6 @@ export function restoreSettings() {
     if (typeof stored.wrapSource === "boolean") settings.wrapSource = stored.wrapSource;
     if (typeof stored.fullNames === "boolean") settings.fullNames = stored.fullNames;
     if (typeof stored.checkUpdates === "boolean") settings.checkUpdates = stored.checkUpdates;
-    if (typeof stored.staysRunning === "boolean") settings.staysRunning = stored.staysRunning;
   }
   state.settings = settings;
   showTheme();

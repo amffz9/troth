@@ -28,6 +28,9 @@ type Services struct {
 	// ShowTraySettings opens the system's settings of the notification area.
 	// Nil without a desktop window.
 	ShowTraySettings func() error
+	// Background and SignIn are for bridge_background.go.
+	Background BackgroundSettings
+	SignIn     SignIn
 	// Log receives a call that failed inside the program (panic.go). Never
 	// what a server or the user wrote.
 	Log *slog.Logger
@@ -74,6 +77,12 @@ func (b *Bridge) Attach(s Services) {
 	}
 	if s.ShowTraySettings != nil {
 		b.services.ShowTraySettings = s.ShowTraySettings
+	}
+	if s.Background != nil {
+		b.services.Background = s.Background
+	}
+	if s.SignIn != nil {
+		b.services.SignIn = s.SignIn
 	}
 	if s.Log != nil {
 		b.services.Log = s.Log

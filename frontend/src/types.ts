@@ -394,6 +394,16 @@ export interface Info {
   goVersion?: string;
 }
 
+/** How Troth goes on without its window (internal/shell/bridge_background.go). */
+export interface BackgroundChoices {
+  staysRunning: boolean;
+  /** False until the user has chosen. */
+  staysRunningChosen: boolean;
+  startsAtSignIn: boolean;
+  /** False where the system has no such entry, and in the demo. */
+  canStartAtSignIn: boolean;
+}
+
 /** What a check for a newer version found (internal/update). */
 export interface UpdateStatus {
   current: string;

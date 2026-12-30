@@ -106,8 +106,11 @@ func (b *Bridge) windowClosed() {
 }
 
 // staysRunning reports whether the user lets the program go on without its
-// window.
+// window: nobody asked to quit now, nor chose to quit with every window.
 func (b *Bridge) staysRunning() bool {
+	if !b.background().StaysRunning {
+		return false
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return !b.endsWithWindow

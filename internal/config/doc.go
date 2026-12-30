@@ -15,6 +15,7 @@
 //     anywhere else is an error.
 //   - The texts of query tabs are in queries.json, unless the user turned that
 //     off; then no file holds any of them. Damage there stops nothing.
+//   - Whether Troth goes on when its window closes is in background.json.
 //   - A password is never stored here, and an error about a damaged file never
 //     quotes its content.
 //

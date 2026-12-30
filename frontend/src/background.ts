@@ -1,11 +1,13 @@
 // Troth goes on in the background when its window closes (background.go). The
 // first time, that is said before the window closes, with the way to have it
-// otherwise; later the window just closes.
-import { invoke } from "./bridge";
+// otherwise; later the window just closes. The program keeps these choices, for
+// it acts on them when no window is open.
+import { invoke, type Reply } from "./bridge";
+import { sayError } from "./messages";
 import { ask } from "./questions";
-import { setSetting } from "./settings";
-import { state } from "./store";
+import { changed, state } from "./store";
 import { load, save } from "./storage";
+import type { BackgroundChoices } from "./types";
 
 const STORED_AS = "knows-background";
 
@@ -28,8 +30,7 @@ export function explainBackground(closeWindow: () => void) {
     answer: {
       label: "Quit now and always",
       run: () => {
-        setSetting("staysRunning", false);
-        answered();
+        void setStaysRunning(false).then(answered);
       },
     },
     stillOpen: () => true,
@@ -46,4 +47,26 @@ export function whereIcon(): string {
     default:
       return "Troth's icon is in the panel, if your desktop shows such icons; starting Troth again also opens its window.";
   }
+}
+
+export const setStaysRunning = (on: boolean) => choose("setStaysRunning", on);
+export const setStartsAtSignIn = (on: boolean) => choose("setStartsAtSignIn", on);
+
+async function choose(method: string, on: boolean) {
+  const reply: Reply<BackgroundChoices> = await invoke<BackgroundChoices>(method, { on });
+  if (reply.value) state.background = reply.value;
+  if (reply.error) sayError(reply.error, "background");
+  changed();
+}
+
+/** Takes what the program says, and hands over what an older Troth had this window keep. */
+export function takeBackground(choices: BackgroundChoices) {
+  state.background = choices;
+  if (!choices.staysRunningChosen && endedWithWindowBefore()) void setStaysRunning(false);
+}
+
+/** Whether the user had chosen, among the window's own settings, that closing the window quits Troth. */
+function endedWithWindowBefore(): boolean {
+  const stored = load("settings") as { staysRunning?: unknown } | null;
+  return stored?.staysRunning === false;
 }

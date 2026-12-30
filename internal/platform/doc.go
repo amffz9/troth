@@ -9,8 +9,10 @@
 //     made readable only by the current user.
 //   - credentials.go: passwords in the system credential store, keyed by
 //     connection profile, with a clear answer when no store is available.
-//   - instance.go: one running copy per user; a second copy brings the first
-//     window forward and exits.
+//   - instance.go: one running copy per user; a second copy tells the first
+//     what is wanted, such as its window, and exits.
+//   - signin.go, signin_windows.go, signin_other.go: starting when the user
+//     signs in.
 //   - folders_windows.go, folders_darwin.go, folders_linux.go: where the
 //     folders are, and the shortcut modifier, per system.
 //   - private_windows.go, private_unix.go, owner_unix.go: restricting a folder
