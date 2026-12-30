@@ -203,6 +203,9 @@ func (a *answer) schemasOf(database *Database) {
 func (a *answer) databases(rank float64, end string) {
 	for i := range a.catalog.Databases {
 		database := &a.catalog.Databases[i]
+		if database.Name == "" {
+			continue // a text read with no database at hand
+		}
 		if database.Refused != "" && !database.Own {
 			a.leaveOut(database.Name, database.Refused)
 			continue

@@ -43,6 +43,10 @@ func TestCompletionWithoutNamesInSQL(t *testing.T) {
 	if got := labelsWithoutNames("sql", "SELECT CAST(a AS dateti|"); !slices.Contains(got, "datetime2") {
 		t.Errorf("data types: %v", got)
 	}
+	// Nor is the place of the missing database offered, which has no name.
+	if got := labelsWithoutNames("sql", "SELECT * FROM |"); slices.Contains(got, "") {
+		t.Errorf("a suggestion without a name: %q", got)
+	}
 	// No names are made up: after a qualifier nothing is known.
 	if got := labelsWithoutNames("sql", "SELECT o.| FROM Orders o"); len(got) != 0 {
 		t.Errorf("after a qualifier: %v", got)
