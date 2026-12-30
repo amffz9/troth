@@ -107,6 +107,8 @@ async function main(): Promise<void> {
     app = spawn(exe, ['--demo'], { env, stdio: 'ignore' });
     app.on('exit', (code) => console.log('troth --demo exited', code));
     await new Promise((r) => setTimeout(r, 4000));
+    // A second Troth only shows the window of the first and ends.
+    if (app.exitCode === 0) throw new Error('troth --demo ended at once. Is "Troth (demo data)" open already? Close it, then run the tests again.');
     if (app.exitCode !== null) throw new Error('troth --demo did not stay running (exit ' + app.exitCode + ')');
 
     const { exe: vscodeExe, which } = await vscodeExecutable();

@@ -1,6 +1,7 @@
 import java.util.Properties
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -83,7 +84,8 @@ val buildHelpers = tasks.register<Exec>("buildHelpers") {
     outputs.dir(helpers)
     outputs.upToDateWhen { false } // Go knows what changed; Gradle is not told
 }
-tasks.prepareSandbox {
+// The one that is packed, and that of runIde. The tests bring their own program.
+tasks.withType<PrepareSandboxTask>().matching { it.name == "prepareSandbox" || it.name.startsWith("prepareSandbox_runIde") }.configureEach {
     from(buildHelpers) { into(pluginName.map { "$it/bin" }) }
 }
 
