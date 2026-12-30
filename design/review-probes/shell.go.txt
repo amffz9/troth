@@ -1,0 +1,20 @@
+package shell
+
+import (
+	"context"
+	"testing"
+	"troth/internal/api"
+)
+
+func TestArchitectureEarlyPreview(t *testing.T) {
+	b := NewBridge(&recorder{}, Info{})
+	defer b.Close()
+	editors := &subscribedEditors{recorder: &recorder{}}
+	b.Attach(Services{Editors: editors})
+	editors.open(api.EditorOpen{Kind: api.EditorOpenPreview, Preview: &api.EditorPreview{Text: "SELECT 1"}})
+	first := b.Events(context.Background(), 9007199254740991, 0)
+	second := b.Events(context.Background(), first.Seq, 0)
+	if len(first.Events)+len(second.Events) == 0 {
+		t.Fatalf("preview lost on initial poll: seq=%d reset=%v", first.Seq, first.Reset)
+	}
+}

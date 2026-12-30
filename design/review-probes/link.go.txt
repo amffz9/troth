@@ -1,0 +1,35 @@
+package link
+
+import (
+	"errors"
+	"io"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type failingWrite struct{ *io.PipeReader }
+
+func (c failingWrite) Write(p []byte) (int, error) { return 0, errors.New("simulated write failure") }
+func TestArchitectureWriteFailure(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	var n atomic.Int32
+	dialed := make(chan struct{}, 20)
+	e, _ := startProxy(t, ProxyConfig{Retry: 10 * time.Millisecond, Dial: func() (io.ReadWriteCloser, error) {
+		count := n.Add(1)
+		dialed <- struct{}{}
+		if count == 1 {
+			return failingWrite{r}, nil
+		}
+		return nil, errors.New("retry")
+	}})
+	<-dialed
+	e.call("initialize", initParams(false), nil)
+	e.notify("initialized", map[string]any{})
+	select {
+	case <-dialed:
+	case <-time.After(400 * time.Millisecond):
+		t.Fatalf("no retry after failed write, attempts=%d", n.Load())
+	}
+}

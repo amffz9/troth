@@ -32,6 +32,19 @@ For a release build without a console window:
 go build -trimpath -tags production -ldflags "-H=windowsgui" -o troth.exe ./cmd/troth
 ```
 
+For local Windows development, use `./build-local.ps1 -Dev` to refresh
+`dist/dev/troth.exe`, the shared normal build. Close that copy before
+rebuilding it. Launching this normal build records its path for editor helpers.
+
+For parallel manual testing, run `$demo = ./build-local.ps1` and then
+`& $demo` in PowerShell. Each invocation builds a demo under
+`dist/agents/<id>/` with separate settings, logs and instance name. Keep the
+printed path or the variable to reuse that same build. For an isolated editor
+profile, point its Troth executable setting at that exact file. Its `editor`
+and `mcp` subcommands automatically use the matching demo. This build uses
+the embedded `frontend/dist`, so rebuild the frontend first after UI edits.
+The normal release and integration test commands remain unchanged.
+
 macOS and Linux, with cgo off:
 
 ```
