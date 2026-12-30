@@ -74,16 +74,28 @@ export function refreshCurrent() {
 export const ABOUT_SECTION = "settings-about";
 
 /** The settings, at what Troth says about itself. */
-export function openAbout() {
+export const openAbout = () => showSettings(() => document.getElementById(ABOUT_SECTION));
+
+/**
+ * Opens the settings at one of their parts, chosen once they are drawn, and
+ * moves the focus there. A search that hides the part is cleared first.
+ */
+export function showSettings(choose: () => HTMLElement | null | undefined) {
   openSettings();
-  // The page is drawn after this call returns, so the section is not there yet.
+  if (choose()?.closest("[hidden]")) searchSettings("");
+  // The page is drawn after this call returns, so the part may not be there yet.
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
-      const section = document.getElementById(ABOUT_SECTION);
-      section?.focus({ preventScroll: true });
-      section?.scrollIntoView({ block: "start" });
+      const part = choose();
+      part?.focus({ preventScroll: true });
+      (part?.closest("section") ?? part)?.scrollIntoView({ block: "start" });
     }),
   );
+}
+
+export function searchSettings(text: string) {
+  state.settingsSearch = text;
+  changed();
 }
 
 export function openSettings() {

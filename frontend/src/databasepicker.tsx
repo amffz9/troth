@@ -271,6 +271,7 @@ function ConnectionDatabases(props: {
             key={database.id}
             type="button"
             class="picker-row"
+            aria-label={`${vis(database.name)}, ${vis(profile.label)}`}
             aria-current={isChosen}
             onClick={() => props.onPick(database)}
           >

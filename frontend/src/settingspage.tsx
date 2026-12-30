@@ -11,7 +11,7 @@ import { defaultSettings, densities, setSetting, themes, type Settings } from ".
 import { SettingsSearch } from "./settingssearch";
 import type { State } from "./store";
 import { Btn } from "./ui";
-import { ABOUT_SECTION } from "./windowactions";
+import { ABOUT_SECTION, showSettings } from "./windowactions";
 import "./styles/settings.css";
 
 const sections: Array<{ id: string; label: string; icon: IconName }> = [
@@ -21,6 +21,13 @@ const sections: Array<{ id: string; label: string; icon: IconName }> = [
   { id: "settings-editors", label: "Editors", icon: "plug" },
   { id: ABOUT_SECTION, label: "About", icon: "info" },
 ];
+
+/** How Troth comes, in the words the page has for it: "Same as the system", "on". */
+function standardWords(name: keyof Settings): string {
+  const standard = defaultSettings[name];
+  if (typeof standard === "boolean") return standard ? "on" : "off";
+  return [...themes, ...densities].find(({ value }) => value === standard)?.label ?? standard;
+}
 
 /** A setting with, once it differs from how Troth comes, the way back to that. */
 function Setting(props: {
@@ -36,10 +43,10 @@ function Setting(props: {
       {props.settings[name] !== defaultSettings[name] && (
         <Btn
           about={props.about}
-          title="Back to how Troth comes"
+          title="How Troth comes"
           onClick={() => setSetting(name, defaultSettings[name])}
         >
-          Put back
+          {`Reset to ${standardWords(name)}`}
         </Btn>
       )}
     </div>
@@ -51,7 +58,7 @@ export function SettingsPage(props: { appState: State }) {
   const page = useRef<HTMLDivElement>(null);
   return (
     <div class="page settings-page" ref={page}>
-      <SettingsSearch page={page} />
+      <SettingsSearch page={page} sought={props.appState.settingsSearch} />
       <nav class="settings-nav" aria-label="Settings sections">
         {sections.map(({ id, label, icon }) => (
           <a
@@ -60,9 +67,7 @@ export function SettingsPage(props: { appState: State }) {
             href={`#${id}`}
             onClick={(event) => {
               event.preventDefault();
-              const section = document.getElementById(id);
-              section?.focus({ preventScroll: true });
-              section?.scrollIntoView({ block: "start" });
+              showSettings(() => document.getElementById(id));
             }}
           >
             <Icon name={icon} />

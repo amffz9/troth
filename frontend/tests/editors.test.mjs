@@ -111,6 +111,11 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
 
   it("lists only some of many databases, finds the others, and goes through them by keyboard", async () => {
     await openPicker(reports);
+    // Two databases of the same name are told apart by their connection.
+    assert.match(
+      await page.eval(`${picker(reports)}.querySelector('.picker-row').ariaLabel`),
+      /^\S.*, \S.*$/,
+    );
     const rows = () => page.eval(`${picker(reports)}.querySelectorAll('.picker-row').length`);
     assert.ok((await rows()) <= 60, "too many rows at once");
     assert.match(await page.eval(`${picker(reports)}.textContent`), /\d+ more\. Type a part of the name/);

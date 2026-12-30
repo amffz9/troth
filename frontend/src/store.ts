@@ -236,6 +236,8 @@ export interface State {
   mcp: { view?: MCPState; error?: string };
   /** The folders editors asked to use and those approved, as the program last said. See editorActions.ts. */
   editors: { view?: EditorsView; error?: string };
+  /** What is typed in the search of the settings. See settingssearch.tsx. */
+  settingsSearch: string;
   /** Requests whose notice was put away with "Later"; a new request brings it back. */
   editorRequestsSeen: Set<string>;
 }
@@ -274,6 +276,7 @@ export const state: State = {
   awaited: new Set(),
   mcp: {},
   editors: {},
+  settingsSearch: "",
   editorRequestsSeen: new Set(),
 };
 

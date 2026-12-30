@@ -10,7 +10,7 @@ import { placeName } from "./places";
 import { changed, state } from "./store";
 import type { DatabaseView, MCPDatabase, MCPState } from "./types";
 import { waitFor } from "./waits";
-import { openSettings } from "./windowactions";
+import { showSettings } from "./windowactions";
 
 /** Counts fetches, so that an older answer never replaces a newer one. */
 let fetches = 0;
@@ -99,6 +99,5 @@ export function assistantsItem(profile: string, database: DatabaseView): MenuIte
 
 /** Opens the settings at the section about assistants. */
 export function openAssistantSettings() {
-  openSettings();
-  requestAnimationFrame(() => document.getElementById("mcp-enabled")?.focus());
+  showSettings(() => document.getElementById("mcp-enabled"));
 }

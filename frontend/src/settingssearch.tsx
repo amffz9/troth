@@ -3,14 +3,14 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { TextField } from "./formfields";
-import { SETTINGS_SEARCH } from "./windowactions";
+import { searchSettings, SETTINGS_SEARCH } from "./windowactions";
 import { counted } from "./words";
 
 /** The name of the marks in the style sheet, shared with the search of a text (findbar.tsx). */
 const MARK = "found";
 
-export function SettingsSearch(props: { page: RefObject<HTMLElement | null> }) {
-  const [sought, setSought] = useState("");
+export function SettingsSearch(props: { page: RefObject<HTMLElement | null>; sought: string }) {
+  const { sought } = props;
   const [found, setFound] = useState(0);
   const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
 
@@ -23,8 +23,14 @@ export function SettingsSearch(props: { page: RefObject<HTMLElement | null> }) {
     again.observe(page, { childList: true, characterData: true, subtree: true });
     return () => again.disconnect();
   }, [sought]);
-  // Leaving the settings takes the marks with it.
-  useEffect(() => () => void CSS.highlights.delete(MARK), []);
+  // Leaving the settings ends the search and takes the marks with it.
+  useEffect(
+    () => () => {
+      CSS.highlights.delete(MARK);
+      searchSettings("");
+    },
+    [],
+  );
 
   return (
     <search
@@ -32,10 +38,10 @@ export function SettingsSearch(props: { page: RefObject<HTMLElement | null> }) {
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !sought) return;
         event.stopPropagation();
-        setSought("");
+        searchSettings("");
       }}
     >
-      <TextField id={SETTINGS_SEARCH} label="Find a setting" value={sought} onInput={setSought} />
+      <TextField id={SETTINGS_SEARCH} label="Find a setting" value={sought} onInput={searchSettings} />
       <p class="field-hint" role="status">
         {!words.length
           ? ""

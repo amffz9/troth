@@ -172,12 +172,43 @@ describe("The settings page", { skip }, () => {
     await page.press("Escape");
   });
 
+  it("shows the section a link names, also when the search hides it", async () => {
+    const search = `document.getElementById('settings-search')`;
+    const press = (label) =>
+      page.eval(
+        `[...document.querySelectorAll('.settings-nav a')].find(a => a.textContent === '${label}').click()`,
+      );
+    const goesTo = (id) => page.waitFor(`document.activeElement?.id === '${id}'`, 3000, id);
+    for (const words of ["dark mode", "xyzzy"]) {
+      await page.eval(`${search}.focus()`);
+      await page.type(words);
+      await page.waitFor(`document.getElementById('settings-editors').hidden`);
+      await press("Editors");
+      await goesTo("settings-editors");
+      assert.equal(await page.eval(`${search}.value`), "");
+      assert.ok((await shown()).includes("Editors"));
+    }
+    // A search that shows the section stays, and the keyboard does the same as the mouse.
+    await page.eval(`${search}.focus()`);
+    await page.type("dark mode");
+    await page.waitFor(`document.getElementById('settings-editors').hidden`);
+    await press("Appearance");
+    await goesTo("settings-appearance");
+    assert.equal(await page.eval(`${search}.value`), "dark mode");
+    await page.eval(
+      `[...document.querySelectorAll('.settings-nav a')].find(a => a.textContent === 'About').focus()`,
+    );
+    await page.press("Enter");
+    await goesTo("settings-about");
+    assert.equal(await page.eval(`${search}.value`), "");
+  });
+
   it("marks what was changed, and puts it back", async () => {
     const back = `[...document.querySelectorAll('.setting .btn')]`;
     assert.equal(await page.eval(`${back}.length`), 0);
     await page.eval(`document.querySelector('.settings-page input[value=compact]').click()`);
     await page.waitFor(`${back}.length === 1`, 3000, "the way back");
-    assert.equal(await page.eval(`${back}[0].ariaLabel`), "Put back: Interface spacing");
+    assert.equal(await page.eval(`${back}[0].ariaLabel`), "Reset to Roomy: Interface spacing");
     await page.eval(`${back}[0].click()`);
     await page.waitFor(`${back}.length === 0 && document.documentElement.dataset.density === 'roomy'`);
   });

@@ -19,7 +19,7 @@ import type {
   EditorTarget,
 } from "./types";
 import { waitFor } from "./waits";
-import { openSettings } from "./windowactions";
+import { showSettings } from "./windowactions";
 
 /** Counts fetches, so that an older answer never replaces a newer one. */
 let fetches = 0;
@@ -169,11 +169,9 @@ export async function reviewRules(grant: EditorGrant) {
 
 /** Opens the settings at the section about editors. */
 export function openEditorSettings() {
-  openSettings();
-  requestAnimationFrame(() => {
-    const section = document.getElementById("editors");
-    section?.scrollIntoView({ block: "start" });
-    (section?.querySelector<HTMLElement>(".picker-button") ?? section)?.focus();
+  showSettings(() => {
+    const editors = document.getElementById("editors");
+    return editors?.querySelector<HTMLElement>(".picker-button") ?? editors;
   });
 }
 
