@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"sync"
@@ -21,7 +22,7 @@ type Desktop struct {
 
 	mu        sync.Mutex
 	open      *openWindow // nil while there is none
-	isWanted  bool        // it was asked for while the last one was closing
+	isWanted  bool        // it was asked for while the last one was ending
 	quitAsked bool        // the user wants to end the program, not only the window
 	isEnding  bool        // the program ends; no window opens any more
 	wasOpened bool        // there has been a window
@@ -81,10 +82,14 @@ func (d *Desktop) Show() {
 		return
 	}
 	if open := d.open; open != nil {
-		d.isWanted = open.isClosing
+		d.isWanted = open.isClosing || open.link.hasEnded() // closed opens the next one
+		isWanted := d.isWanted
 		d.mu.Unlock()
-		if !open.isClosing {
-			_, _ = open.link.ask(context.Background(), askComeForward, nil)
+		if isWanted {
+			return
+		}
+		if _, err := open.link.ask(context.Background(), askComeForward, nil); errors.Is(err, errLinkEnded) {
+			d.Show() // it ended before it came forward
 		}
 		return
 	}
@@ -154,8 +159,15 @@ func (d *Desktop) answersFor(open *openWindow) map[string]answerer {
 	}
 }
 
-// mayClose decides about a window that is to close.
+// mayClose decides about a window that is to close. A permission stands: the
+// window asks also when the program has just told it to close.
 func (d *Desktop) mayClose(open *openWindow) bool {
+	d.mu.Lock()
+	isClosing := open.isClosing
+	d.mu.Unlock()
+	if isClosing {
+		return true
+	}
 	may := d.bridge.mayClose(false)
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -175,8 +187,11 @@ func (d *Desktop) leaves(open *openWindow) {
 	}
 }
 
-// close lets a window close that the page or MayQuit has agreed to.
+// close closes a window that the page has agreed to close.
 func (d *Desktop) close(open *openWindow) {
+	d.mu.Lock()
+	d.leaves(open)
+	d.mu.Unlock()
 	_, _ = open.link.ask(context.Background(), askClose, nil)
 }
 
@@ -186,18 +201,23 @@ func (d *Desktop) close(open *openWindow) {
 func (d *Desktop) MayQuit() bool {
 	d.mu.Lock()
 	open := d.open
+	d.quitAsked = open != nil
+	d.isEnding = open == nil
+	d.mu.Unlock()
 	if open == nil {
-		d.isEnding = true
-		d.mu.Unlock()
 		return true
 	}
-	d.quitAsked = true
-	d.mu.Unlock()
-	if d.bridge.mayClose(true) {
-		d.mu.Lock()
+	mayClose := d.bridge.mayClose(true)
+
+	d.mu.Lock()
+	hasChanged := d.open != open
+	if !hasChanged && (mayClose || open.link.hasEnded()) { // one that crashed answers nothing
 		d.leaves(open)
-		d.mu.Unlock()
 		go d.close(open)
+	}
+	d.mu.Unlock()
+	if hasChanged { // it ended while the page was asked
+		return d.MayQuit()
 	}
 	return false
 }
@@ -214,14 +234,17 @@ func (d *Desktop) closed(open *openWindow) {
 	d.mu.Lock()
 	d.open = nil
 	d.isEnding = open.isClosing && (d.quitAsked || !d.bridge.staysRunning())
-	isEnding, isWanted := d.isEnding, d.isWanted
+	isEnding, isWanted, wasClosing := d.isEnding, d.isWanted, open.isClosing
 	d.isWanted = false
 	d.mu.Unlock()
 	switch {
 	case isEnding:
 		d.options.Quit()
-	case !open.isClosing:
+	case !wasClosing:
 		d.options.Logger.Error("The window ended by itself.")
+		if isWanted {
+			d.Show()
+		}
 		d.options.Tell(windowEnded)
 	case isWanted:
 		d.Show()

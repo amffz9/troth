@@ -201,6 +201,8 @@ export interface State {
   active: string | null;
   /** Open tabs, the one used last first. See trail.ts. */
   recent: Tab[];
+  /** The changes of structure that are being made now, also of a tab that was closed meanwhile. */
+  runningChanges: Set<ChangeTab>;
   /** What was open before and after, for Back and Forward. See trail.ts. */
   trail: { steps: Tab[]; at: number };
   /** Closed tabs and where they were, the last one closed at the end. */
@@ -261,6 +263,7 @@ export const state: State = {
   tabs: [],
   active: null,
   recent: [],
+  runningChanges: new Set(),
   trail: { steps: [], at: -1 },
   closed: [],
   closedQueries: [],

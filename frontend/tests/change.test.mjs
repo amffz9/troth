@@ -3,7 +3,16 @@
 // structure, so the page of the table shows the result.
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { command, expandBilling, isOpen, openRow, pressButton, session, skip } from "./scene.mjs";
+import {
+  command,
+  expandBilling,
+  isOpen,
+  openRow,
+  pressButton,
+  requestToClose,
+  session,
+  skip,
+} from "./scene.mjs";
 import { textIn } from "./queryscene.mjs";
 
 /** A fresh window before all tests of a group, closed after them. The clipboard is the test's own. */
@@ -256,6 +265,29 @@ describe("A lost structure change reply", { skip }, () => {
     assert.match(await page.text(".dock"), /Plan again/);
     assert.equal(await page.eval("!!document.querySelector('.change-confirm')"), false);
     assert.equal((await wire.calls("runPlan")).length, 1);
+  });
+});
+
+describe("Closing the window while a change is being made", { skip }, () => {
+  let page, wire;
+  eachFresh((started) => ({ page, wire } = started));
+  it("asks first", async () => {
+    await expandBilling(page);
+    await command(page, "New table…", "Billing");
+    await page.waitFor("document.getElementById('chg-columns-0-name')");
+    await fill(page, "chg-name", "SlowTable");
+    await fill(page, "chg-columns-0-name", "Id");
+    await fill(page, "chg-columns-0-type", "int");
+    await pressButton(page, ".dock button", "Review the change");
+    await page.waitFor(isReviewed);
+    await wire.hold("runPlan");
+    await confirmChange(page, "Create a table");
+    await wire.waitForHeld();
+    await requestToClose(page);
+    await page.waitFor(`document.querySelector('.question')?.textContent.includes('a change is being made')`);
+    assert.deepEqual(await wire.calls("closeWindow"), []);
+    await pressButton(page, ".question .btn", "Stop and close");
+    await page.waitFor(`window.__wire.calls.some(call => call.method === 'closeWindow')`);
   });
 });
 

@@ -106,3 +106,25 @@ func TestLinkEndsWithTheOtherSide(t *testing.T) {
 		}
 	}
 }
+
+// A side that has stopped reading holds up nobody who gives up waiting.
+func TestLinkGivesUpOnASideThatDoesNotRead(t *testing.T) {
+	_, nobodyReads := io.Pipe()
+	defer nobodyReads.Close()
+	a := newLink(nobodyReads, nil)
+	defer a.end()
+	for range 2 { // the second question waits behind the first
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		gaveUp := make(chan error, 1)
+		go func() { _, err := a.ask(ctx, "echo", nil); gaveUp <- err }()
+		select {
+		case err := <-gaveUp:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal(err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("the question waits for ever")
+		}
+	}
+}

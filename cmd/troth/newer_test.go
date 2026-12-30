@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +53,7 @@ func TestTakingOver(t *testing.T) {
 			heard := make(chan platform.Wish, 4)
 			running, first, err := platform.AcquireInstance(name, dir, func(wish platform.Wish) {
 				heard <- wish
-				if wish == platform.WishQuit {
+				if wish == platform.WishQuit("first") {
 					running.Close()
 				}
 			})
@@ -60,7 +62,7 @@ func TestTakingOver(t *testing.T) {
 			}
 			defer running.Close()
 			if test.running != nil {
-				stop, err := sayRunning(dir, *test.running)
+				stop, err := sayRunning(dir, runningCopy{*test.running, "first"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -115,4 +117,53 @@ func TestTakingOverFromOneThatEnds(t *testing.T) {
 		t.Fatalf("%v, %v", inst, err)
 	}
 	inst.Close()
+}
+
+// Only the copy that the user was asked about ends. If another has taken its
+// place meanwhile, or had not written down yet what it is, that is compared anew.
+func TestTakingOverAsksAboutTheCopyThatRuns(t *testing.T) {
+	dir, name := t.TempDir(), unusedInstanceName()
+	own := build{Version: "0.8.0"}
+	if _, err := sayRunning(dir, runningCopy{build{Version: "0.7.0"}, "crashed"}); err != nil {
+		t.Fatal(err)
+	}
+	running, _, err := platform.AcquireInstance(name, dir, func(wish platform.Wish) {
+		if wish == platform.WishQuit("running") {
+			t.Error("a copy as new as the second was told to end")
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer running.Close()
+	second := secondCopy{name: name, configDir: dir, own: own, tell: func(message string) { t.Error(message) },
+		ask: func(string) bool {
+			_, err := sayRunning(dir, runningCopy{own, "running"})
+			return err == nil
+		}}
+	if inst, err := second.takeOver(); inst != nil || err != nil {
+		t.Fatalf("%v, %v", inst, err)
+	}
+}
+
+// What is half written is read again.
+func TestTakingOverWaitsForWhatRuns(t *testing.T) {
+	dir, name := t.TempDir(), unusedInstanceName()
+	path := filepath.Join(dir, runningFile)
+	if err := os.WriteFile(path, []byte(`{"version":"0.`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	running, _, err := platform.AcquireInstance(name, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer running.Close()
+	time.AfterFunc(200*time.Millisecond, func() { _, _ = sayRunning(dir, runningCopy{build{Version: "0.7.0"}, "first"}) })
+	var asked string
+	second := secondCopy{name: name, configDir: dir, own: build{Version: "0.8.0"},
+		tell: func(message string) { t.Error(message) },
+		ask:  func(question string) bool { asked = question; return false }}
+	if _, err := second.takeOver(); err != nil || !strings.Contains(asked, "0.7.0") {
+		t.Fatalf("asked %q, %v", asked, err)
+	}
 }

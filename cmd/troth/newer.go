@@ -1,9 +1,9 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -33,6 +33,16 @@ func thisBuild() build {
 	return build{Version: info.Version, CommitTime: info.CommitTime}
 }
 
+// runningCopy is what runningFile holds.
+type runningCopy struct {
+	build
+	// ID is another one each time Troth starts. A copy that crashed leaves its
+	// file behind, and by this the next is not taken for it.
+	ID string `json:"id"`
+}
+
+func thisCopy() runningCopy { return runningCopy{build: thisBuild(), ID: rand.Text()} }
+
 // newerThan compares the versions, and for the same version the commits: main
 // carries the number of the release that is being prepared.
 func (b build) newerThan(other build) bool {
@@ -44,9 +54,9 @@ func (b build) newerThan(other build) bool {
 	return ownErr == nil && othersErr == nil && own.After(others)
 }
 
-// sayRunning writes down that this build runs, until the returned function is
+// sayRunning writes down that this copy runs, until the returned function is
 // called.
-func sayRunning(configDir string, running build) (stop func(), err error) {
+func sayRunning(configDir string, running runningCopy) (stop func(), err error) {
 	path := filepath.Join(configDir, runningFile)
 	data, err := json.Marshal(running)
 	if err != nil {
@@ -55,16 +65,14 @@ func sayRunning(configDir string, running build) (stop func(), err error) {
 	return func() { _ = os.Remove(path) }, os.WriteFile(path, data, 0o600)
 }
 
-// whatRuns reads what sayRunning wrote.
-func whatRuns(configDir string) (running build, isKnown bool, err error) {
+// whatRuns reads what sayRunning wrote. It is not known while that is only
+// half written.
+func whatRuns(configDir string) (running runningCopy, isKnown bool) {
 	data, err := os.ReadFile(filepath.Join(configDir, runningFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return build{}, false, nil
-	}
 	if err != nil {
-		return build{}, false, err
+		return runningCopy{}, false
 	}
-	return running, true, json.Unmarshal(data, &running)
+	return running, json.Unmarshal(data, &running) == nil
 }
 
 const (
@@ -89,31 +97,32 @@ type secondCopy struct {
 // returns the slot it had. Without an instance and an error, the running copy
 // is to go on.
 func (c secondCopy) takeOver() (*platform.Instance, error) {
-	running, isKnown := build{}, false
+	running, isKnown := runningCopy{}, false
 	for deadline := time.Now().Add(saysWithin); !isKnown && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if inst, first, err := platform.AcquireInstance(c.name, c.configDir, c.onWish); err != nil || first {
 			return inst, err // the other one has just ended
 		}
-		var err error
-		if running, isKnown, err = whatRuns(c.configDir); err != nil {
-			return nil, nil // it cannot be told which is newer
-		}
+		running, isKnown = whatRuns(c.configDir)
 	}
 	if !isKnown {
 		c.tell("An older Troth is running, so this one (" + c.own.Version + ") does not start.\n\n" +
 			"To go on with this one, quit the older from its icon by the clock, then start this one again.")
 		return nil, nil
 	}
-	if !c.own.newerThan(running) || !c.ask(takeOverQuestion(c.own, running)) {
+	if !c.own.newerThan(running.build) || !c.ask(takeOverQuestion(c.own, running.build)) {
 		return nil, nil
 	}
 	platform.LetOthersComeForward() // it may have to ask something
-	if err := platform.TellFirst(c.name, c.configDir, platform.WishQuit); err != nil {
-		return nil, err
-	}
+	isAsked := false
 	for deadline := time.Now().Add(endsWithin); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		if inst, first, err := platform.AcquireInstance(c.name, c.configDir, c.onWish); err != nil || first {
 			return inst, err
+		}
+		if now, isKnown := whatRuns(c.configDir); isKnown && now.ID != running.ID {
+			return c.takeOver() // the user was asked about another one
+		}
+		if !isAsked {
+			isAsked = platform.TellFirst(c.name, c.configDir, platform.WishQuit(running.ID)) == nil
 		}
 	}
 	return nil, errors.New("the older Troth is still running; quit it from its icon, then start this one again")

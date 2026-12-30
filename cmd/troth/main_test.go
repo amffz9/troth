@@ -400,7 +400,23 @@ func settingsApart(t *testing.T) []string {
 			env = append(env, entry)
 		}
 	}
-	return append(env, "AppData="+t.TempDir())
+	return append(env, "AppData="+webViewFolder(t))
+}
+
+// webViewFolder is a folder that goes with the test, as t.TempDir is. The web
+// view's processes write to it for a moment after Troth has ended.
+func webViewFolder(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "troth-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if !waitUntil(10*time.Second, func() bool { return os.RemoveAll(dir) == nil }) {
+			t.Logf("%s could not be removed", dir)
+		}
+	})
+	return dir
 }
 
 // TestStartedAtSignIn starts Troth as its sign-in entry does: without a

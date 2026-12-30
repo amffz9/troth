@@ -33,12 +33,12 @@ func (b *Bridge) mayClose(ends bool) bool {
 	if confirmed || !canAnswer {
 		return true
 	}
-	if !b.hasUnfinishedQuery() {
+	if !b.hasUnfinishedWork() {
 		time.AfterFunc(savesWithin, func() {
 			b.mu.Lock()
 			isUnanswered := b.closeNumber == number
 			b.mu.Unlock()
-			if isUnanswered && !b.hasUnfinishedQuery() {
+			if isUnanswered && !b.hasUnfinishedWork() {
 				b.closeWindow() // also when the page is stuck
 			}
 		})
@@ -54,13 +54,27 @@ func (b *Bridge) mayAsk() bool {
 	return !b.windowGone && (b.listening > 0 || time.Since(b.listened) < listensWithin)
 }
 
-func (b *Bridge) hasUnfinishedQuery() bool {
+// hasUnfinishedWork reports whether closing would undo or stop something.
+func (b *Bridge) hasUnfinishedWork() bool {
+	b.mu.Lock()
+	isChanging := b.changesRunning > 0
+	b.mu.Unlock()
+	if isChanging {
+		return true
+	}
 	for _, query := range b.core.Queries(context.Background()) {
 		if query.Transaction.Open || (query.Run != nil && query.Run.State == api.RunRunning) {
 			return true
 		}
 	}
 	return false
+}
+
+// changeStarts counts a change of structure that starts (1) or has ended (-1).
+func (b *Bridge) changeStarts(count int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.changesRunning += count
 }
 
 type closeWindowArgs struct {

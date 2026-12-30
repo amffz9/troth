@@ -71,13 +71,14 @@ func run(args []string) int {
 	var activation shell.Activation
 	var staysAnyway atomic.Bool // also if an editor started it and has gone
 	endWanted := make(chan struct{}, 1)
+	own := thisCopy()
 	onWish := func(wish platform.Wish) {
 		switch wish {
 		case platform.WishWindow:
 			activation.Request()
 		case platform.WishStay:
 			staysAnyway.Store(true)
-		case platform.WishQuit:
+		case platform.WishQuit(own.ID):
 			select {
 			case endWanted <- struct{}{}:
 			default: // it was asked already
@@ -97,7 +98,7 @@ func run(args []string) int {
 		err = platform.TellFirst(name, folders.Config, platform.WishStay)
 	default:
 		if !*demo {
-			second := secondCopy{name: name, configDir: folders.Config, own: thisBuild(), onWish: onWish, ask: askUser, tell: tell}
+			second := secondCopy{name: name, configDir: folders.Config, own: own.build, onWish: onWish, ask: askUser, tell: tell}
 			inst, err = second.takeOver()
 			first = inst != nil
 		}
@@ -125,7 +126,7 @@ func run(args []string) int {
 		if err := link.RecordProgram(folders.Config); err != nil {
 			logger.Warn("Where Troth runs from could not be written down; an editor may not find it.")
 		}
-		stopSaying, err := sayRunning(folders.Config, thisBuild())
+		stopSaying, err := sayRunning(folders.Config, own)
 		if err != nil {
 			logger.Warn("Which Troth runs could not be written down; a newer one will not know that it is.")
 		}

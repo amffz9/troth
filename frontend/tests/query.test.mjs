@@ -2,7 +2,7 @@
 // to changes, and that no text is lost.
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { command, expandBilling, pressButton, session, skip } from "./scene.mjs";
+import { command, expandBilling, pressButton, requestToClose, session, skip } from "./scene.mjs";
 import { installInPage, wireInto } from "./wire.mjs";
 import {
   cells,
@@ -290,28 +290,10 @@ describe("Changes", { skip }, () => {
     await page.waitFor(`!document.querySelector('.query-transaction')`);
   });
 
-  /** The program passes on that the user wants to close the window. */
-  async function requestToClose() {
-    await page.eval(`(() => { const { changes } = window.__wire; let isSent = false;
-      changes.events = reply => {
-        if (isSent) return;
-        isSent = true;
-        return { ...reply, events: [...(reply.events ?? []), { seq: reply.seq, event: {}, closing: true }] };
-      }; })()`);
-    // Any change ends the wait for events. One of these is a change.
-    for (const tag of ["staging", ""]) {
-      await page.core("setDatabaseSettings", {
-        profile: "p-billing",
-        database: "p-billing/archive",
-        settings: { access: "", tag },
-      });
-    }
-  }
-
   it("are not thrown away by closing the window either", async () => {
     // Set up.
     await openTransaction();
-    await requestToClose();
+    await requestToClose(page);
 
     // Expect: a question, and nothing closes until it is answered.
     await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
@@ -330,11 +312,19 @@ describe("Changes", { skip }, () => {
     const closed = `window.__wire.calls.findLastIndex(call => call.method === 'closeWindow')`;
     const before = await page.eval(closed);
     await write(page, "SELECT 'typed last'");
-    await requestToClose();
+    await requestToClose(page);
     // The first time, the page says that Troth keeps running, and holds the window for that.
     await page.waitFor(`document.querySelector('.question')?.textContent.includes('keeps running')`);
     assert.equal((await wire.calls("holdWindow")).length, 1);
     assert.equal(await page.eval(closed), before);
+    // A choice that cannot be saved keeps the window, which says so.
+    await wire.fail("setStaysRunning");
+    await pressButton(page, ".question .btn", "Quit now and always");
+    await page.waitFor(`document.body.textContent.includes('made to fail by the test')`);
+    assert.equal(await page.eval(closed), before);
+    await wire.unchange("events");
+    await requestToClose(page);
+    await page.waitFor(`document.querySelector('.question')?.textContent.includes('keeps running')`);
     await pressButton(page, ".question .btn", "Keep Troth running");
     await page.waitFor(`${closed} > ${before}`);
     const saved = `window.__wire.calls.findLastIndex(call =>
@@ -344,9 +334,9 @@ describe("Changes", { skip }, () => {
 
     // The second time it just closes.
     const again = await page.eval(closed);
-    await requestToClose();
+    await requestToClose(page);
     await page.waitFor(`${closed} > ${again}`);
-    assert.equal((await wire.calls("holdWindow")).length, 1);
+    assert.equal((await wire.calls("holdWindow")).length, 2);
     await wire.unchange("events");
   });
 
@@ -383,7 +373,7 @@ describe("Changes", { skip }, () => {
     wire = await wireInto(page);
 
     // Expect: the question is about both.
-    await requestToClose();
+    await requestToClose(page);
     await page.waitFor(`document.activeElement?.id === 'safe-answer'`);
     assert.match(await page.text(".question"), /Query \d+, Query \d+: a transaction is open/);
     await page.press("Escape");

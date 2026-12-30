@@ -10,7 +10,7 @@ import { say } from "./messages";
 import { activate, openTab } from "./opentabs";
 import { placeName } from "./places";
 import { newQuery } from "./queryActions";
-import { type ChangeTab, changed, isOpen } from "./store";
+import { type ChangeTab, changed, isOpen, state } from "./store";
 import { qualifiedName } from "./text";
 import type { ChangeKind, ChangeOptions, ObjectKey, PlanOutcome, PlanView } from "./types";
 import { copyText } from "./ui";
@@ -139,12 +139,14 @@ export async function runPlan(tab: ChangeTab) {
   if (!plan?.id || !plan.canRun || tab.busy) return;
   tab.busy = true;
   tab.plan = { ...plan, id: undefined, canRun: false, noRun: "This plan has been sent. A plan runs once." };
+  state.runningChanges.add(tab);
   changed();
   const reply = await waitFor(
     `Changing ${plan.database}`,
     placeOf(tab),
     invoke<PlanOutcome>("runPlan", { plan: plan.id }),
   );
+  state.runningChanges.delete(tab);
   tab.busy = false;
   tab.error = reply.noAnswer ? undefined : reply.error;
   tab.outcome = reply.value ?? {

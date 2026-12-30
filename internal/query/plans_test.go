@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"troth/internal/api"
 	"troth/internal/change"
@@ -179,5 +180,33 @@ func TestOnlyDirectPlansRunThroughTheGate(t *testing.T) {
 	}
 	if w.opened != 0 {
 		t.Errorf("sessions opened: %d", w.opened)
+	}
+}
+
+// Nobody reads the outcome once the one who asked is gone, such as a window
+// that crashed: the change stops, and nothing is committed.
+func TestPlanStopsWithTheOneWhoAsked(t *testing.T) {
+	w := newWorld(t)
+	ctx, leave := context.WithCancel(context.Background())
+	w.set(func() {
+		w.before = func(running context.Context, text string) error {
+			if !strings.HasPrefix(text, "ALTER") {
+				return nil
+			}
+			leave()
+			select {
+			case <-running.Done():
+				return running.Err()
+			case <-time.After(3 * time.Second):
+				return nil // it runs on
+			}
+		}
+	})
+	outcome := w.engine.RunKeptPlan(ctx, keep(t, w, "sales", structurePlan("ALTER TABLE dbo.T ADD X int;")))
+	if outcome.State != api.OutcomeRolledBack || w.count("COMMIT TRANSACTION;") != 0 {
+		t.Fatalf("outcome %+v, sent %q", outcome, w.sent)
+	}
+	if _, err := w.lastSession.Place(context.Background()); err == nil {
+		t.Error("the plan's session stays open")
 	}
 }

@@ -203,3 +203,79 @@ func TestDesktopQuitsAfterItsWindow(t *testing.T) {
 		t.Fatal("the program does not end after its window")
 	}
 }
+
+func listens(t *testing.T, d *desk, window *fakeWindow) {
+	t.Helper()
+	go func() { _, _ = window.link.ask(context.Background(), askEvents, 0) }()
+	for deadline := time.Now().Add(3 * time.Second); !d.bridge.mayAsk(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the page does not listen")
+		}
+	}
+}
+
+func (d *desk) isClosing() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.Desktop.open != nil && d.Desktop.open.isClosing
+}
+
+// The window asks again when it is told to close. It gets the same answer, also
+// if its page has begun to listen meanwhile: it is about to be ended.
+func TestDesktopKeepsItsPermissionToClose(t *testing.T) {
+	d := newDesk(t, &chosen{})
+	d.core.query = withTransaction
+	d.Show()
+	window := received(t, d.windows, "a window")
+	d.MayQuit() // no page listens yet
+	received(t, window.asked, "the window is asked to close")
+	listens(t, d, window)
+	if !window.mayClose(t) {
+		t.Fatal("the window is refused what it was told to do")
+	}
+	window.exit()
+	received(t, d.quits, "the program ends")
+}
+
+// What the user wants while a window that crashed is cleaned up after is done.
+func TestDesktopIsAskedWhileItCleansUp(t *testing.T) {
+	for _, wish := range []string{"open", "quit"} {
+		t.Run(wish, func(t *testing.T) {
+			d := newDesk(t, &chosen{})
+			d.core.query, d.core.closing = withTransaction, make(chan struct{})
+			d.Show()
+			window := received(t, d.windows, "a window")
+			listens(t, d, window)
+			d.mu.Lock()
+			ended := d.Desktop.open.link.ended
+			d.mu.Unlock()
+			window.exit()
+			<-ended
+
+			if wish == "open" {
+				d.Show()
+			} else if d.MayQuit() {
+				t.Fatal("the program would end before the queries have")
+			}
+			close(d.core.closing)
+
+			if wish == "open" {
+				received(t, d.windows, "the window asked for")
+			} else {
+				received(t, d.quits, "the program ends")
+			}
+		})
+	}
+}
+
+// A window that the page has agreed to close is ended if it does not close.
+func TestDesktopEndsAWindowThatDoesNotClose(t *testing.T) {
+	d := newDesk(t, &chosen{})
+	d.Show()
+	window := received(t, d.windows, "a window")
+	d.bridge.closeWindow()
+	received(t, window.asked, "the window is asked to close")
+	if !d.isClosing() {
+		t.Fatal("nothing sees to it that the window closes")
+	}
+}

@@ -26,10 +26,14 @@ const (
 	// WishStay asks a copy that an editor started, and that would end with the
 	// editor, to stay.
 	WishStay Wish = "stay"
-	// WishQuit asks it to end, for a newer one that the user started. It may
-	// have to ask the user first.
-	WishQuit Wish = "quit"
+
+	quitPrefix = "quit "
 )
+
+// WishQuit asks the copy that calls itself id to end, for a newer one that the
+// user started. Any other copy that holds the slot by now is not meant. It may
+// have to ask the user first.
+func WishQuit(id string) Wish { return Wish(quitPrefix + id) }
 
 // A wish is sent as one line.
 func (w Wish) line() string { return string(w) + "\n" }
@@ -75,9 +79,7 @@ func TellFirst(name, dir string, wish Wish) error {
 // copy or the exit.
 func (in *Instance) hear(line string) {
 	wish := Wish(strings.TrimSuffix(line, "\n"))
-	switch wish {
-	case WishWindow, WishStay, WishQuit:
-	default:
+	if wish != WishWindow && wish != WishStay && !strings.HasPrefix(string(wish), quitPrefix) {
 		return
 	}
 	in.mu.Lock()

@@ -30,7 +30,9 @@ export function explainBackground(closeWindow: () => void) {
     answer: {
       label: "Quit now and always",
       run: () => {
-        void setStaysRunning(false).then(answered);
+        void setStaysRunning(false).then((isSaved) => {
+          if (isSaved) answered(); // else the window stays, and says why
+        });
       },
     },
     stillOpen: () => true,
@@ -52,11 +54,12 @@ export function whereIcon(): string {
 export const setStaysRunning = (on: boolean) => choose("setStaysRunning", on);
 export const setStartsAtSignIn = (on: boolean) => choose("setStartsAtSignIn", on);
 
-async function choose(method: string, on: boolean) {
+async function choose(method: string, on: boolean): Promise<boolean> {
   const reply: Reply<BackgroundChoices> = await invoke<BackgroundChoices>(method, { on });
   if (reply.value) state.background = reply.value;
   if (reply.error) sayError(reply.error, "background");
   changed();
+  return !reply.error;
 }
 
 /** Takes what the program says, and hands over what an older Troth had this window keep. */

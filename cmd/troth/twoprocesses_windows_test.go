@@ -499,7 +499,9 @@ func TestANewerTrothTakesOver(t *testing.T) {
 	}
 	time.Sleep(2 * time.Second) // its page loads
 	// Both are the same build, so the older one is made to say that it is older.
-	if _, err := sayRunning(configDir, build{Version: "0.0.1"}); err != nil {
+	running, isKnown := whatRuns(configDir)
+	running.build = build{Version: "0.0.1"}
+	if _, err := sayRunning(configDir, running); err != nil || !isKnown {
 		t.Fatal(err)
 	}
 

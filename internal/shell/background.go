@@ -90,7 +90,7 @@ func NewBackground(bridge *Bridge, options BackgroundOptions) *Background {
 		options.Activation.ready(b.desktop.Show)
 		go func() {
 			for range options.EndWanted {
-				b.desktop.ComeForward() // the user may have to answer something in it
+				go b.desktop.ComeForward() // the user may have to answer something in it
 				b.app.Quit()
 			}
 		}()

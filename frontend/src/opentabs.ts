@@ -97,13 +97,16 @@ export function closeTabs(tabs: Tab[]) {
 
 /**
  * The program asks before the window closes, or before it ends: texts are
- * saved, and an open transaction would be rolled back.
+ * saved, an open transaction would be rolled back, and what runs would stop.
  */
 export async function askToCloseWindow(ends: boolean) {
   await saveQueriesNow();
   const closeWindow = () => void invoke("closeWindow", { ends });
   const unfinished = state.tabs.filter((tab): tab is QueryTab => tab.kind === "query" && isUnfinished(tab));
-  if (unfinished.length) askToDiscard(unfinished, closeWindow);
+  const isChanging = state.runningChanges.size > 0;
+  if (unfinished.length)
+    askToDiscard(unfinished, isChanging ? () => askToStopChanges(closeWindow) : closeWindow);
+  else if (isChanging) askToStopChanges(closeWindow);
   else if (ends || state.background?.staysRunning === false || knowsBackground()) closeWindow();
   else explainBackground(closeWindow);
 }
@@ -122,6 +125,17 @@ function askToDiscard(queries: QueryTab[], run: () => void) {
     safe: "Keep it open",
     answer: { label: hasChanges ? "Roll back and close" : "Stop and close", run },
     stillOpen: () => queries.some((query) => isOpen(query) && isUnfinished(query)),
+  });
+}
+
+function askToStopChanges(run: () => void) {
+  const titles = [...state.runningChanges].map((tab) => tab.title).join(", ");
+  ask({
+    title: `${titles}: a change is being made`,
+    text: "Closing stops it. What the server has not committed by then is rolled back.",
+    safe: "Keep it open",
+    answer: { label: "Stop and close", run },
+    stillOpen: () => state.runningChanges.size > 0,
   });
 }
 

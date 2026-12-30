@@ -55,6 +55,7 @@ type Bridge struct {
 	closeConfirmed bool
 	closeNow       func() // nil without a desktop window
 	closeNumber    int    // counts requests to close and their answers; see mayClose
+	changesRunning int    // changes of a table's structure that are being made now
 	windowGone     bool   // the desktop window was closed and the program goes on
 	endsWithWindow bool   // see closeWindowArgs
 	quit           func() // ends the program; nil without a desktop window
@@ -385,6 +386,8 @@ var methods = map[string]method{
 		if err != nil {
 			return nil, err
 		}
+		b.changeStarts(1)
+		defer b.changeStarts(-1)
 		return changes.RunPlan(ctx, args.Plan)
 	}),
 	"discardPlan": takes(func(ctx context.Context, b *Bridge, args planArgs) (any, error) {

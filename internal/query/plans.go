@@ -153,7 +153,9 @@ func (e *Engine) KeptRefusal(kept *KeptPlan) (why string, replan bool) {
 }
 
 // RunKeptPlan runs a plan that was taken out. Its outcome is one of those of
-// design X27; it never tries again by itself.
+// design X27; it never tries again by itself. It stops when ctx ends, since
+// nobody is there then to read the outcome: the server takes back what was not
+// committed.
 func (e *Engine) RunKeptPlan(ctx context.Context, kept *KeptPlan) api.PlanOutcome {
 	run := &planRun{engine: e, kept: kept}
 	run.outcome.Steps = make([]api.StepOutcome, len(kept.Plan.Steps))
@@ -174,8 +176,9 @@ func (e *Engine) RunKeptPlan(ctx context.Context, kept *KeptPlan) api.PlanOutcom
 		return run.refuse("The new session holds a transaction already, so Troth sent nothing.")
 	}
 	run.session = session
-	work, stop := context.WithCancel(e.root)
+	work, stop := context.WithCancel(ctx)
 	defer stop()
+	defer context.AfterFunc(e.root, stop)()
 	run.ctx = work
 	return run.steps()
 }

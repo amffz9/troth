@@ -39,10 +39,9 @@ type link struct {
 	answers map[string]answerer
 	ended   chan struct{} // closed by end
 
-	writing sync.Mutex
-	out     *json.Encoder
-
 	mu      sync.Mutex
+	unsent  []linkMessage
+	hasMail chan struct{} // holds one signal while unsent may have something
 	last    uint64
 	waiting map[uint64]chan linkMessage   // our questions
 	running map[uint64]context.CancelFunc // the other side's questions
@@ -51,12 +50,36 @@ type link struct {
 }
 
 func newLink(out io.Writer, answers map[string]answerer) *link {
-	return &link{
+	l := &link{
 		answers: answers,
 		ended:   make(chan struct{}),
-		out:     json.NewEncoder(out),
+		hasMail: make(chan struct{}, 1),
 		waiting: map[uint64]chan linkMessage{},
 		running: map[uint64]context.CancelFunc{},
+	}
+	go l.write(out)
+	return l
+}
+
+// write sends messages in their order until the link ends. It alone waits when
+// the other side does not read; what waits for an answer can still give up.
+func (l *link) write(out io.Writer) {
+	for encoder := json.NewEncoder(out); ; {
+		select {
+		case <-l.ended:
+			return
+		case <-l.hasMail:
+		}
+		l.mu.Lock()
+		messages := l.unsent
+		l.unsent = nil
+		l.mu.Unlock()
+		for _, message := range messages {
+			if err := encoder.Encode(message); err != nil {
+				l.end() // nobody reads any more
+				return
+			}
+		}
 	}
 }
 
@@ -110,7 +133,7 @@ func (l *link) answer(question linkMessage) {
 			l.mu.Unlock()
 			cancel()
 		}()
-		_ = l.send(l.answerTo(ctx, question)) // a side that is gone needs no answer
+		l.send(l.answerTo(ctx, question))
 	}()
 }
 
@@ -157,9 +180,7 @@ func (l *link) ask(ctx context.Context, what string, value any) (json.RawMessage
 		delete(l.waiting, id)
 		l.mu.Unlock()
 	}()
-	if err := l.send(linkMessage{ID: id, Ask: what, Value: raw}); err != nil {
-		return nil, errLinkEnded
-	}
+	l.send(linkMessage{ID: id, Ask: what, Value: raw})
 	select {
 	case reply := <-answered:
 		if reply.Error != "" {
@@ -167,17 +188,22 @@ func (l *link) ask(ctx context.Context, what string, value any) (json.RawMessage
 		}
 		return reply.Value, nil
 	case <-ctx.Done():
-		_ = l.send(linkMessage{ID: id, Cancel: true})
+		l.send(linkMessage{ID: id, Cancel: true})
 		return nil, ctx.Err()
 	case <-l.ended:
 		return nil, errLinkEnded
 	}
 }
 
-func (l *link) send(message linkMessage) error {
-	l.writing.Lock()
-	defer l.writing.Unlock()
-	return l.out.Encode(message)
+// send puts a message in the queue of write.
+func (l *link) send(message linkMessage) {
+	l.mu.Lock()
+	l.unsent = append(l.unsent, message)
+	l.mu.Unlock()
+	select {
+	case l.hasMail <- struct{}{}:
+	default: // write has not looked since the last signal
+	}
 }
 
 // end gives up every question in both directions. It can be called again.

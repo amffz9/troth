@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -242,7 +243,7 @@ func goOnWithoutWindow() {
 		desktop.mu.Lock()
 		open := desktop.open
 		desktop.mu.Unlock()
-		desktop.close(open) // as its close button does
+		_, _ = open.link.ask(context.Background(), askClose, nil) // the window then asks, as by its close button
 		step("the window has gone", isGone)
 
 		activation.Request()

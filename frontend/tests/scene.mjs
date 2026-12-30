@@ -139,3 +139,21 @@ export const header = (page) =>
     `[...document.querySelectorAll('.place.here, .tab.on, #read-at, .panel .band')].map(e => e.textContent).join(' ')`,
   );
 export const panel = (page) => page.text("#panel");
+
+/** Has the program pass on that the user wants to close the window. Needs a wire (wire.mjs). */
+export async function requestToClose(page) {
+  await page.eval(`(() => { const { changes } = window.__wire; let isSent = false;
+    changes.events = reply => {
+      if (isSent) return;
+      isSent = true;
+      return { ...reply, events: [...(reply.events ?? []), { seq: reply.seq, event: {}, closing: true }] };
+    }; })()`);
+  // Any change ends the wait for events. One of these is a change.
+  for (const tag of ["staging", ""]) {
+    await page.core("setDatabaseSettings", {
+      profile: "p-billing",
+      database: "p-billing/archive",
+      settings: { access: "", tag },
+    });
+  }
+}

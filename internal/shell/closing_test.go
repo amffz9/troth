@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -11,7 +12,23 @@ import (
 // busyCore has one query, in a state the test chooses.
 type busyCore struct {
 	recorder
-	query api.QueryView
+	query   api.QueryView
+	closing chan struct{} // if set, closing a query waits for it
+	change  chan struct{} // if set, a change of structure runs until then
+}
+
+func (c *busyCore) CloseQuery(ctx context.Context, id api.QueryID, discard bool) error {
+	if c.closing != nil {
+		<-c.closing
+	}
+	return c.recorder.CloseQuery(ctx, id, discard)
+}
+
+func (c *busyCore) RunPlan(ctx context.Context, plan api.PlanID) (api.PlanOutcome, error) {
+	if c.change != nil {
+		<-c.change
+	}
+	return c.recorder.RunPlan(ctx, plan)
 }
 
 func (c *busyCore) Queries(context.Context) []api.QueryView { return []api.QueryView{c.query} }
@@ -111,5 +128,26 @@ func TestClosingWaitsForAQuestion(t *testing.T) {
 	case <-closed:
 		t.Fatal("it closed under the question")
 	case <-time.After(savesWithin + 500*time.Millisecond):
+	}
+}
+
+// A change of a table's structure that is being made counts as unfinished.
+func TestClosingWaitsForAChangeOfStructure(t *testing.T) {
+	core := &busyCore{query: finished, change: make(chan struct{})}
+	bridge := NewBridge(core, Info{})
+	ended := make(chan struct{})
+	go func() {
+		bridge.Invoke(context.Background(), "runPlan", json.RawMessage(`{"plan":"p1"}`))
+		close(ended)
+	}()
+	for deadline := time.Now().Add(3 * time.Second); !bridge.hasUnfinishedWork(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the window would close without a question")
+		}
+	}
+	close(core.change)
+	<-ended
+	if bridge.hasUnfinishedWork() {
+		t.Fatal("it still counts after its end")
 	}
 }

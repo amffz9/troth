@@ -72,7 +72,7 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **The window is a process of its own.** `troth.exe` runs twice: Troth itself owns the core, the settings, the links of editors and assistants and the icon; it starts `troth window` for the window, which holds nothing but its page. The library for the window ends its process on some errors of the web view, and that used to take every connection, transaction and editor with it. The two talk over the window's own standard input and output (`internal/shell/link.go`), so there is no address to protect, no handshake and no version to compare: Troth starts only its own file, and refuses once that file was replaced. This is not yet the daemon that plugins bring along (`daemon-and-native-plugins.md`, 3B), which needs all of those.
 
-**A window that crashes ends its queries as closing it does.** An open transaction would go on holding locks with nobody to end it. The user is told in a message box, since no window of Troth is there. If Troth itself ends, its window stays, says so, and can still be read and copied from.
+**A window that crashes ends its queries as closing it does.** An open transaction would go on holding locks with nobody to end it. A change of a table's structure stops as well, for nobody is there to read its outcome; closing the window during one asks first. The user is told in a message box, since no window of Troth is there. If Troth itself ends, its window stays, says so, and can still be read and copied from.
 
 **The window comes forward by permission.** Windows lets only the program the user works with put a window in front. So a second `troth.exe`, and the icon, pass that on before they ask for the window (`platform.LetOthersComeForward`).
 
@@ -80,7 +80,7 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **The program keeps how it goes on without a window, not the page.** It acts on that when no page is open. "Closing the window quits Troth" therefore also counts for a Troth that started at sign-in. The page hands over once what an older Troth had it keep.
 
-**A newer Troth asks before it takes over.** The program is a single file and runs all day, so a newer one is mostly started while an older one runs, and used to bring only that one's window forward. The running copy writes its version and commit time to `running.json`; a second copy that is newer asks, tells the first to end, and waits for its place. The first ends as "Quit Troth" does, with the question about an open transaction. A copy that leaves no such note is taken for an older one, which would not understand; the user is told to quit it.
+**A newer Troth asks before it takes over.** The program is a single file and runs all day, so a newer one is mostly started while an older one runs, and used to bring only that one's window forward. The running copy writes its version, commit time and an ID of its own to `running.json`; the request to end names that ID, so only the copy the user was asked about ends; a second copy that is newer asks, tells the first to end, and waits for its place. The first ends as "Quit Troth" does, with the question about an open transaction. A copy that leaves no such note is taken for an older one, which would not understand; the user is told to quit it.
 
 **A Troth that only an editor started leaves with it.** Nobody asked for that one to stay, so it ends two minutes after the last editor or assistant has gone, unless its window was opened meanwhile.
 
