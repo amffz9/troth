@@ -14,7 +14,7 @@ import (
 
 // On macOS and Linux the slot is an exclusive lock on a file in the private
 // config folder, and the first copy listens on a Unix socket next to it.
-func acquire(instance *Instance, name, dir string) (bool, error) {
+func acquire(instance *Instance, name, dir, message string) (bool, error) {
 	if err := EnsurePrivateDir(dir); err != nil {
 		return false, err
 	}
@@ -28,7 +28,7 @@ func acquire(instance *Instance, name, dir string) (bool, error) {
 	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lockFile.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return false, signalFirst(sockPath)
+			return false, signalFirst(sockPath, message)
 		}
 		return false, err
 	}
@@ -61,13 +61,13 @@ func acquire(instance *Instance, name, dir string) (bool, error) {
 	return true, nil
 }
 
-func signalFirst(sockPath string) error {
+func signalFirst(sockPath, message string) error {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		peer, err := net.DialTimeout("unix", sockPath, time.Second)
 		if err == nil {
 			defer peer.Close()
-			_, err = peer.Write([]byte(activateMessage))
+			_, err = peer.Write([]byte(message))
 			return err
 		}
 		if time.Now().After(deadline) {

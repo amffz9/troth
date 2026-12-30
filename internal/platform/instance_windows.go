@@ -25,7 +25,7 @@ func pipeName(name string) (string, *windows.SID, error) {
 	return `\\.\pipe\` + name + "-" + sid.String(), sid, nil
 }
 
-func acquire(instance *Instance, name, _ string) (bool, error) {
+func acquire(instance *Instance, name, _, message string) (bool, error) {
 	path, sid, err := pipeName(name)
 	if err != nil {
 		return false, err
@@ -47,7 +47,7 @@ func acquire(instance *Instance, name, _ string) (bool, error) {
 		1, 0, 512, 0, attributes)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_PIPE_BUSY) {
-			return false, signalFirst(path16)
+			return false, signalFirst(path16, message)
 		}
 		return false, err
 	}
@@ -203,9 +203,9 @@ func madeByThisUser(pipe windows.Handle) error {
 	return errForeignPipe
 }
 
-// signalFirst asks the first copy to come forward. It keeps trying for a
+// signalFirst gives the first copy the message. It keeps trying for a
 // while, because the pipe serves one copy at a time.
-func signalFirst(path16 *uint16) error {
+func signalFirst(path16 *uint16, message string) error {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		pipe, err := windows.CreateFile(path16, windows.GENERIC_WRITE|windows.READ_CONTROL, 0, nil, windows.OPEN_EXISTING, 0, 0)
@@ -215,7 +215,7 @@ func signalFirst(path16 *uint16) error {
 				return err
 			}
 			var written uint32
-			return windows.WriteFile(pipe, []byte(activateMessage), &written, nil)
+			return windows.WriteFile(pipe, []byte(message), &written, nil)
 		}
 		if time.Now().After(deadline) {
 			return errors.New("another copy is running but did not answer")

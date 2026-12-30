@@ -15,8 +15,12 @@ type Instance struct {
 	activate func()
 }
 
-// activateMessage is the only message a second copy sends.
-const activateMessage = "activate\n"
+// What a second copy sends. Only the first message does anything; the other
+// says that nothing is wanted, and any program that holds the slot ignores it.
+const (
+	activateMessage = "activate\n"
+	quietMessage    = "present\n"
+)
 
 var instanceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
 
@@ -25,6 +29,16 @@ var instanceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
 // ignored on Windows. When another copy already holds the slot, it is asked to
 // call its onActivate, and AcquireInstance returns (nil, false, nil).
 func AcquireInstance(name, dir string, onActivate func()) (*Instance, bool, error) {
+	return acquireInstance(name, dir, onActivate, activateMessage)
+}
+
+// AcquireInstanceQuietly is AcquireInstance for a copy that nobody wants to
+// see: one that holds the slot already is left as it is.
+func AcquireInstanceQuietly(name, dir string, onActivate func()) (*Instance, bool, error) {
+	return acquireInstance(name, dir, onActivate, quietMessage)
+}
+
+func acquireInstance(name, dir string, onActivate func(), message string) (*Instance, bool, error) {
 	if !instanceName.MatchString(name) {
 		return nil, false, errors.New("invalid instance name")
 	}
@@ -32,7 +46,7 @@ func AcquireInstance(name, dir string, onActivate func()) (*Instance, bool, erro
 		onActivate = func() {}
 	}
 	instance := &Instance{activate: onActivate}
-	first, err := acquire(instance, name, dir)
+	first, err := acquire(instance, name, dir, message)
 	if err != nil || !first {
 		return nil, first, err
 	}
