@@ -158,10 +158,17 @@ func RunProxy(ctx context.Context, in io.Reader, out io.Writer, cfg ProxyConfig)
 
 	retry := time.NewTimer(0)
 	defer retry.Stop()
+	willRetry := true
 	for {
 		var srvSignal chan struct{}
-		if p.conn != nil {
+		switch {
+		case p.conn != nil:
 			srvSignal = p.fromSrv.signal
+		case !willRetry && !p.shutdown:
+			// Here alone, however the connection was lost: by a failed read, a
+			// failed write or a handover that broke off.
+			retry.Reset(p.cfg.Retry)
+			willRetry = true
 		}
 		select {
 		case <-ctx.Done():
@@ -186,13 +193,11 @@ func RunProxy(ctx context.Context, in io.Reader, out io.Writer, cfg ProxyConfig)
 			}
 			if err != nil {
 				p.lost()
-				retry.Reset(p.cfg.Retry)
 			}
 		case <-retry.C:
+			willRetry = false
 			if p.conn == nil && !p.shutdown {
-				if !p.connect() {
-					retry.Reset(p.cfg.Retry)
-				}
+				p.connect()
 			}
 		}
 	}
@@ -516,24 +521,24 @@ func (p *proxy) disconnect() {
 	}
 }
 
-// connect tries once to reach Troth, and hands over the editor's state.
-func (p *proxy) connect() bool {
+// connect tries once to reach Troth, and hands over the editor's state. It
+// leaves p.conn nil if either failed.
+func (p *proxy) connect() {
 	conn, err := p.cfg.Dial()
 	if err != nil {
-		return false
+		return
 	}
 	p.conn, p.server, p.fromSrv = conn, lsp.NewWriter(conn), newMailbox()
 	go readInto(conn, p.fromSrv)
 	if p.initParams == nil || !p.initDone {
-		return true // nothing to hand over yet
+		return // nothing to hand over yet
 	}
 	if err := p.replay(); err != nil {
 		p.disconnect()
-		return false
+		return
 	}
 	_ = p.editor.Notify("troth/statusChanged", map[string]string{"reason": "link", "state": "running"})
 	p.refresh()
-	return true
 }
 
 // replay gives a new connection what the editor has said so far.
@@ -560,18 +565,27 @@ func (p *proxy) replay() error {
 		return fmt.Errorf("link: Troth chose another position encoding")
 	}
 	if p.initialized {
-		_ = p.server.Notify("initialized", map[string]any{})
+		if err := p.server.Notify("initialized", map[string]any{}); err != nil {
+			return err
+		}
 	}
 	if p.options != nil {
 		_, rawID := p.ownID()
 		p.ownIDs[lsp.IDString(rawID)] = true
-		_ = p.server.Write(lsp.Message{ID: rawID, Method: "troth/configure", Params: p.options})
+		if err := p.server.Write(lsp.Message{ID: rawID, Method: "troth/configure", Params: p.options}); err != nil {
+			return err
+		}
 	}
 	for _, params := range p.rules {
-		_ = p.server.Write(lsp.Message{Method: "troth/rules", Params: params})
+		if err := p.server.Write(lsp.Message{Method: "troth/rules", Params: params}); err != nil {
+			return err
+		}
 	}
 	for uri, d := range p.docs {
-		_ = p.server.Notify("textDocument/didOpen", lsp.DidOpenParams{TextDocument: lsp.TextDocumentItem{URI: uri, LanguageID: d.lang, Version: d.version, Text: d.text}})
+		opened := lsp.DidOpenParams{TextDocument: lsp.TextDocumentItem{URI: uri, LanguageID: d.lang, Version: d.version, Text: d.text}}
+		if err := p.server.Notify("textDocument/didOpen", opened); err != nil {
+			return err
+		}
 	}
 	return nil
 }

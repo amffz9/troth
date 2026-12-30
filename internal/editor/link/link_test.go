@@ -465,3 +465,93 @@ func TestProxyAsksTheEditorToRefresh(t *testing.T) {
 	}
 	e.until("refresh after the approval", func(lsp.Message) bool { return asked("workspace/diagnostic/refresh") > before })
 }
+
+// breaking is a connection that fails to write after some writes, while its
+// reading side stays open: only the write tells that Troth has gone.
+type breaking struct {
+	io.ReadWriteCloser
+	left atomic.Int32
+}
+
+func (b *breaking) Write(p []byte) (int, error) {
+	if b.left.Add(-1) < 0 {
+		return 0, errors.New("made to fail by the test")
+	}
+	return b.ReadWriteCloser.Write(p)
+}
+
+// A connection can break at any write: while the proxy hands the editor over,
+// or later. It always connects again, and Troth then has the text and the
+// rules as they are now.
+func TestProxyConnectsAgainAfterAFailedWrite(t *testing.T) {
+	for writes := range int32(9) {
+		t.Run(fmt.Sprintf("after %d writes", writes), func(t *testing.T) {
+			tr := newTroth(t)
+			var dials atomic.Int32
+			dial := func() (io.ReadWriteCloser, error) {
+				conn, err := tr.dial()
+				if err != nil || dials.Add(1) > 1 {
+					return conn, err
+				}
+				first := &breaking{ReadWriteCloser: conn}
+				first.left.Store(writes)
+				return first, nil
+			}
+			e, _ := startProxy(t, ProxyConfig{Dial: dial, Retry: 10 * time.Millisecond})
+			e.call("initialize", initParams(true), nil)
+			e.notify("initialized", map[string]any{})
+			e.notify("troth/rules", map[string]any{"rootUri": root, "text": nil})
+			uri := root + "/q.sql"
+			e.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uri, "languageId": "sql", "version": 1, "text": "SELECT 1"}})
+
+			tr.up.Store(true)
+			e.until("running", statusNote("running"))
+			e.notify("textDocument/didChange", map[string]any{"textDocument": map[string]any{"uri": uri, "version": 2},
+				"contentChanges": []map[string]any{{"text": "SELECT o. FROM dbo.Orders o"}}})
+			for deadline := time.Now().Add(5 * time.Second); dials.Load() < 2; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the proxy did not connect again")
+				}
+				e.call("troth/status", map[string]any{"textDocument": map[string]string{"uri": uri}}, nil) // something to write
+			}
+
+			var res struct {
+				Request string `json:"request"`
+			}
+			for deadline := time.Now().Add(5 * time.Second); res.Request == ""; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("Troth never took the request: it has no rules of the folder")
+				}
+				e.call("troth/requestBinding", map[string]any{"rootUri": root}, &res)
+			}
+			if _, err := tr.srv.ApproveEditorRequest(context.Background(), api.EditorRequestID(res.Request), api.EditorTarget{Profile: "p1", Database: "b1"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.complete(uri, lsp.Position{Line: 0, Character: 9}); !slices.Equal(got, []string{"Id", "PlacedAt"}) {
+				t.Fatalf("names in the text of now: %v", got)
+			}
+		})
+	}
+}
+
+// An editor that shuts down while Troth is away is let go, and Troth is not
+// tried again.
+func TestProxyStopsTryingAtShutdown(t *testing.T) {
+	var dials atomic.Int32
+	dial := func() (io.ReadWriteCloser, error) {
+		dials.Add(1)
+		return nil, errors.New("not running")
+	}
+	e, code := startProxy(t, ProxyConfig{Dial: dial, Retry: 10 * time.Millisecond})
+	e.call("initialize", initParams(true), nil)
+	e.call("shutdown", nil, nil)
+	before := dials.Load()
+	time.Sleep(100 * time.Millisecond)
+	if after := dials.Load(); after != before {
+		t.Errorf("tried %d times after the shutdown", after-before)
+	}
+	e.notify("exit", nil)
+	if c := <-code; c != 0 {
+		t.Fatalf("exit code %d", c)
+	}
+}
