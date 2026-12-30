@@ -327,13 +327,12 @@ describe("Editors waiting for approval and approved folders", { skip }, () => {
 
   it("shows the object an editor asks for, and a statement without running it", async () => {
     const { wire } = started;
+    // It comes with every batch, as when the program never hears that it was taken.
     const open = (what) =>
       wire.change(
         "events",
         `(batch) => {
-          if (batch.reset || window.__editorOpened === ${JSON.stringify(what.kind)}) return batch;
-          window.__editorOpened = ${JSON.stringify(what.kind)};
-          return { ...batch, events: [...(batch.events ?? []), { seq: batch.seq, event: { profile: "" }, editorOpen: ${JSON.stringify(what)} }] };
+          return { ...batch, opens: [{ id: ${what.kind.length}, open: ${JSON.stringify(what)} }] };
         }`,
       );
     const where = {

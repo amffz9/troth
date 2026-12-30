@@ -108,7 +108,8 @@ var dispatchCases = map[string]dispatchCase{
 	"planChange":       {args: `{"profile":"p","database":"d","change":{"kind":"add-column","table":{"db":"d","class":"table","id":"7"},"addColumn":{"name":"C","type":"int","nullable":true}}}`, call: "PlanChange(p, d, add-column, 7, C int)", reply: `"title":"PlanChange"`, fails: true},
 	"runPlan":          {args: `{"plan":"x"}`, call: "RunPlan(x)", reply: `"summary":"RunPlan"`, fails: true},
 	"discardPlan":      {args: `{"plan":"x"}`, call: "DiscardPlan(x)", fails: true},
-	"closeWindow":      {args: `null`}, // for the window itself: closing_test.go
+	"closeWindow":      {args: `null`},     // for the window itself: closing_test.go
+	"tookEditorOpen":   {args: `{"id":1}`}, // for the bridge itself: recorder_editors_test.go
 	"warnings":         {args: `null`, call: "Warnings()", reply: `["Warnings"]`},
 }
 

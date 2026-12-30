@@ -368,8 +368,14 @@ export interface NumberedEvent {
   editors?: boolean;
   /** The MCP state may have changed. */
   mcp?: boolean;
-  /** An editor asks the window to show something. */
-  editorOpen?: EditorOpen;
+  /** An editor asks the window to show something, which stands in the batch. */
+  opens?: boolean;
+}
+
+/** Something an editor asks the window to show. It comes again, with the same number, until it is taken. */
+export interface WantedOpen {
+  id: number;
+  open: EditorOpen;
 }
 
 export interface Info {

@@ -60,7 +60,8 @@ type Editors interface {
 	SubscribeEditors(fn func(EditorEvent)) (cancel func())
 	// OnEditorOpen calls fn when an editor asks the window to show an object
 	// or a statement preview. Only objects of granted targets are passed.
-	OnEditorOpen(fn func(EditorOpen)) (cancel func())
+	// fn reports whether the window will show it.
+	OnEditorOpen(fn func(EditorOpen) bool) (cancel func())
 }
 
 // EditorTarget is a database an editor root is bound to.

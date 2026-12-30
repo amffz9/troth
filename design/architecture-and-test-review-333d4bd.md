@@ -112,6 +112,8 @@ The frontend suite ran 276 tests in 67 suites, with no failures or skips. I also
 
 ### Reproduce the two failures
 
+Since fixed. The probes became `TestProxyConnectsAgainAfterAFailedWrite` (`internal/editor/link`) and `TestAnEditorsRequestWaitsForTheWindow` (`internal/shell`); the overlay described below is in commit `1a80689`.
+
 From the repository root, run the command below. The overlay adds two test files only for this invocation. Both `TestArchitecture` cases should fail on the reviewed revision while the two existing controls pass. A nonzero exit is expected until the gaps are addressed.
 
 ```powershell

@@ -38,14 +38,17 @@ func (b *Bridge) Attach(s Services) {
 	if s.Editors != nil {
 		cancels = append(cancels,
 			s.Editors.SubscribeEditors(func(api.EditorEvent) { b.add(seqEvent{Editors: true}) }),
-			s.Editors.OnEditorOpen(func(open api.EditorOpen) {
-				b.add(seqEvent{EditorOpen: &open})
+			s.Editors.OnEditorOpen(func(open api.EditorOpen) bool {
+				if !b.wantOpened(open) {
+					return false
+				}
 				b.mu.Lock()
 				bring := b.services.Bring
 				b.mu.Unlock()
 				if bring != nil {
-					go bring() // the event is recorded first, so the window finds it when it comes forward
+					go bring() // it is kept first, so the window finds it when it comes forward
 				}
+				return true
 			}))
 	}
 	if s.MCP != nil {

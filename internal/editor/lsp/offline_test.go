@@ -110,7 +110,7 @@ func TestUnapprovedFolderGetsWordsButNoNames(t *testing.T) {
 func TestOnlyAnAskedRequestBringsTrothForward(t *testing.T) {
 	srv := newTestServer(t, shopStub(), false)
 	var shown []api.EditorOpen
-	defer srv.OnEditorOpen(func(o api.EditorOpen) { shown = append(shown, o) })()
+	defer srv.OnEditorOpen(func(o api.EditorOpen) bool { shown = append(shown, o); return true })()
 	c := connectClient(t, srv, Origin{})
 	c.initialize([]string{shopRoot}, nil)
 	uri := shopRoot + "/q.sql"
@@ -124,5 +124,37 @@ func TestOnlyAnAskedRequestBringsTrothForward(t *testing.T) {
 	c.result("troth/requestBinding", map[string]any{"rootUri": shopRoot}, &res)
 	if res.State != StatePending || len(shown) != 1 || shown[0].Kind != api.EditorOpenRequest || shown[0].Root != "local:/work/shop" {
 		t.Fatalf("after Connect Folder: %+v, shown %+v", res, shown)
+	}
+}
+
+// The progress of a query is an event of the core too, but it changes no
+// names: editors are not told to ask for everything again.
+func TestQueryProgressDoesNotDisturbEditors(t *testing.T) {
+	stub := newStub()
+	srv, err := NewServer(Config{Catalogs: stub, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	sess := &session{srv: srv, notify: make(chan string, 1)}
+	srv.mu.Lock()
+	srv.sessions[sess] = struct{}{}
+	srv.mu.Unlock()
+	defer func() {
+		srv.mu.Lock()
+		delete(srv.sessions, sess)
+		srv.mu.Unlock()
+	}()
+	for _, fn := range stub.subs {
+		fn(api.Event{Profile: "p1", Query: "q1"})
+	}
+	if len(sess.notify) != 0 {
+		t.Error("told about the progress of a query")
+	}
+	for _, fn := range stub.subs {
+		fn(api.Event{Profile: "p1", Database: "b1"})
+	}
+	if len(sess.notify) != 1 {
+		t.Error("not told about new names")
 	}
 }

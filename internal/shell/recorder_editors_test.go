@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func (r *recorder) ReviewEditorRules(_ context.Context, root, fingerprint string
 }
 
 func (r *recorder) SubscribeEditors(func(api.EditorEvent)) (cancel func()) { return func() {} }
-func (r *recorder) OnEditorOpen(func(api.EditorOpen)) (cancel func())      { return func() {} }
+func (r *recorder) OnEditorOpen(func(api.EditorOpen) bool) (cancel func()) { return func() {} }
 
 func init() {
 	for name, c := range map[string]dispatchCase{
@@ -105,7 +106,7 @@ func TestEditorEventsReachTheWindow(t *testing.T) {
 	editors.changed(api.EditorEvent{Root: "local:c:/w"})
 	editors.open(api.EditorOpen{Kind: api.EditorOpenObject, Profile: "p", Database: "d", Schema: "dbo", Name: "Orders"})
 	batch := bridge.Events(context.Background(), 0, 0)
-	if len(batch.Events) != 2 || !batch.Events[0].Editors || batch.Events[1].EditorOpen == nil || batch.Events[1].EditorOpen.Name != "Orders" {
+	if len(batch.Events) != 2 || !batch.Events[0].Editors || !batch.Events[1].Opens || len(batch.Opens) != 1 || batch.Opens[0].Open.Name != "Orders" {
 		t.Fatalf("events: %+v", batch.Events)
 	}
 	select {
@@ -122,7 +123,7 @@ func TestEditorEventsReachTheWindow(t *testing.T) {
 type subscribedEditors struct {
 	*recorder
 	changed   func(api.EditorEvent)
-	open      func(api.EditorOpen)
+	open      func(api.EditorOpen) bool
 	cancelled int
 }
 
@@ -131,7 +132,51 @@ func (s *subscribedEditors) SubscribeEditors(fn func(api.EditorEvent)) (cancel f
 	return func() { s.cancelled++ }
 }
 
-func (s *subscribedEditors) OnEditorOpen(fn func(api.EditorOpen)) (cancel func()) {
+func (s *subscribedEditors) OnEditorOpen(fn func(api.EditorOpen) bool) (cancel func()) {
 	s.open = fn
 	return func() { s.cancelled++ }
+}
+
+// The window's first poll starts over, and so does the one after it lost
+// contact. What an editor asked for before that is still there, once, and is
+// gone when the window has taken it.
+func TestAnEditorsRequestWaitsForTheWindow(t *testing.T) {
+	const startOver = 9007199254740991 // contact.ts
+	bridge := NewBridge(&recorder{}, Info{})
+	defer bridge.Close()
+	editors := &subscribedEditors{recorder: &recorder{}}
+	bridge.Attach(Services{Editors: editors})
+	preview := api.EditorOpen{Kind: api.EditorOpenPreview, Preview: &api.EditorPreview{Text: "SELECT 1"}}
+	if !editors.open(preview) {
+		t.Fatal("the request was refused")
+	}
+	for _, attempt := range []string{"the first", "one after a lost answer"} {
+		batch := bridge.Events(context.Background(), startOver, 0)
+		if !batch.Reset || len(batch.Opens) != 1 || batch.Opens[0].ID != 1 || batch.Opens[0].Open.Preview.Text != "SELECT 1" {
+			t.Fatalf("%s poll: %+v", attempt, batch)
+		}
+	}
+	if reply := bridge.Invoke(context.Background(), "tookEditorOpen", json.RawMessage(`{"id":1}`)); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	if batch := bridge.Events(context.Background(), startOver, 0); len(batch.Opens) != 0 {
+		t.Fatalf("taken, and there again: %+v", batch.Opens)
+	}
+
+	// More than a window could sensibly show are refused, and the editor hears it.
+	for range mostOpens {
+		editors.open(preview)
+	}
+	if editors.open(preview) {
+		t.Error("one too many was accepted")
+	}
+	// Those that waited too long are forgotten.
+	bridge.mu.Lock()
+	for i := range bridge.opens {
+		bridge.opens[i].at = time.Now().Add(-opensWithin - time.Second)
+	}
+	bridge.mu.Unlock()
+	if batch := bridge.Events(context.Background(), startOver, 0); len(batch.Opens) != 0 {
+		t.Errorf("too old, and still there: %d", len(batch.Opens))
+	}
 }

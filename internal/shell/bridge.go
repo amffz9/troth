@@ -42,10 +42,12 @@ type Bridge struct {
 	info   Info
 	cancel func()
 
-	mu     sync.Mutex
-	seq    uint64
-	events []seqEvent
-	wake   chan struct{}
+	mu       sync.Mutex
+	opens    []WantedOpen // see opens.go
+	lastOpen uint64
+	seq      uint64
+	events   []seqEvent
+	wake     chan struct{}
 
 	// For closing.go.
 	listening      int       // calls of Events that are waiting now
@@ -483,11 +485,11 @@ type seqEvent struct {
 	// Closing is set alone: the user wants to close the window (closing.go).
 	Closing bool `json:"closing,omitempty"`
 	// Editors and MCP are set alone when the editor approvals or the MCP
-	// state may have changed; EditorOpen when an editor asks to show
-	// something (services.go).
-	Editors    bool            `json:"editors,omitempty"`
-	MCP        bool            `json:"mcp,omitempty"`
-	EditorOpen *api.EditorOpen `json:"editorOpen,omitempty"`
+	// state may have changed; Opens when an editor asks to show something,
+	// which stands in the batch (opens.go).
+	Editors bool `json:"editors,omitempty"`
+	MCP     bool `json:"mcp,omitempty"`
+	Opens   bool `json:"opens,omitempty"`
 }
 
 // EventBatch is returned by Events. Reset means events were lost and the window
@@ -496,6 +498,8 @@ type EventBatch struct {
 	Seq    uint64     `json:"seq"`
 	Reset  bool       `json:"reset"`
 	Events []seqEvent `json:"events"`
+	// Opens is what editors asked to show and the window has not taken yet.
+	Opens []WantedOpen `json:"opens,omitempty"`
 }
 
 const keepEvents = 1024
@@ -544,6 +548,7 @@ func (b *Bridge) Events(ctx context.Context, since uint64, wait time.Duration) E
 				}
 			}
 		}
+		batch.Opens = b.waitingOpensLocked()
 		wake := b.wake
 		b.mu.Unlock()
 		if batch.Reset || len(batch.Events) > 0 {

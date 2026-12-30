@@ -345,10 +345,11 @@ var billing = api.EditorTarget{Profile: "p1", Database: "b1"}
 
 // shownObjects passes on what an editor asked the window to show, without
 // the request to approve a folder that binding one also sends.
-func shownObjects(opened chan<- api.EditorOpen) func(api.EditorOpen) {
-	return func(o api.EditorOpen) {
+func shownObjects(opened chan<- api.EditorOpen) func(api.EditorOpen) bool {
+	return func(o api.EditorOpen) bool {
 		if o.Kind != api.EditorOpenRequest {
 			opened <- o
 		}
+		return true
 	}
 }

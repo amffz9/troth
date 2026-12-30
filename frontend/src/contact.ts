@@ -10,7 +10,7 @@ import { refetchMCP } from "./mcpActions";
 import { askToCloseWindow } from "./opentabs";
 import { restoreQueries } from "./savedQueries";
 import { changed, state } from "./store";
-import type { NumberedEvent } from "./types";
+import type { NumberedEvent, WantedOpen } from "./types";
 
 /**
  * An event number no program has reached. Asking for events after it gets an
@@ -44,12 +44,14 @@ async function listenForever() {
     try {
       const batch = await pollEvents(since, poll.signal);
       since = batch.seq;
-      if (batch.reset) void startOver();
+      let isLoaded = Promise.resolve();
+      if (batch.reset) isLoaded = startOver();
       else applyEvents((batch.events ?? []).filter(isOfCore));
       if (batch.events?.some(({ closing }) => closing)) void askToCloseWindow();
       if (batch.events?.some(({ mcp }) => mcp)) void refetchMCP();
       if (batch.events?.some(({ editors }) => editors)) void refetchEditors();
-      for (const { editorOpen } of batch.events ?? []) if (editorOpen) void showFromEditor(editorOpen);
+      const { opens } = batch;
+      if (opens?.length) void isLoaded.then(() => showWanted(opens));
     } catch {
       contactLost();
       since = START_OVER;
@@ -59,8 +61,22 @@ async function listenForever() {
 }
 
 /** Events of the program around the core, such as the MCP switch, concern no held view of the core. */
-const isOfCore = (event: NumberedEvent) =>
-  !event.closing && !event.mcp && !event.editors && !event.editorOpen;
+const isOfCore = (event: NumberedEvent) => !event.closing && !event.mcp && !event.editors && !event.opens;
+
+/** The numbers of what was shown already: until the program hears of it, it sends them again. */
+const shownOpens = new Set<number>();
+
+/** Shows what editors asked for, each once. Without contact it is left for the batch that comes after. */
+async function showWanted(wanted: WantedOpen[]) {
+  for (const { id, open } of wanted) {
+    if (state.contactLost !== undefined) return;
+    if (!shownOpens.has(id)) {
+      shownOpens.add(id);
+      await showFromEditor(open);
+    }
+    void invoke("tookEditorOpen", { id });
+  }
+}
 
 /** Called for every call and poll the program did not answer. */
 function contactLost() {

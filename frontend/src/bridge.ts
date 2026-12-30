@@ -1,7 +1,7 @@
 // Calls into the Go program. In the desktop window the request never leaves the
 // process: the web view hands it to Wails, which calls the bound Service. The
 // development browser server speaks the same small protocol.
-import type { NumberedEvent } from "./types";
+import type { NumberedEvent, WantedOpen } from "./types";
 
 export interface Reply<T> {
   value?: T;
@@ -54,6 +54,8 @@ export interface EventBatch {
   seq: number;
   reset: boolean;
   events: NumberedEvent[] | null;
+  /** What editors asked to show and this window has not taken yet (opens.go). */
+  opens?: WantedOpen[];
 }
 
 /**

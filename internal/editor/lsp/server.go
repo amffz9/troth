@@ -69,7 +69,7 @@ type Server struct {
 	revision  uint64 // advances with every change of any grant
 	nextID    int
 	subs      map[int]func(api.EditorEvent)
-	openers   map[int]func(api.EditorOpen)
+	openers   map[int]func(api.EditorOpen) bool
 	nextSub   int
 	stopWatch func()
 
@@ -106,7 +106,7 @@ func NewServer(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{cfg: cfg, grants: grants, look: isFolder, seen: map[string]*seenRules{}, sessions: map[*session]struct{}{},
-		subs: map[int]func(api.EditorEvent){}, openers: map[int]func(api.EditorOpen){}, revision: 1}
+		subs: map[int]func(api.EditorEvent){}, openers: map[int]func(api.EditorOpen) bool{}, revision: 1}
 	for _, g := range grants {
 		g.revision = s.revision
 	}
@@ -637,7 +637,7 @@ func (s *Server) SubscribeEditors(fn func(api.EditorEvent)) (cancel func()) {
 	}
 }
 
-func (s *Server) OnEditorOpen(fn func(api.EditorOpen)) (cancel func()) {
+func (s *Server) OnEditorOpen(fn func(api.EditorOpen) bool) (cancel func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := s.nextSub
@@ -651,18 +651,19 @@ func (s *Server) OnEditorOpen(fn func(api.EditorOpen)) (cancel func()) {
 }
 
 // open passes a request to show something to the window. It reports whether
-// anybody listens.
+// the window will show it.
 func (s *Server) open(o api.EditorOpen) bool {
 	s.mu.Lock()
-	fns := make([]func(api.EditorOpen), 0, len(s.openers))
+	fns := make([]func(api.EditorOpen) bool, 0, len(s.openers))
 	for _, fn := range s.openers {
 		fns = append(fns, fn)
 	}
 	s.mu.Unlock()
+	isTaken := false
 	for _, fn := range fns {
-		fn(o)
+		isTaken = fn(o) || isTaken
 	}
-	return len(fns) > 0
+	return isTaken
 }
 
 func compareStrings(a, b string) int {
