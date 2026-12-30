@@ -363,7 +363,7 @@ func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.
 	case lsp.DiagnosticMethod:
 		_ = p.editor.Reply(id, lsp.NoDiagnostics())
 	case "troth/status":
-		_ = p.editor.Reply(id, lsp.StatusResult{State: lsp.StateNotRunning, Reason: "Troth is not running.", Action: "start-troth"})
+		_ = p.editor.Reply(id, p.status(params))
 	case "troth/configure":
 		_ = p.editor.Reply(id, map[string]any{})
 	default:
@@ -383,6 +383,16 @@ func (p *proxy) start() StartResult {
 		return StartResult{Reason: err.Error(), NotInstalled: errors.Is(err, errNotInstalled)}
 	}
 	return StartResult{Started: true}
+}
+
+// status says that Troth is not running, and what still applies without it.
+func (p *proxy) status(raw json.RawMessage) lsp.StatusResult {
+	var params struct {
+		TextDocument lsp.TextDocumentIdentifier `json:"textDocument"`
+	}
+	_ = json.Unmarshal(raw, &params)
+	return lsp.StatusResult{State: lsp.StateNotRunning, Reason: "Troth is not running.", Action: "start-troth",
+		Dialect: p.settings().DialectViewFor(params.TextDocument.URI)}
 }
 
 // complete answers completion from the text the proxy holds: keywords,

@@ -64,7 +64,7 @@ class TrothStatusWidget(private val project: Project) : StatusBarWidget, StatusB
     override fun getTooltipText(): String? {
         val file = selectedFile() ?: return null
         if (!TrothFiles.isTrothFile(file)) return null
-        return StatusText.advice(TrothProjectService.get(project).statusOf(file))
+        return StatusText.tooltip(TrothProjectService.get(project).statusOf(file))
     }
 
     override fun getPopup(): JBPopup? {

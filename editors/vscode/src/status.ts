@@ -87,6 +87,12 @@ export function describeLink(state: LinkState, message?: string): Shown | undefi
   }
 }
 
+/** Adds the dialect the user chose for a file without a database. */
+export function withDialectNamed(shown: Shown, dialect: Status['dialect']): Shown {
+  if (!dialect) return shown;
+  return { ...shown, text: shown.text + DOT + dialect.name, tooltip: `${shown.tooltip}\nIts SQL is read as ${dialect.name}, chosen for ${dialect.from}.`.trim() };
+}
+
 /** One line telling the user what to do next, for a click on the item or the Quick Pick header. */
 export function advice(state: State, action: Action, reason: string): string {
   switch (action) {

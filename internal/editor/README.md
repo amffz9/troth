@@ -198,7 +198,9 @@ Client to server, notification:
 Client to server, requests (`textDocument` is `{"uri": "..."}`):
 
 - `troth/status` `{"textDocument"}` →
-  `{"state","reason","action","root","rootLabel","file","language","target":{"profile","database","connection","databaseName","readOnly","also":[]},"catalog":{"freshness","notes":[]},"request"}`.
+  `{"state","reason","action","root","rootLabel","file","language","target":{"profile","database","connection","databaseName","readOnly","also":[]},"catalog":{"freshness","notes":[]},"request","dialect":{"name","from"}}`.
+  `dialect` is set where no database gives names and the user chose one of the
+  `dialects`: `{"name":"PostgreSQL","from":"the folder reports"}`. The proxy says it too.
 - `troth/explainTarget` `{"textDocument"}` → status fields plus
   `"candidates":[{"source","alias","pattern","line","won","reason","target"}]`
   and `"rules":{"fingerprint","reviewed","missing","problem","aliases":[],"paths":[]}`.

@@ -99,6 +99,14 @@ class ExecutableLocatorTest {
 }
 
 class StatusTextTest {
+    @Test
+    fun namesTheDialectChosenWithoutADatabase() {
+        val status = TrothStatus.fromJson(mapOf("state" to "not-running", "dialect" to mapOf("name" to "PostgreSQL", "from" to "the folder reports")))!!
+        assertEquals("Troth · not running · PostgreSQL", StatusText.widget(status))
+        assertTrue(StatusText.tooltip(status).contains("reads its SQL as PostgreSQL, chosen for the folder reports"))
+        assertEquals(StatusText.advice(s("not-running")), StatusText.tooltip(s("not-running")))
+    }
+
     private fun s(state: String, name: String? = null, freshness: String? = null, reason: String = "") =
         TrothStatus(state = state, reason = reason, target = name?.let { TrothStatus.Target("p", "d", "Local SQL", it, true, emptyList()) }, freshness = freshness)
 

@@ -48,6 +48,8 @@ export interface Status {
   target?: TargetView;
   catalog?: { freshness: 'current' | 'stale' | 'partial' | 'not-read'; notes: string[] };
   request?: string;
+  /** The dialect the user chose for a file that has no database, and where: "the folder reports". */
+  dialect?: { name: string; from: string };
 }
 
 export interface Candidate {

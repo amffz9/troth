@@ -51,3 +51,35 @@ func TestTheDatabaseWinsOverTheChosenDialect(t *testing.T) {
 		t.Fatalf("with a SQL Server database: %v", got)
 	}
 }
+
+func TestStatusNamesTheChosenDialect(t *testing.T) {
+	srv := newTestServer(t, shopStub(), false)
+	opts := &Options{Dialects: []DialectOption{{URI: shopRoot + "/my%20reports", Dialect: "postgres"}, {URI: shopRoot + "/a.sql", Dialect: "sqlite"}}}
+	dialect := func(c *testClient, file string) DialectView {
+		t.Helper()
+		uri := shopRoot + "/" + file
+		c.open(uri, "sql", "SELECT 1", 1)
+		var got StatusResult
+		c.result("troth/status", map[string]any{"textDocument": TextDocumentIdentifier{URI: uri}}, &got)
+		if got.Dialect == nil {
+			return DialectView{}
+		}
+		return *got.Dialect
+	}
+	c := connectClient(t, srv, Origin{})
+	c.initialize([]string{shopRoot}, opts)
+	c.rules(shopRoot, nil)
+	for file, want := range map[string]DialectView{
+		"a.sql":              {Name: "SQLite", From: "this file"},
+		"my%20reports/b.sql": {Name: "PostgreSQL", From: "the folder my reports"},
+		"c.sql":              {},
+	} {
+		if got := dialect(c, file); got != want {
+			t.Errorf("%s: %+v", file, got)
+		}
+	}
+	// With a database its own dialect counts, so the choice is not named.
+	if got := dialect(boundClient(t, srv, billing, opts), "a.sql"); got != (DialectView{}) {
+		t.Errorf("with a database: %+v", got)
+	}
+}

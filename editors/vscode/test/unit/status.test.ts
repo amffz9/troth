@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describe, describeLink } from '../../src/status.ts';
+import { describe, describeLink, withDialectNamed } from '../../src/status.ts';
 import type { Action, State, Status } from '../../src/protocol.ts';
 
 const base = (state: State, action: Action, extra: Partial<Status> = {}): Status => ({ state, reason: 'because', action, ...extra });
@@ -52,4 +52,11 @@ test('link states', () => {
   assert.match(describeLink('restart-needed')!.text, /Restart needed/);
   assert.equal(describeLink('not-running')!.action, 'start-troth');
   assert.equal(describeLink('running'), undefined);
+});
+
+test('a dialect chosen without a database is named, with where it was chosen', () => {
+  const shown = withDialectNamed(describeLink('not-running')!, { name: 'PostgreSQL', from: 'the folder reports' });
+  assert.equal(shown.text, 'Troth \u00b7 Troth is not running \u00b7 PostgreSQL');
+  assert.equal(shown.tooltip, 'Start Troth to get names.\nIts SQL is read as PostgreSQL, chosen for the folder reports.');
+  assert.equal(withDialectNamed(shown, undefined), shown);
 });

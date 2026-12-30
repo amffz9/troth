@@ -374,7 +374,7 @@ test('Share with Team: shows the rule as a difference and writes it only when ag
   await api.request('troth/choose', { paths, choice: '' });
 });
 
-test('SQL Dialect: a folder without a database is read as the chosen engine, and as before once that is taken back', async (_api, unbound) => {
+test('SQL Dialect: a folder without a database is read as the chosen engine, and as before once that is taken back', async (api, unbound) => {
   const folder = vscode.Uri.joinPath(unbound, 'src');
   const editor = await open(sql(unbound));
   await editor.edit((b) => b.insert(new vscode.Position(0, 0), 'SELECT lines FROM t;\n'));
@@ -390,6 +390,7 @@ test('SQL Dialect: a folder without a database is read as the chosen engine, and
   assert.ok(!(await isKeyword()), 'only MySQL reserves LINES');
   await pick(3); // MySQL
   await until('LINES coloured as a keyword', isKeyword);
+  await until('the dialect in the status bar', () => api.statusText().endsWith(' \u00b7 MySQL and MariaDB'));
   await pick(0);
   await until('LINES as before', async () => !(await isKeyword()));
   await vscode.commands.executeCommand('workbench.action.files.revert');

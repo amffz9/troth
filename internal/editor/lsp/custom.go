@@ -40,6 +40,8 @@ type StatusResult struct {
 	Target    *TargetView  `json:"target,omitempty"`
 	Catalog   *CatalogView `json:"catalog,omitempty"`
 	Request   string       `json:"request,omitempty"` // the pending request, in StatePending
+	// Dialect is what the user chose for a file that no database gives names.
+	Dialect *DialectView `json:"dialect,omitempty"`
 }
 
 var actions = map[State]string{
@@ -119,6 +121,9 @@ func catalogView(catalog complete.Catalog) *CatalogView {
 
 func (sess *session) status(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
 	res, b, info := sess.statusOf(snap)
+	if res.State != StateBound {
+		res.Dialect = snap.opts.DialectViewFor(snap.uri)
+	}
 	sess.beforeAnswer("troth/status")
 	if !sess.current(snap) || (b.bound() && !sess.stillTrue(b.target, info.Generations)) {
 		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the status was worked out; ask again"}

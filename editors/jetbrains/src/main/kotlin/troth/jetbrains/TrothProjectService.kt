@@ -127,7 +127,8 @@ class TrothProjectService(private val project: Project) : Disposable {
         ApplicationManager.getApplication().messageBus.connect(this).subscribe(TrothSettingsListener.TOPIC, TrothSettingsListener { before, after ->
             when {
                 before.executablePath != after.executablePath || before.demo != after.demo || before.spaceTrigger != after.spaceTrigger -> restart()
-                before.builders != after.builders || before.fullNames != after.fullNames || before.dialects != after.dialects -> session?.configure(TrothSettings.get().options())
+                before.builders != after.builders || before.fullNames != after.fullNames || before.dialects != after.dialects ->
+                    session?.configure(TrothSettings.get().options())?.whenComplete { _, _ -> if (before.dialects != after.dialects) refreshAll() }
             }
             if (before.colour != after.colour || before.dialects != after.dialects) colourOpen()
         })

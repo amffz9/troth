@@ -29,7 +29,7 @@ import { DIALECTS, ownDialect, withDialect, type DialectChoice } from './dialect
 import { LANGUAGES, isQuiet, suggestionSetting } from './languages.ts';
 import { RulesSync } from './rules.ts';
 import { PROPOSAL_SCHEME, RuleSharing } from './share.ts';
-import { advice, describe, describeLink, type Shown } from './status.ts';
+import { advice, describe, describeLink, withDialectNamed, type Shown } from './status.ts';
 import { TROTH_SCHEME, partsFromWire, wireUriFrom } from './uris.ts';
 
 /** Where Troth is downloaded from. */
@@ -483,7 +483,8 @@ export class Troth implements vscode.Disposable {
     if (status.action === 'send-rules') void this.syncRules(true);
     if (isQuiet(doc.languageId, status.state)) return this.show(undefined);
     const link = this.linkState !== 'running' ? describeLink(this.linkState, this.linkMessage) : undefined;
-    this.show(link && (status.state === 'not-running' || this.linkState === 'restart-needed') ? link : describe(status));
+    const shown = link && (status.state === 'not-running' || this.linkState === 'restart-needed') ? link : describe(status);
+    this.show(withDialectNamed(shown, status.dialect));
   }
 
   private show(s: Shown | undefined): void {
@@ -777,6 +778,7 @@ export class Troth implements vscode.Disposable {
     await this.state.update(DIALECTS_KEY, withDialect(this.dialects(), uris, picked.dialect));
     await this.configure();
     this.colours?.schedule();
+    this.scheduleRefresh();
   }
 
   private async choicesFor(paths: PathParam[]): Promise<ChoicesResult> {

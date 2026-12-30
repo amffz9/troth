@@ -13,7 +13,12 @@ data class TrothStatus(
     val freshness: String? = null,
     val notes: List<String> = emptyList(),
     val request: String? = null,
+    /** What the user chose for a file that has no database. */
+    val dialect: Dialect? = null,
 ) {
+    /** A dialect, and where it was chosen: "this file" or "the folder reports". */
+    data class Dialect(val name: String, val from: String)
+
     data class Target(
         val profile: String,
         val database: String,
@@ -60,6 +65,7 @@ data class TrothStatus(
                 freshness = catalog.str("freshness"),
                 notes = catalog?.get("notes").list().mapNotNull { it as? String },
                 request = m.str("request"),
+                dialect = m.child("dialect")?.let { Dialect(it.str("name") ?: return@let null, it.str("from") ?: "") },
             )
         }
 
@@ -99,7 +105,7 @@ object StatusText {
             TrothStatus.STOPPED -> "stopped"
             else -> s.state
         }
-        return if (word == null) "Troth" else "Troth · $word"
+        return listOfNotNull("Troth", word, s.dialect?.name).joinToString(" · ")
     }
 
     private val nothingSetUp = setOf("unbound", "no-target", "not-running", "unsupported", "no-root", "unmapped",
@@ -110,6 +116,12 @@ object StatusText {
      * one in a folder that is not connected says nothing about it.
      */
     fun isQuiet(isCode: Boolean, s: TrothStatus): Boolean = isCode && s.state in nothingSetUp
+
+    /** The tooltip: what the user can do, and how Troth reads the SQL when that was chosen. */
+    fun tooltip(s: TrothStatus): String {
+        val dialect = s.dialect ?: return advice(s)
+        return "${advice(s)} Troth reads its SQL as ${dialect.name}, chosen for ${dialect.from}; the IDE's own SQL dialect is a separate setting."
+    }
 
     /** One sentence saying what the user can do, shown first in the popup. */
     fun advice(s: TrothStatus?): String {
