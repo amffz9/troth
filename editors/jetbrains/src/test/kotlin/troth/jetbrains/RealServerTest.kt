@@ -204,7 +204,7 @@ class RealServerTest {
         val notRunning = get(s.status(sqlUri)) { TrothStatus.fromJson(it)!! }
         assertEquals("not-running", notRunning.state)
         assertEquals("start-troth", notRunning.action)
-        assertEquals(ResponseError.NOT_RUNNING, errorOf(s.explainTarget(sqlUri)))
+        assertEquals("not-running", get(s.explainTarget(sqlUri)) { it.obj() }?.str("state"))
         println("E2E not running: status=${notRunning.state} action=${notRunning.action}")
 
         // --- Troth starts: the proxy hands over; it offered everything already. -----

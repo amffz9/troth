@@ -53,8 +53,8 @@ The proxy may start before Troth. Until Troth runs it answers `initialize`
 itself with the capabilities Troth has and `troth.state = "not-running"`, and
 answers from the text alone: `textDocument/semanticTokens/full` (see
 Colouring), completion with keywords, data types and functions (see Words
-without a database), hover and definition with `null`, `troth/status` with
-state `not-running`, and other `troth/` requests with error -32901. It tries
+without a database), hover and definition with `null`, `troth/status` and
+`troth/explainTarget` with state `not-running` and the chosen dialect, and other `troth/` requests with error -32901. It tries
 to reach Troth every second, quietly. When Troth comes it hands over the
 editor's initialize, open documents, rule files and options, and sends
 `troth/statusChanged` with `state: "running"`; nothing is registered later

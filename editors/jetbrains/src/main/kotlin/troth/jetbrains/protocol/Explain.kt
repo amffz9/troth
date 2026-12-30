@@ -10,6 +10,8 @@ object Explain {
         if (where.isNotBlank()) out.append(where).append('\n')
         out.append(StatusText.widget(status)).append(" — ").append(StatusText.advice(status)).append('\n')
         status?.reason?.takeIf { it.isNotBlank() && status.state != "bound" }?.let { out.append("Reason: ").append(it).append('\n') }
+        status?.dialect?.let { out.append("SQL dialect: ").append(it.name).append(", chosen for ").append(it.from).append('\n') }
+        if (status?.state == "not-running") out.append("Colours, keywords and functions work without Troth. Start it to see the database, the rules that match and the names.\n")
         status?.target?.let { t ->
             out.append("Target: ").append(listOfNotNull(t.connection, t.databaseName ?: t.database).joinToString(" / "))
             if (t.readOnly) out.append(" (read-only)")

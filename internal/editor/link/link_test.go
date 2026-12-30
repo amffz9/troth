@@ -301,6 +301,11 @@ func TestProxyBeforeDesktop(t *testing.T) {
 	if st.State != lsp.StateNotRunning {
 		t.Fatalf("status: %+v", st)
 	}
+	var why lsp.ExplainResult
+	e.call("troth/explainTarget", map[string]any{"textDocument": map[string]string{"uri": uri}}, &why)
+	if why.State != lsp.StateNotRunning || why.Candidates == nil {
+		t.Fatalf("explanation: %+v", why)
+	}
 	if msg := e.call("troth/objectText", map[string]string{"uri": "troth://object/p1/b1/dbo/Orders"}, nil); msg.Error == nil || msg.Error.Code != lsp.CodeNotRunning {
 		t.Fatalf("objectText while away: %+v", msg)
 	}

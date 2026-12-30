@@ -667,6 +667,8 @@ export class Troth implements vscode.Disposable {
     o.appendLine(`  State: ${res.state}. ${res.reason}`);
     if (res.rootLabel) o.appendLine(`  Folder: ${res.rootLabel}`);
     if (res.target) o.appendLine(`  Target: ${res.target.connection ?? ''} / ${res.target.databaseName ?? ''}${res.target.readOnly ? ' (read-only)' : ''}`);
+    if (res.dialect) o.appendLine(`  SQL dialect: ${res.dialect.name}, chosen for ${res.dialect.from}`);
+    if (res.state === 'not-running') o.appendLine('  Colours, keywords and functions work without Troth. Start it to see the database, the rules that match and the names.');
     if (res.catalog) o.appendLine(`  Catalog: ${res.catalog.freshness}${res.catalog.notes.length ? ' - ' + res.catalog.notes.join(' ') : ''}`);
     for (const c of res.candidates) {
       const where = [c.source, c.pattern, c.line ? `line ${c.line}` : ''].filter(Boolean).join(', ');
@@ -773,7 +775,9 @@ export class Troth implements vscode.Disposable {
     const own = ownDialect(this.dialects(), uris);
     const row = (dialect: string, label: string, description = '') => ({ label: (dialect === own ? '$(check) ' : '$(blank) ') + label, description, dialect });
     const rows = [row('', 'By Folder or Text', 'As the folder above, else as the text looks'), ...Object.entries(DIALECTS).map(([id, name]) => row(id, name))];
-    const picked = await vscode.window.showQuickPick(rows, { title: 'SQL Dialect', placeHolder: 'For SQL without a database; a database always uses its own' });
+    const [only, ...others] = uris;
+    const what = only && !others.length ? vscode.workspace.asRelativePath(vscode.Uri.parse(only)) : `${uris.length} files and folders`;
+    const picked = await vscode.window.showQuickPick(rows, { title: `SQL Dialect of ${what}`, placeHolder: 'For SQL without a database; a database always uses its own' });
     if (!picked) return;
     await this.state.update(DIALECTS_KEY, withDialect(this.dialects(), uris, picked.dialect));
     await this.configure();

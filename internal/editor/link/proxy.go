@@ -364,6 +364,8 @@ func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.
 		_ = p.editor.Reply(id, lsp.NoDiagnostics())
 	case "troth/status":
 		_ = p.editor.Reply(id, p.status(params))
+	case "troth/explainTarget":
+		_ = p.editor.Reply(id, lsp.ExplainResult{StatusResult: p.status(params), Candidates: []lsp.CandidateView{}})
 	case "troth/configure":
 		_ = p.editor.Reply(id, map[string]any{})
 	default:

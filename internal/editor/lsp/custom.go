@@ -88,6 +88,8 @@ func (sess *session) statusOf(snap snapshot) (StatusResult, binding, api.EditorC
 	}
 	if b.state == StateBound {
 		res.Catalog = catalogView(catalog)
+	} else {
+		res.Dialect = snap.opts.DialectViewFor(snap.uri)
 	}
 	return res, b, info
 }
@@ -121,9 +123,6 @@ func catalogView(catalog complete.Catalog) *CatalogView {
 
 func (sess *session) status(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
 	res, b, info := sess.statusOf(snap)
-	if res.State != StateBound {
-		res.Dialect = snap.opts.DialectViewFor(snap.uri)
-	}
 	sess.beforeAnswer("troth/status")
 	if !sess.current(snap) || (b.bound() && !sess.stillTrue(b.target, info.Generations)) {
 		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the status was worked out; ask again"}
