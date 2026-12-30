@@ -80,6 +80,8 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **The program keeps how it goes on without a window, not the page.** It acts on that when no page is open. "Closing the window quits Troth" therefore also counts for a Troth that started at sign-in. The page hands over once what an older Troth had it keep.
 
+**A newer Troth asks before it takes over.** The program is a single file and runs all day, so a newer one is mostly started while an older one runs, and used to bring only that one's window forward. The running copy writes its version and commit time to `running.json`; a second copy that is newer asks, tells the first to end, and waits for its place. The first ends as "Quit Troth" does, with the question about an open transaction. A copy that leaves no such note is taken for an older one, which would not understand; the user is told to quit it.
+
 **A Troth that only an editor started leaves with it.** Nobody asked for that one to stay, so it ends two minutes after the last editor or assistant has gone, unless its window was opened meanwhile.
 
 **Windows decides where the icon stands.** Windows 11 puts every new icon behind the ^ arrow, and a program is not to bring its own out. So the page says where it is, and a button opens the Windows settings for it. Windows remembers the choice for each path of `troth.exe`: a build in another folder starts behind the arrow again. On Linux the desktop has to show such icons (StatusNotifierItem); GNOME does so only with an extension, and starting Troth again opens the window there.

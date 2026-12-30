@@ -156,24 +156,26 @@ export function SettingsPage(props: { appState: State }) {
           title="Background"
           words="service daemon tray icon notification area close quit exit keep running window start boot login sign in startup autostart"
         >
-          {background && (
-            <Choice
-              type="checkbox"
-              label="Keep Troth running when its window closes"
-              explanation="Connections stay open, and editors and assistants keep their names. Open queries end, and their texts are kept. Without it, closing the window quits Troth, also one that started when you signed in."
-              checked={background.staysRunning}
-              onChange={(on) => void setStaysRunning(on)}
-            />
-          )}
-          {background?.canStartAtSignIn && (
-            <Choice
-              type="checkbox"
-              label="Start Troth when I sign in"
-              explanation="Only its icon appears, without the window. If you move troth.exe, start it once from its new place."
-              checked={background.startsAtSignIn}
-              onChange={(on) => void setStartsAtSignIn(on)}
-            />
-          )}
+          <div class="choices">
+            {background && (
+              <Choice
+                type="checkbox"
+                label="Keep Troth running when its window closes"
+                explanation="Connections stay open, and editors and assistants keep their names. Open queries end, and their texts are kept. Without it, closing the window quits Troth, also one that started when you signed in."
+                checked={background.staysRunning}
+                onChange={(on) => void setStaysRunning(on)}
+              />
+            )}
+            {background?.canStartAtSignIn && (
+              <Choice
+                type="checkbox"
+                label="Start Troth when I sign in"
+                explanation="Only its icon appears, without the window. If you move troth.exe, start it once from its new place."
+                checked={background.startsAtSignIn}
+                onChange={(on) => void setStartsAtSignIn(on)}
+              />
+            )}
+          </div>
           <p class="field-hint settings-aside">{`${whereIcon()} Click it to open this window; its menu quits Troth.`}</p>
           {props.appState.info?.platform.os === "windows" && (
             <Btn onClick={() => void invoke("showTraySettings")}>Choose which icons Windows shows…</Btn>

@@ -100,6 +100,14 @@ func (c Checker) releases(ctx context.Context) ([]release, error) {
 	return releases, nil
 }
 
+// IsNewer reports whether one version, such as "0.7.0", comes after another.
+// What is no version is not newer, and nothing is newer than it.
+func IsNewer(one, than string) bool {
+	first, ok := parse(one)
+	second, okToo := parse(than)
+	return ok && okToo && first.newerThan(second)
+}
+
 // version is major, minor and patch.
 type version [3]int
 

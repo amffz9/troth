@@ -112,6 +112,16 @@ func (d *Desktop) Show() {
 	}()
 }
 
+// ComeForward brings the window forward if there is one.
+func (d *Desktop) ComeForward() {
+	d.mu.Lock()
+	open := d.open
+	d.mu.Unlock()
+	if open != nil {
+		_, _ = open.link.ask(context.Background(), askComeForward, nil)
+	}
+}
+
 // WasOpened reports whether there has been a window since the program started.
 func (d *Desktop) WasOpened() bool {
 	d.mu.Lock()

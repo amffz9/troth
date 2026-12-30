@@ -19,3 +19,15 @@ func showMessage(title, message string) {
 	}
 	_, _ = windows.MessageBox(0, text, caption, windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
 }
+
+// askYesNo asks in a message box. Closing it is a no.
+func askYesNo(question string) bool {
+	text, textErr := windows.UTF16PtrFromString(question)
+	caption, titleErr := windows.UTF16PtrFromString("Troth")
+	if textErr != nil || titleErr != nil {
+		return false
+	}
+	const yes = 6 // IDYES
+	answer, _ := windows.MessageBox(0, text, caption, windows.MB_YESNO|windows.MB_ICONQUESTION|windows.MB_SETFOREGROUND)
+	return answer == yes
+}

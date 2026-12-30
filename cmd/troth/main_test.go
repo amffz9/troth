@@ -27,7 +27,7 @@ func buildTroth(t *testing.T, linkerFlags ...string) string {
 	exe := filepath.Join(t.TempDir(), "troth"+exeSuffix())
 	gobin := filepath.Join(runtime.GOROOT(), "bin", "go"+exeSuffix())
 	ownName := "-X main.instanceName=" + unusedInstanceName()
-	flags := strings.Join(append(linkerFlags, ownName), " ")
+	flags := strings.Join(append([]string{ownName}, linkerFlags...), " ") // a later one counts
 	cmd := exec.Command(gobin, "build", "-ldflags", flags, "-o", exe, ".")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {

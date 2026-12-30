@@ -69,8 +69,8 @@ anywhere: `go build` records them from git.
    `troth-editor` of that version: `npm run package` in `editors/vscode`,
    `./gradlew buildPlugin` in `editors/jetbrains`. Both need Go.
 
-6. Start that `troth.exe` and read Settings, About: the version and the commit
-   must be those of the tag.
+6. Quit every other Troth from its icon. Start that `troth.exe` and read
+   Settings, About: the version and the commit must be those of the tag.
 7. Publish the release on GitHub for that tag, named "Troth <number>", with the
    same files as the release before it: `troth.exe`, its zip, the editor
    plugins and `SHA256SUMS.txt` over all of them. Mark it as a pre-release

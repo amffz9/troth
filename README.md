@@ -278,6 +278,10 @@ starting Troth as usual, opens the window. The entry follows `troth.exe`: after
 you move it or go on with a newer one, start that once by hand. `troth
 --background` starts Troth the same way.
 
+If you start a newer `troth.exe` while an older one runs, it asks whether to
+quit the older and take its place. A Troth from before this was added cannot be
+asked; quit it from its icon first.
+
 **Connect by itself** in a connection's
 settings goes further: an editor with the plugin then also starts Troth, without
 its window, so opening the editor is all it takes. That needs a saved password,

@@ -34,6 +34,7 @@ var (
 	instanceName   = "troth"
 	showStartError = func(message string) { showMessage("Troth could not start", message) }
 	tell           = func(message string) { showMessage("Troth", message) }
+	askUser        = askYesNo
 )
 
 func run(args []string) int {
@@ -69,12 +70,18 @@ func run(args []string) int {
 	// It may do so while this one is still starting; activation remembers that.
 	var activation shell.Activation
 	var staysAnyway atomic.Bool // also if an editor started it and has gone
+	endWanted := make(chan struct{}, 1)
 	onWish := func(wish platform.Wish) {
 		switch wish {
 		case platform.WishWindow:
 			activation.Request()
 		case platform.WishStay:
 			staysAnyway.Store(true)
+		case platform.WishQuit:
+			select {
+			case endWanted <- struct{}{}:
+			default: // it was asked already
+			}
 		}
 	}
 	name := instanceName
@@ -83,16 +90,24 @@ func run(args []string) int {
 	}
 	forEditor := os.Getenv(link.ForEditor) != ""
 	inst, first, err := platform.AcquireInstance(name, folders.Config, onWish)
-	if err == nil && !first && !forEditor { // the editor wants its names, and those are there
-		wish := platform.WishWindow
-		platform.LetOthersComeForward()
-		if *inBackground {
-			wish = platform.WishStay
+	switch {
+	case err != nil || first:
+	case forEditor: // it wants its names, and those are there
+	case *inBackground:
+		err = platform.TellFirst(name, folders.Config, platform.WishStay)
+	default:
+		if !*demo {
+			second := secondCopy{name: name, configDir: folders.Config, own: thisBuild(), onWish: onWish, ask: askUser, tell: tell}
+			inst, err = second.takeOver()
+			first = inst != nil
 		}
-		err = platform.TellFirst(name, folders.Config, wish)
+		if err == nil && !first {
+			platform.LetOthersComeForward()
+			err = platform.TellFirst(name, folders.Config, platform.WishWindow)
+		}
 	}
 	if err != nil {
-		showStartError("Troth could not check whether it is already running.\n\n" + err.Error())
+		showStartError("Troth is already running, or could not find out whether it is.\n\n" + err.Error())
 		return 1
 	}
 	if !first {
@@ -110,6 +125,11 @@ func run(args []string) int {
 		if err := link.RecordProgram(folders.Config); err != nil {
 			logger.Warn("Where Troth runs from could not be written down; an editor may not find it.")
 		}
+		stopSaying, err := sayRunning(folders.Config, thisBuild())
+		if err != nil {
+			logger.Warn("Which Troth runs could not be written down; a newer one will not know that it is.")
+		}
+		defer stopSaying()
 	}
 	background, signIn := openBackground(*demo, name, folders.Config, logger)
 	if !dev.enabled() {
@@ -155,6 +175,7 @@ func run(args []string) int {
 		title = "Troth (demo data)"
 	}
 	program := shell.NewBackground(bridge, shell.BackgroundOptions{Title: title, Logger: logger, Activation: &activation,
+		EndWanted:   endWanted,
 		StartWindow: windowStarter(title),
 		Tell:        tell,
 		// With nothing that connects by itself an editor would get no names, so

@@ -16,15 +16,19 @@ type Instance struct {
 	onWish  func(Wish)
 }
 
-// Wish is what a later copy wants of the first.
+// Wish is what a later copy wants of the first. An older Troth ignores one that
+// it does not know.
 type Wish string
 
 const (
 	// WishWindow asks for the window, in front of others.
 	WishWindow Wish = "activate"
 	// WishStay asks a copy that an editor started, and that would end with the
-	// editor, to stay. One from before 0.7.0 does not know it and ignores it.
+	// editor, to stay.
 	WishStay Wish = "stay"
+	// WishQuit asks it to end, for a newer one that the user started. It may
+	// have to ask the user first.
+	WishQuit Wish = "quit"
 )
 
 // A wish is sent as one line.
@@ -71,7 +75,9 @@ func TellFirst(name, dir string, wish Wish) error {
 // copy or the exit.
 func (in *Instance) hear(line string) {
 	wish := Wish(strings.TrimSuffix(line, "\n"))
-	if wish != WishWindow && wish != WishStay {
+	switch wish {
+	case WishWindow, WishStay, WishQuit:
+	default:
 		return
 	}
 	in.mu.Lock()

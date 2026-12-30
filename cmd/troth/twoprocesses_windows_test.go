@@ -18,10 +18,12 @@ import (
 
 	"github.com/coder/websocket"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"troth/internal/api"
 	"troth/internal/editor/lsp"
 	m "troth/internal/model"
+	"troth/internal/platform"
 )
 
 // The program and its window are two processes. These tests end each of them
@@ -451,4 +453,91 @@ func (o *otherProgram) comeForward(t *testing.T) {
 func (o *otherProgram) start(program, with string) (pid int) {
 	_ = o.to.Encode(map[string]string{"start": program, "with": with})
 	return o.number()
+}
+
+// TestANewerTrothTakesOver runs an older Troth and starts a newer copy from
+// another folder. After the user's yes the older ends, the newer shows its
+// window, an editor's session goes on with it, and it is the one that starts
+// at sign-in from then on.
+func TestANewerTrothTakesOver(t *testing.T) {
+	if testing.Short() || os.Getenv("TROTH_SKIP_WINDOW") != "" {
+		t.Skip("skipped by -short or TROTH_SKIP_WINDOW: that a newer Troth takes over stays unproven")
+	}
+	// Set up: the older one runs, starts at sign-in, and an editor uses it.
+	name := unusedInstanceName()
+	older := buildTroth(t, "-X main.instanceName="+name)
+	newer := filepath.Join(t.TempDir(), "troth.exe")
+	program, err := os.ReadFile(older)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newer, program, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	settings := settingsApart(t)
+	configDir := filepath.Join(strings.TrimPrefix(settings[len(settings)-1], "AppData="), "Troth")
+	project := t.TempDir()
+	setUpOnce(t, configDir, project)
+	signIn := platform.NewSignIn(name, older)
+	t.Cleanup(func() { _ = signIn.Set(false) })
+	if err := signIn.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	first := startByUser(older, settings)
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _ = first.Wait(); close(ended) }()
+	t.Cleanup(func() { killTroth(first.Process); <-ended })
+	hasNames := openFile(openEditor(t, older, settings), project)
+	if !waitUntil(15*time.Second, hasNames) {
+		t.Fatal("the editor has no names to begin with")
+	}
+	if !waitUntil(8*time.Second, func() bool { _, err := findWindow(first.Process.Pid, "Troth"); return err == nil }) {
+		t.Fatal("the older one shows no window")
+	}
+	time.Sleep(2 * time.Second) // its page loads
+	// Both are the same build, so the older one is made to say that it is older.
+	if _, err := sayRunning(configDir, build{Version: "0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act: the user starts the newer one and says yes.
+	second := startByUser(newer, settings)
+	if err := second.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killTroth(second.Process); _ = second.Wait() })
+	var question uintptr
+	if !waitUntil(8*time.Second, func() (isThere bool) {
+		found, err := windowOf(second.Process.Pid, "Troth")
+		question = found
+		return err == nil
+	}) {
+		t.Fatal("the user is not asked")
+	}
+	const wmCommand, idYes = 0x111, 6
+	_, _, _ = postMessageW.Call(question, wmCommand, idYes, 0)
+
+	// Expect.
+	select {
+	case <-ended:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the older one does not end")
+	}
+	if !waitUntil(10*time.Second, func() bool { _, err := findWindow(second.Process.Pid, "Troth"); return err == nil }) {
+		t.Fatal("the newer one shows no window")
+	}
+	if !waitUntil(20*time.Second, hasNames) {
+		t.Error("the editor's session does not go on with the newer one")
+	}
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.QUERY_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Close()
+	if command, _, err := key.GetStringValue(name); err != nil || command != `"`+newer+`" --background` {
+		t.Errorf("at sign-in starts %s (%v), want the newer one", command, err)
+	}
 }

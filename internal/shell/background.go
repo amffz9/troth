@@ -41,6 +41,8 @@ type BackgroundOptions struct {
 	// while that nobody uses it, and no window was opened.
 	EndsUnused bool
 	IsUsed     func() bool
+	// EndWanted tells that a newer copy of the program is to take over.
+	EndWanted <-chan struct{}
 	// StartWindow and Tell are those of DesktopOptions.
 	StartWindow func() (*WindowProcess, error)
 	Tell        func(message string)
@@ -86,6 +88,12 @@ func NewBackground(bridge *Bridge, options BackgroundOptions) *Background {
 			options.Activation.Request()
 		}
 		options.Activation.ready(b.desktop.Show)
+		go func() {
+			for range options.EndWanted {
+				b.desktop.ComeForward() // the user may have to answer something in it
+				b.app.Quit()
+			}
+		}()
 	})
 	return b
 }
