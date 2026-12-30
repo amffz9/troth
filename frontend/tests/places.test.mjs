@@ -184,8 +184,8 @@ describe("Tabs of a place", { skip }, () => {
 });
 
 describe("Back and Forward", { skip }, () => {
-  let page;
-  eachFresh((started) => ({ page } = started));
+  let page, wire;
+  eachFresh((started) => ({ page, wire } = started));
 
   it("walk over every page that was open, also one that a preview replaced", async () => {
     await expandBilling(page);
@@ -225,6 +225,31 @@ describe("Back and Forward", { skip }, () => {
     assert.equal(await page.eval(scrolled), 0);
     await page.press("ArrowLeft", ["Alt"]);
     await page.waitFor(`${isOpen("Customers")} && ${scrolled} === 120`);
+  });
+
+  it("do so too for a page that has to be read again", async () => {
+    // Set up: a preview, which the next one replaces. The pages are still long.
+    const scrolled = `document.getElementById('panel').scrollTop`;
+    await openRow(page, "Orders");
+    assert.ok(await page.eval(`!!document.querySelector('.tab.on.preview')`));
+    await page.eval(`${scrolled} = 120`);
+    await openRow(page, "Prices");
+
+    // Act: go back, and away and back again before it has been read.
+    await wire.hold("openObject");
+    for (const [key, name] of [
+      ["ArrowLeft", "Orders"],
+      ["ArrowRight", "Prices"],
+      ["ArrowLeft", "Orders"],
+    ]) {
+      await page.press(key, ["Alt"]);
+      await page.waitFor(isOpen(name));
+    }
+    assert.equal(await page.eval(scrolled), 0);
+    await wire.release("openObject");
+
+    // Expect.
+    await page.waitFor(`${isOpen("Orders")} && ${scrolled} === 120`);
   });
 });
 

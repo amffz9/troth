@@ -1,7 +1,7 @@
 // Where the user has been. The window calls noteArrival after every drawing,
 // and that alone keeps the explorer, Back and Forward, and the order of Ctrl+Tab
 // right, however a page came up. No action has to think of them.
-import { changed, conn, placeId, state, type Tab, tabPlace } from "./store";
+import { changed, conn, placeId, state, type Tab, tabPlace, viewOf } from "./store";
 import { followInTree } from "./treestate";
 
 /** How many steps back are kept. */
@@ -14,25 +14,41 @@ let walk: { tabs: Tab[]; at: number } | undefined;
 /** How far each page was scrolled when it was left, by tab id. */
 const scrolledTo = new Map<string, number>();
 
+/** How far the open page is still to be scrolled: one that is being read is too short for it at first. */
+let scrollsTo: number | undefined;
+
 const page = () => document.getElementById("panel");
 
 /** Called before another page opens. */
 export function leavingPage() {
   const element = page();
-  if (element && state.active) scrolledTo.set(state.active, element.scrollTop);
+  if (element && state.active) scrolledTo.set(state.active, scrollsTo ?? element.scrollTop);
 }
 
 /** Notices that something else is open than the last time. */
 export function noteArrival() {
   const tab = state.tabs.find((open) => open.id === state.active);
   const now = tab ? tab.id + placeId(tabPlace(tab)) : "";
-  if (now === arrivedAt) return;
+  if (now === arrivedAt) return scrollOn(tab);
   arrivedAt = now;
+  scrollsTo = tab && (scrolledTo.get(tab.id) ?? 0);
   if (!tab) return;
-  page()?.scrollTo(0, scrolledTo.get(tab.id) ?? 0);
+  scrollOn(tab);
   followInTree(tab);
   if (!walk) remember(tab); // else the tabs in between are only passed
 }
+
+/** Scrolls the page to where it was left, again after each drawing until it is long enough or has been read. */
+function scrollOn(tab: Tab | undefined) {
+  const element = page();
+  if (!tab || !element || scrollsTo === undefined) return;
+  element.scrollTo(0, scrollsTo);
+  const isThere = element.scrollTop >= scrollsTo - 1; // a screen can round it
+  if (isThere || !isBeingRead(tab)) scrollsTo = undefined;
+}
+
+const isBeingRead = (tab: Tab) =>
+  tab.kind === "object" && (tab.busy || !!tab.sourceBusy || (!viewOf(tab) && !tab.error));
 
 function remember(tab: Tab) {
   state.recent = [tab, ...state.recent.filter((other) => other !== tab)];
