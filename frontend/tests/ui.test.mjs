@@ -54,10 +54,8 @@ describe(
       ])
         assert.match(await rowWords(page, name), words);
       // A connected one needs no word. It has the dot.
-      assert.ok(
-        await page.eval(
-          `!![...document.querySelectorAll('.trow')].find(r => r.textContent.includes('live-main')).querySelector('.dot')`,
-        ),
+      await page.waitFor(
+        `[...document.querySelectorAll('.trow')].find(r => r.textContent.includes('live-main')).querySelector('.dot')`,
       );
     });
 

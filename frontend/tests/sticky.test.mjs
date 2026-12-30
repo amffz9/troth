@@ -2,7 +2,6 @@
 // under the pointer: the colour of a hovered row is see-through, so it has to
 // lie on the solid one and not replace it.
 import { after, before, describe, it } from "node:test";
-import assert from "node:assert/strict";
 import { expandBilling, session, skip } from "./scene.mjs";
 import { newQuery, run } from "./queryscene.mjs";
 
@@ -34,7 +33,7 @@ describe("what stays in place while a list scrolls", { skip }, () => {
     );
     const row = ".vstuck > :last-child .trow";
     await page.mouse("mouseMoved", await page.eval(middleOf(row)));
-    assert.equal(await page.eval(isSolid(row)), true, "the hovered row lets the rows under it through");
+    await page.waitFor(isSolid(row), 3000, "a hovered row that hides the rows under it");
   });
 
   it("covers the cells under the row numbers of a result while the pointer is on the row", async () => {
@@ -44,10 +43,6 @@ describe("what stays in place while a list scrolls", { skip }, () => {
     await page.eval(`document.querySelector('.result-grid').scrollLeft = 77, 0`);
     const cell = ".result-grid tbody th[scope=row]";
     await page.mouse("mouseMoved", await page.eval(middleOf(cell)));
-    assert.equal(
-      await page.eval(isSolid(cell)),
-      true,
-      "the hovered row number lets the cells under it through",
-    );
+    await page.waitFor(isSolid(cell), 3000, "a hovered row number that hides the cells under it");
   });
 });

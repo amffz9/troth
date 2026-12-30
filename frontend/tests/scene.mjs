@@ -1,5 +1,4 @@
 // Scenes and user actions the window's browser tests share.
-import assert from "node:assert/strict";
 import { findBrowser, launchBrowser, startDemo } from "./cdp.mjs";
 import { wireInto } from "./wire.mjs";
 
@@ -124,12 +123,13 @@ export const isSettled = `!document.querySelector('.panel .band-info, .panel .wa
 /** An expression: whether the time of a current read stands in the place row. */
 export const isRead = `!!document.getElementById('read-at')`;
 
-/** Presses a button by keyboard. selector may match several; text picks one. */
+/** Presses a button by keyboard, once it can be: it may still wait for a drawing. selector may match several; text picks one. */
 export async function pressButton(page, selector, text = "") {
-  const found = await page.eval(
+  await page.waitFor(
     `(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find(b => b.textContent.includes(${JSON.stringify(text)})); b?.focus(); return !!b && document.activeElement === b; })()`,
+    3000,
+    `button ${selector} "${text}" to focus`,
   );
-  assert.ok(found, `no button ${selector} "${text}" to focus`);
   await page.press("Enter");
 }
 
