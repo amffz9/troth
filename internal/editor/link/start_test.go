@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,5 +73,43 @@ func TestProxyStartsTheProgram(t *testing.T) {
 	e.call(StartMethod, map[string]any{}, &got)
 	if got.Started || got.Reason == "" || got.NotInstalled {
 		t.Fatalf("a start that fails: %+v", got)
+	}
+}
+
+// An editor that opens starts Troth by itself if the user lets it: once, and
+// not again after Troth was there, for then the user has quit it.
+func TestProxyStartsTrothUnasked(t *testing.T) {
+	dir := t.TempDir()
+	for _, may := range []bool{false, true} {
+		if err := LetEditorsStart(dir, may); err != nil {
+			t.Fatal(err)
+		}
+		tr := newTroth(t)
+		var starts atomic.Int32
+		e, _ := startProxy(t, ProxyConfig{Dial: tr.dial, Retry: 10 * time.Millisecond, StartsUnasked: func() bool { return mayStart(dir) },
+			Start: func() error {
+				starts.Add(1)
+				tr.up.Store(true)
+				return nil
+			}})
+		e.call("initialize", initParams(true), nil)
+		e.notify("initialized", map[string]any{})
+		if !may {
+			time.Sleep(100 * time.Millisecond)
+			if starts.Load() != 0 {
+				t.Error("started although the user does not let it")
+			}
+			continue
+		}
+		e.until("running", statusNote("running"))
+		tr.stop()
+		e.until("not-running", statusNote("not-running"))
+		time.Sleep(100 * time.Millisecond)
+		if got := starts.Load(); got != 1 {
+			t.Errorf("started %d times, want once", got)
+		}
+	}
+	if err := LetEditorsStart(dir, false); err != nil || mayStart(dir) {
+		t.Errorf("taken back: %v", err)
 	}
 }

@@ -72,6 +72,8 @@ One thing is not carried over exactly: under version 1 a dev database on a live 
 
 **Queries end with their window.** Without a window nobody can answer a question, look at a result or see that a transaction holds locks. So closing asks as before, and then ends every query tab; the texts come back with the next window. Settings › Editors can turn staying off, and "Quit Troth" in the menu ends all at once.
 
+**One choice makes the editor enough: "Connect by itself".** Names need a connection, and nothing an editor sends may connect. So the user says it once, for a connection, in Troth. That choice also lets an editor start Troth, because starting a program that has no connection would give no names. A Troth started by an editor shows its window only if nothing connects by itself. It is started once for each opening of an editor and never after it was there: whoever quits Troth has quit it.
+
 ## Editors
 
 **What an editor asks to show is kept until it is shown.** It is not an ordinary event: a window that starts or lost contact skips those. Up to 16 requests wait in memory, two minutes at most, until the window confirms each by its number. When there is no window, one opens.

@@ -8,11 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"troth/internal/editor/link"
 	"troth/internal/platform"
 )
 
@@ -126,6 +128,66 @@ func TestX1AndD4Window(t *testing.T) {
 	case <-time.After(500 * time.Millisecond):
 	}
 	t.Log("D4: second copy handed over and exited; the first is still the owner")
+}
+
+// TestStartedByAnEditor starts Troth as an editor does: without a window, and
+// a second such start leaves it so. Starting Troth as the user does opens it.
+func TestStartedByAnEditor(t *testing.T) {
+	if testing.Short() || os.Getenv("TROTH_SKIP_WINDOW") != "" || runtime.GOOS != "windows" {
+		t.Skip("needs a real window on Windows: starting without one stays unproven in this run")
+	}
+	const title = "Troth (demo data)"
+	exe := buildTroth(t)
+	settings := settingsApart(t)
+	start := func(more ...string) *exec.Cmd {
+		cmd := exec.Command(exe, "--demo")
+		cmd.Env = append(slices.Clone(settings), more...)
+		return cmd
+	}
+	first := start(link.ForEditor + "=1")
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = first.Wait(); close(exited) }()
+	t.Cleanup(func() {
+		_ = first.Process.Kill() // our own process; does nothing if it has exited
+		<-exited
+	})
+	hasWindow := func() bool { _, err := findWindow(first.Process.Pid, title); return err == nil }
+
+	time.Sleep(2 * time.Second) // a window would be there by then
+	out, err := runWithTimeout(start(link.ForEditor+"=1"), 10*time.Second)
+	if err != nil || !strings.Contains(out, "already running") {
+		t.Fatalf("a second start: %v\n%s", err, out)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if hasWindow() {
+		t.Fatal("an editor's start opened a window")
+	}
+	select {
+	case <-exited:
+		t.Fatal("it ended although it was started for an editor")
+	default:
+	}
+	if out, err := runWithTimeout(start(), 10*time.Second); err != nil {
+		t.Fatalf("the user's start: %v\n%s", err, out)
+	}
+	if !waitUntil(5*time.Second, hasWindow) {
+		t.Fatal("the user's start opened no window")
+	}
+
+	// No editor is connected, so the program ends with its window.
+	window, err := findWindow(first.Process.Pid, title)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeWindow(window)
+	select {
+	case <-exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("it goes on without a window though nobody uses it")
+	}
 }
 
 // waitUntil checks a condition every 50 ms and reports whether it came true.

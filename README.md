@@ -264,6 +264,15 @@ approved for it, with no trip to Troth. Removing a folder, there or with "Discon
 in the editor, takes its names away at once. Approvals are kept in
 `editor-grants.json` in the settings folder.
 
+Troth's window need not be open. When it closes while an editor or an assistant
+uses Troth, the connections stay and Troth goes on with an icon in the system's
+notification area, which opens the window again or quits. It ends by itself two
+minutes after the last one has gone. **Connect by itself** in a connection's
+settings goes further: an editor with the plugin then also starts Troth, without
+its window, so opening the editor is all it takes. That needs a saved password,
+or a login that has none. An older Troth cannot read the settings while
+it is on; turn it off before going back to 0.6.0.
+
 ## Assistants (MCP)
 
 An AI assistant can read the database structure Troth already holds, through

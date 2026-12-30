@@ -6,9 +6,11 @@ package main
 // with or without its window. See internal/editor/README.md.
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"troth/internal/api"
 	"troth/internal/editor/link"
@@ -63,5 +65,49 @@ func startEditorLink(core api.Core, configDir, name string, logger *slog.Logger)
 	return srv, func() {
 		l.Close()
 		srv.Close()
+	}
+}
+
+// tellEditorsWhetherToStart keeps the note by which an editor starts Troth by
+// itself: it is there while a connection connects by itself. The returned
+// function stops keeping it, and leaves it for the time Troth is not running.
+func tellEditorsWhetherToStart(core api.Core, configDir string, logger *slog.Logger) (stop func()) {
+	connectsAtStart := func() bool {
+		return slices.ContainsFunc(core.Connections(context.Background()), func(c api.ConnectionView) bool { return c.Profile.ConnectAtStart })
+	}
+	told := connectsAtStart()
+	tell := func() {
+		if err := link.LetEditorsStart(configDir, told); err != nil {
+			logger.Warn("Whether editors may start Troth could not be written down.")
+		}
+	}
+	tell()
+	changed := make(chan struct{}, 1)
+	done := make(chan struct{})
+	cancel := core.Subscribe(func(event api.Event) {
+		if event.Database != "" || event.Query != "" {
+			return // of a connection's settings alone
+		}
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-changed:
+				if now := connectsAtStart(); now != told {
+					told = now
+					tell()
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		close(done)
 	}
 }

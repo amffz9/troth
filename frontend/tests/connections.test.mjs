@@ -111,6 +111,24 @@ describe("The engine in the connection form", { skip }, () => {
   });
 });
 
+describe("Connecting when Troth starts", { skip }, () => {
+  let page;
+  eachFresh((started) => ({ page } = started));
+
+  it("is off at first, and is kept once chosen", async () => {
+    await command(page, "Connection settings…", "staging-copy, 127");
+    await page.waitFor(`${field("conn-label")}?.value === 'staging-copy'`);
+    assert.equal(await page.eval(`${field("conn-at-start")}.checked`), false);
+    assert.match(await page.text(".connform"), /The password has to be saved for this\./);
+    await page.eval(`${field("conn-at-start")}.focus()`);
+    await page.press(" ");
+    await pressButton(page, ".connform .dock button", "Save only");
+    await page.waitFor(`!document.querySelector('.connform .dock button[disabled]')`);
+    const { value } = await page.core("connections");
+    assert.equal(value.find((c) => c.profile.label === "staging-copy").profile.connectAtStart, true);
+  });
+});
+
 describe("Disconnecting when idle", { skip }, () => {
   let page;
   eachFresh((started) => ({ page } = started));

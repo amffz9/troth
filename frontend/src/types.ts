@@ -66,6 +66,8 @@ export interface Profile {
   idleMinutes?: number;
   /** Keeps no text of this connection's queries on disk. */
   dontKeepQueries?: boolean;
+  /** Connects when Troth starts, without being asked. */
+  connectAtStart?: boolean;
 }
 
 /** How an engine differs from the others (model.EngineInfo). */

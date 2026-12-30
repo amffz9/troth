@@ -61,6 +61,15 @@ editor's initialize, open documents, rule files and options, and sends
 and no editor has to restart the server. When Troth goes away the proxy
 answers what was pending as above and sends `state: "not-running"`.
 
+An editor can have Troth started (`troth/startProgram`). The proxy also does so
+once by itself, when the editor opens and Troth is not there, if the user has a
+connection that connects by itself: Troth then keeps the empty file
+`start-with-editor` in its settings folder. It never does so after Troth has
+been there, because the user has then quit it. Either way it sets
+`TROTH_FOR_EDITOR`, by which Troth opens without a window if something connects
+by itself, and leaves a Troth that runs already as it is. Nothing of this can
+come from a project.
+
 ## Words without a database
 
 A file that no database gives names to still gets completion: the keywords,

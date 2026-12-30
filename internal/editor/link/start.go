@@ -2,6 +2,7 @@ package link
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,15 @@ import (
 
 // programFile holds the path of the Troth program that ran last.
 const programFile = "program-path"
+
+// mayStartFile is there while the user has a connection that connects by
+// itself. An editor may then start Troth without being asked to: it opens
+// without a window, and names are there at once.
+const mayStartFile = "start-with-editor"
+
+// ForEditor is set in the environment of a Troth that an editor starts. It is
+// not an argument, because a Troth from before it would refuse to start.
+const ForEditor = "TROTH_FOR_EDITOR"
 
 // StartMethod is the request that starts the Troth program.
 const StartMethod = "troth/startProgram"
@@ -41,6 +51,24 @@ func RecordProgram(configDir string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(configDir, programFile), []byte(own), 0o600)
+}
+
+// LetEditorsStart writes down whether an editor may start Troth by itself.
+func LetEditorsStart(configDir string, may bool) error {
+	path := filepath.Join(configDir, mayStartFile)
+	if may {
+		return os.WriteFile(path, nil, 0o600)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// mayStart reports what LetEditorsStart wrote down.
+func mayStart(configDir string) bool {
+	_, err := os.Stat(filepath.Join(configDir, mayStartFile))
+	return err == nil
 }
 
 // FindProgram returns the Troth program to start: the caller itself if it
@@ -98,6 +126,7 @@ func Starter(configDir, own string, demo bool) func() error {
 			args = []string{"--demo"}
 		}
 		cmd := exec.Command(program, args...)
+		cmd.Env = append(os.Environ(), ForEditor+"=1")
 		if err := cmd.Start(); err != nil {
 			return errors.New("Troth could not be started from " + program + ".")
 		}

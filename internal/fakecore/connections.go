@@ -140,6 +140,20 @@ func (f *Fake) DeleteConnection(ctx context.Context, id m.ProfileID) error {
 	return errors.New("no such connection")
 }
 
+// ConnectAtStart connects nothing: the demo's connections are there from the
+// start. It counts those.
+func (f *Fake) ConnectAtStart(context.Context) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	connected := 0
+	for _, conn := range f.conns {
+		if conn.transport == api.Connected {
+			connected++
+		}
+	}
+	return connected
+}
+
 // Connect asks for a password when none is saved, shows the connection as
 // connecting for a moment, then runs the connection's scripted outcome. The
 // names of its databases are there at once; the real core loads them after it.

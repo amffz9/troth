@@ -64,13 +64,22 @@ func run(args []string) int {
 	if *demo {
 		name += "-demo"
 	}
-	inst, first, err := platform.AcquireInstance(name, folders.Config, activation.Request)
+	forEditor := os.Getenv(link.ForEditor) != ""
+	acquire := platform.AcquireInstance
+	if forEditor {
+		acquire = platform.AcquireInstanceQuietly // the editor wants its names, not the window
+	}
+	inst, first, err := acquire(name, folders.Config, activation.Request)
 	if err != nil {
 		showStartError("Troth could not check whether it is already running.\n\n" + err.Error())
 		return 1
 	}
 	if !first {
-		fmt.Println("Troth is already running; its window was brought forward.")
+		if forEditor {
+			fmt.Println("Troth is already running.")
+		} else {
+			fmt.Println("Troth is already running; its window was brought forward.")
+		}
 		return 0
 	}
 	defer inst.Close()
@@ -90,6 +99,10 @@ func run(args []string) int {
 		return 1
 	}
 	defer core.Close()
+	connecting := core.ConnectAtStart(context.Background())
+	if !isFake && !dev.enabled() {
+		defer tellEditorsWhetherToStart(core, folders.Config, logger)()
+	}
 	editors, stopEditorLink := startEditorLink(core, folders.Config, name, logger)
 	defer stopEditorLink()
 	mcpHub, stopMCP := startMCP(core, folders.Config, name, logger)
@@ -114,7 +127,10 @@ func run(args []string) int {
 		title = "Troth (demo data)"
 	}
 	window := shell.NewWindow(bridge, shell.WindowOptions{Title: title, Dist: frontend.Dist(), Logger: logger, Activation: &activation,
-		IsUsed: func() bool { return isUsed(editors, mcpHub) }})
+		IsUsed: func() bool { return isUsed(editors, mcpHub) },
+		// With nothing that connects by itself an editor would get no names, so
+		// the user needs the window.
+		StartsClosed: forEditor && connecting > 0})
 	if err := window.Run(); err != nil {
 		logger.Error("window stopped with an error")
 		return 1

@@ -65,6 +65,8 @@ type WindowOptions struct {
 	// IsUsed reports whether an editor or an assistant uses the program, which
 	// then goes on when the window closes. Nil means nobody ever does.
 	IsUsed func() bool
+	// StartsClosed starts the program without a window, for an editor.
+	StartsClosed bool
 }
 
 // NewWindow prepares the Wails application. Run blocks until it closes.
@@ -105,15 +107,21 @@ func NewWindow(bridge *Bridge, options WindowOptions) *Window {
 	w.attach = configureWindowFrame(&appOptions, &w.winOptions)
 	w.app = application.New(appOptions)
 	bridge.onQuit(w.app.Quit)
-	w.win = w.app.Window.NewWithOptions(w.winOptions)
-	w.attach(w.win, w.service)
-	w.setUp(w.win)
-	if options.Activation != nil {
-		// Before this event Wails cannot show or focus the window.
-		w.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-			options.Activation.ready(w.bringForward)
-		})
+	if options.StartsClosed {
+		bridge.windowClosed()
+	} else {
+		w.win = w.app.Window.NewWithOptions(w.winOptions)
+		w.attach(w.win, w.service)
+		w.setUp(w.win)
 	}
+	w.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if options.StartsClosed {
+			w.goOnWithoutWindow()
+		}
+		if options.Activation != nil {
+			options.Activation.ready(w.bringForward) // before this event Wails cannot show or focus the window
+		}
+	})
 	return w
 }
 

@@ -87,6 +87,24 @@ func (c *Core) Connect(ctx context.Context, profileID m.ProfileID, password stri
 	return view, nil
 }
 
+// ConnectAtStart connects what the user chose to have connected when Troth
+// starts, each in the background. One that needs a password which is not saved
+// stays as it is, and says so as when the user connects.
+func (c *Core) ConnectAtStart(context.Context) int {
+	c.mu.Lock()
+	var chosen []m.ProfileID
+	for id, profile := range c.profiles {
+		if profile.settings.ConnectAtStart {
+			chosen = append(chosen, id)
+		}
+	}
+	c.mu.Unlock()
+	for _, id := range chosen {
+		go func() { _, _ = c.Connect(c.root, id, "") }() // the outcome is in its view
+	}
+	return len(chosen)
+}
+
 // openedSession is the session an opening belongs to and the settings it
 // was opened with.
 type openedSession struct {

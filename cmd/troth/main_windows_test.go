@@ -16,9 +16,13 @@ var (
 	showWindowAsync = user32.NewProc("ShowWindowAsync")
 	isIconic        = user32.NewProc("IsIconic")
 	getWindowTextW  = user32.NewProc("GetWindowTextW")
+	postMessageW    = user32.NewProc("PostMessageW")
 )
 
-const swMinimise = 6
+const (
+	swMinimise = 6
+	wmClose    = 0x10
+)
 
 // findWindow returns the visible window of a process that has this title.
 func findWindow(pid int, title string) (uintptr, error) {
@@ -46,6 +50,9 @@ func windowTitle(window windows.HWND) string {
 }
 
 func minimise(window uintptr) { _, _, _ = showWindowAsync.Call(window, swMinimise) }
+
+// closeWindow asks a window to close, as its close button does.
+func closeWindow(window uintptr) { _, _, _ = postMessageW.Call(window, wmClose, 0, 0) }
 
 func isMinimised(window uintptr) bool {
 	answer, _, _ := isIconic.Call(window)

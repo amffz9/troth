@@ -24,7 +24,7 @@ The plugin sends open document text to Troth locally. It never logs that text, w
 ## Install
 
 1. **Settings › Plugins › ⚙ › Install Plugin from Disk…** and choose `troth-jetbrains-<version>.zip`. SQL is coloured from here on.
-2. For names from your database, get Troth (the desktop app) and start it once, from wherever you keep it. Troth remembers where it runs from, and **Tools › Troth › Start Troth** starts it from there afterwards.
+2. For names from your database, get Troth (the desktop app) and start it once, from wherever you keep it. Troth remembers where it runs from, and **Tools › Troth › Start Troth** starts it from there afterwards. To have names without ever opening Troth, turn on **Connect by itself** in the connection's settings there: the editor then starts Troth in the background.
 
 The plugin carries `troth-editor`, the small part of Troth it talks through, for Windows, macOS and Linux (x64 and ARM). To talk through another program, set the path in **Settings › Tools › Troth** to a `troth-editor` or to Troth itself. Project files are never read for this: a repository cannot choose the program that runs.
 
@@ -67,7 +67,7 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 | Text | Meaning | What to do |
 |---|---|---|
 | `Troth · Billing` (`(stale)`, `(not read)`) | Bound; names come from that database | Nothing |
-| `Troth · not running` | The desktop app is closed | Click, **Start Troth** |
+| `Troth · not running` | Troth is closed, also in the background | Click, **Start Troth** |
 | `Troth · not connected` | The folder is not approved | **Connect Folder…** |
 | `Troth · approve in Troth` | A request is waiting | Approve it in Troth |
 | `Troth · reading rules` | Troth waits for `.troth/scope.toml` | Nothing; it is sent again |

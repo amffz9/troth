@@ -19,6 +19,7 @@ export interface ConnectionDraft extends Omit<
   /** Minutes as typed; empty never ends the connection. */
   idleMinutes: string;
   dontKeepQueries: boolean;
+  connectAtStart: boolean;
   allowChanges: boolean;
   tag: string;
   refreshMode: "manual" | "focus";
@@ -33,6 +34,7 @@ export const draftOf = (profile: Profile): ConnectionDraft => ({
   file: profile.file ?? "",
   idleMinutes: profile.idleMinutes ? String(profile.idleMinutes) : "",
   dontKeepQueries: profile.dontKeepQueries ?? false,
+  connectAtStart: profile.connectAtStart ?? false,
   allowChanges: profile.allowChanges ?? false,
   tag: profile.tag ?? "",
   tlsName: profile.tlsName === profile.host && !profile.explicitTLSName ? "" : (profile.tlsName ?? ""),
@@ -90,6 +92,7 @@ const otherFields = [
   "refreshMode",
   "idleMinutes",
   "dontKeepQueries",
+  "connectAtStart",
 ] as const;
 
 /** Whether saving would reach the server in another way, which ends the session. */

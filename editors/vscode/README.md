@@ -22,7 +22,7 @@ Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. S
 
 1. Install the `.vsix`: `code --install-extension troth-vscode.vsix`.
 2. Trust the workspace. In Restricted Mode the extension is off and starts nothing. SQL is coloured from here on.
-3. For names from your database, get Troth (the desktop app) and start it once, from wherever you keep it. Troth remembers where it runs from, and **Start Troth** in the status item starts it from there afterwards.
+3. For names from your database, get Troth (the desktop app) and start it once, from wherever you keep it. Troth remembers where it runs from, and **Start Troth** in the status item starts it from there afterwards. To have names without ever opening Troth, turn on **Connect by itself** in the connection's settings there: VS Code then starts Troth in the background.
 
 The extension carries `troth-editor`, the small part of Troth it talks through, for Windows, macOS and Linux (x64 and ARM). To talk through another program, set `troth.path` in your **user** settings to a `troth-editor` or to Troth itself. Workspace and folder settings are never read for this: a repository cannot choose the program that runs.
 
@@ -72,7 +72,7 @@ For shared folder rules, use `.troth/scope.toml`. The extension sends the rules 
 | Status | Meaning | What to do |
 |---|---|---|
 | `Troth · <connection> / <database> [· Read-only] [· Stale / Partial / Not read yet]` | Bound; names come from that database | Nothing |
-| `Troth · Troth is not running` | The desktop app is closed | Click, then **Start Troth** |
+| `Troth · Troth is not running` | Troth is closed, also in the background | Click, then **Start Troth** |
 | `Troth · Not connected` | The folder has no approved target | **Connect Folder…** |
 | `Troth · Approve in Troth` | A request is waiting | Approve it in Troth (requests expire after 15 minutes) |
 | `Troth · Reading rules` | Troth is waiting for `.troth/scope.toml`; it is sent again | Nothing |

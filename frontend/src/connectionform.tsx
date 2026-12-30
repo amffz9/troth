@@ -11,7 +11,14 @@ import {
   loadEngines,
   saveConnection,
 } from "./connectionActions";
-import { Authentication, EngineField, FileField, IdleGroup, QueryTextsGroup } from "./connectionextras";
+import {
+  Authentication,
+  EngineField,
+  FileField,
+  IdleGroup,
+  QueryTextsGroup,
+  StartGroup,
+} from "./connectionextras";
 import {
   changesRoute,
   type ConnectionDraft,
@@ -156,6 +163,7 @@ export function ConnectionForm(props: { tab: ConnectionTab }) {
           </p>
           {!fileBased && <DatabaseSelection draft={draft} known={saved?.databases ?? []} set={set} />}
         </Group>
+        <StartGroup tab={tab} set={set} fileBased={fileBased} />
         <IdleGroup tab={tab} set={set} field={field} fileBased={fileBased} />
         <QueryTextsGroup tab={tab} set={set} />
         <Dock tab={tab} saved={saved} fileBased={fileBased} />

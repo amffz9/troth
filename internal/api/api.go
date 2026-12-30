@@ -279,6 +279,9 @@ type Core interface {
 	// checked and loaded in the background, and events say when each is there.
 	Connect(ctx context.Context, id m.ProfileID, password string) (ConnectionView, error)
 	Disconnect(ctx context.Context, id m.ProfileID) error
+	// ConnectAtStart begins to connect every connection the user chose for it
+	// (Profile.ConnectAtStart), and returns how many. It does not wait for them.
+	ConnectAtStart(ctx context.Context) int
 	RefreshServer(ctx context.Context, id m.ProfileID) (ConnectionView, error)
 	// AcceptCertificate remembers the presented certificate of a
 	// CertificateChange in place of the old one. It is refused if the server

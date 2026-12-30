@@ -11,3 +11,5 @@ func findWindow(int, string) (uintptr, error) {
 }
 func minimise(uintptr)         {}
 func isMinimised(uintptr) bool { return false }
+
+func closeWindow(uintptr) {}

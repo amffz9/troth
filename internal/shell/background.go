@@ -41,7 +41,11 @@ func (w *Window) afterClosing() {
 		return
 	}
 	w.bridge.endQueries(context.Background())
+	w.goOnWithoutWindow()
+}
 
+// goOnWithoutWindow shows the icon and watches whether anybody uses the program.
+func (w *Window) goOnWithoutWindow() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.win != nil {

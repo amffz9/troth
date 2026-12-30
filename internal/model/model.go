@@ -96,6 +96,9 @@ type Profile struct {
 	IdleMinutes int `json:"idleMinutes,omitempty"`
 	// DontKeepQueries keeps no text of this connection's query tabs on disk.
 	DontKeepQueries bool `json:"dontKeepQueries,omitempty"`
+	// ConnectAtStart connects when Troth starts, without being asked. An editor
+	// then also starts Troth, without its window.
+	ConnectAtStart bool `json:"connectAtStart,omitempty"`
 }
 
 // MaxIdleMinutes is the longest idle time a connection can have: a day.

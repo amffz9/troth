@@ -179,6 +179,26 @@ function credentialStore(): string {
   }
 }
 
+/** Whether it connects without being asked, which also lets an editor start Troth. */
+export function StartGroup(props: { tab: ConnectionTab; set: Set; fileBased: boolean }) {
+  const { tab, set, fileBased } = props;
+  return (
+    <Group title="When Troth starts">
+      <Choice
+        type="checkbox"
+        id="conn-at-start"
+        label="Connect by itself"
+        explanation={
+          "An editor with the Troth plugin then also starts Troth when it opens, without this window, so its suggestions are there without opening Troth." +
+          (fileBased || tab.draft.windowsAuth ? "" : " The password has to be saved for this.")
+        }
+        checked={tab.draft.connectAtStart}
+        onChange={(connectAtStart) => set({ connectAtStart })}
+      />
+    </Group>
+  );
+}
+
 /** Whether the connection ends after some minutes without use. */
 export function IdleGroup(props: { tab: ConnectionTab; set: Set; field: Field; fileBased: boolean }) {
   const { tab, set, field, fileBased } = props;

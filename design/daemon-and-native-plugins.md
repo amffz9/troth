@@ -97,6 +97,8 @@ Written once in the shared language server. VS Code takes most of it through the
 
 ## Phase 3 · The daemon
 
+**Built first, on the advice of the review of 333d4bd: the background mode.** The desktop program goes on without its window while an editor or an assistant uses it, and an editor starts it without a window once a connection may connect by itself (`decisions.md`, "Without the window"). It covers, inside one program: 3.13; 3.14 except stopping it from the editor; the confirmed one-time events of 3.7; the quiet second start of 3.12; and 3.17 for the window. What is left is worth doing when a plugin must work with no desktop program installed, or a second client can run queries.
+
 Two steps, each released on its own. No plugin changes in either, so a fault shows in one place.
 
 ### 3A · One program, with the boundary in place
@@ -118,7 +120,7 @@ The desktop window talks to the core through the control link, still inside one 
 - [ ] 3.10 The daemon is a program without a window. The desktop program has it inside; each plugin brings its own copy, so a plugin alone is enough. Whichever starts first serves everyone, from the same settings. A first rough build of the parts it needs was 10 MB on Windows, 4 MB compressed; the finished one will be larger. Measure it for all platforms before settling on this.
 - [ ] 3.11 It holds the same single place per user as today's program and still answers its one message, "come forward", by opening the window if the desktop program is installed. A separate handshake, which brings nothing forward, tells ready, starting, ending and the version. Nothing opens the settings before it holds the place.
 - [ ] 3.12 A client starts only its own copy or the installed desktop program, never one named by a checkout's settings, the working folder or a demo run. Two clients starting at once end with one daemon.
-- [ ] 3.13 It ends after a short grace time when no session is connected and nothing runs, waits or is being settled. A plugin's repeated try to connect is not a session and does not start it again after the user stopped it.
+- [x] 3.13 It ends after a short grace time when no session is connected and nothing runs, waits or is being settled. A plugin's repeated try to connect is not a session and does not start it again after the user stopped it.
 - [ ] 3.14 The user can see that it runs and what keeps it running, and stop it, from the window and from each editor.
 - [ ] 3.15 **A client vanishes.** An idle open transaction stays for two minutes, then is rolled back. A running statement is left to its end or time limit first. A commit under way is never followed by a rollback. The next start says what happened, "not known" included. [ASSUMED: two minutes. Longer keeps locks on the server; shorter loses work to a restart.]
 - [ ] 3.16 **The daemon dies.** Clients say so and reconnect. Whatever was under way is shown as not known.

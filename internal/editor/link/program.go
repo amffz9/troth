@@ -39,5 +39,6 @@ func RunEditor(args []string, instance, version, program string, folders func(ap
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	return RunProxy(ctx, os.Stdin, os.Stdout, ProxyConfig{Dial: Dialer(instance, found.Config, version), Version: version,
-		Start: Starter(found.Config, program, *demo)})
+		Start:         Starter(found.Config, program, *demo),
+		StartsUnasked: func() bool { return !*demo && mayStart(found.Config) }})
 }

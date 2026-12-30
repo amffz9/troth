@@ -62,6 +62,8 @@ func (r *recorder) Connect(_ context.Context, id m.ProfileID, password string) (
 	return labelled("Connect"), r.note("Connect", id, password)
 }
 
+func (r *recorder) ConnectAtStart(context.Context) int { return 0 } // for the program, not the window
+
 func (r *recorder) Disconnect(_ context.Context, id m.ProfileID) error {
 	return r.note("Disconnect", id)
 }

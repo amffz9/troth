@@ -35,6 +35,9 @@ type ProxyConfig struct {
 	// Start starts the Troth program when the editor asks (StartMethod);
 	// nil if this proxy cannot.
 	Start func() error
+	// StartsUnasked reports whether the user lets an editor start Troth
+	// without being asked to (LetEditorsStart); nil means no.
+	StartsUnasked func() bool
 }
 
 // Dialer connects to the link of the desktop program called name.
@@ -141,6 +144,7 @@ type proxy struct {
 	rules        map[string]json.RawMessage // troth/rules params by root URI
 	options      json.RawMessage            // troth/configure params
 	shutdown     bool
+	wasThere     bool // see startUnasked
 }
 
 // RunProxy relays between the editor and Troth until the editor exits or
@@ -198,6 +202,7 @@ func RunProxy(ctx context.Context, in io.Reader, out io.Writer, cfg ProxyConfig)
 			willRetry = false
 			if p.conn == nil && !p.shutdown {
 				p.connect()
+				p.startUnasked()
 			}
 		}
 	}
@@ -390,6 +395,19 @@ func (p *proxy) start() StartResult {
 		return StartResult{Reason: err.Error(), NotInstalled: errors.Is(err, errNotInstalled)}
 	}
 	return StartResult{Started: true}
+}
+
+// startUnasked starts Troth for an editor that has just opened, if the user
+// lets it. It does so once at most, and never after Troth has been there: the
+// user has then quit it.
+func (p *proxy) startUnasked() {
+	switch {
+	case p.conn != nil:
+		p.wasThere = true
+	case p.initialized && !p.wasThere && p.cfg.StartsUnasked != nil && p.cfg.StartsUnasked():
+		p.wasThere = true
+		_ = p.start() // if it fails, the editor's own "Start Troth" says why
+	}
 }
 
 // status says that Troth is not running, and what still applies without it.

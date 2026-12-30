@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"troth/internal/api"
 	"troth/internal/core/fake"
@@ -587,5 +588,27 @@ func TestAbandonedRefreshKeepsTheConnection(t *testing.T) {
 	}
 	if names := f.loadNames(f.profileID, f.billingID); names.Database.Names.Mark.Kind != api.MarkRead {
 		t.Fatalf("the database still reads: %+v", names.Database.Names)
+	}
+}
+
+// Only what the user chose connects by itself when Troth starts.
+func TestConnectAtStart(t *testing.T) {
+	e := newHarness(t)
+	chosen, other := e.profile("chosen", e.server("chosen")), e.profile("other", e.server("other"))
+	settings := e.connectionView(chosen).Profile
+	settings.ConnectAtStart = true
+	if _, err := e.core.SaveConnection(e.ctx, api.ProfileInput{Profile: settings}); err != nil {
+		t.Fatal(err)
+	}
+	if count := e.core.ConnectAtStart(e.ctx); count != 1 {
+		t.Fatalf("connects %d, want the one chosen", count)
+	}
+	for deadline := time.Now().Add(5 * time.Second); e.connectionView(chosen).Transport != api.Connected; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("did not connect: %+v", e.connectionView(chosen))
+		}
+	}
+	if view := e.connectionView(other); view.Transport != api.Disconnected {
+		t.Errorf("connected without being chosen: %s", view.Transport)
 	}
 }
