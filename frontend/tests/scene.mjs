@@ -5,6 +5,16 @@ import { wireInto } from "./wire.mjs";
 /** A reason to skip browser tests, or false. */
 export const skip = findBrowser() ? false : "no Edge or Chrome found: what the window shows stays unproven";
 
+/**
+ * An expression: whether the page has stood unchanged for a moment. What the
+ * window asks for at its start comes in one by one, and moves and counts anew.
+ */
+const hasComeToRest = `(async () => {
+  const before = document.body.innerText;
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  return document.body.innerText === before;
+})()`;
+
 /** A fresh demo server and a page showing its explorer, with the wire in between. */
 export async function session() {
   const demo = await startDemo();
@@ -17,6 +27,7 @@ export async function session() {
     page = await launchBrowser({ width: 1440, height: 900 });
     await page.goto(demo.url);
     await page.waitFor(`document.querySelectorAll('.trow').length >= 8`, 10000, "explorer rows");
+    await page.waitFor(hasComeToRest, 10000, "a page that no longer changes");
     return { demo, page, wire: await wireInto(page), stop };
   } catch (error) {
     await stop(); // or the browser and the server would keep the test run alive
@@ -93,6 +104,11 @@ export async function command(page, label, where = "") {
   );
   for (let i = 1; i < position; i++) await page.press("ArrowDown");
   await page.press("Enter");
+  // The action runs, and the focus goes back, with the next drawings. A key
+  // pressed sooner than anybody can would go to the wrong place.
+  await page.eval(`(async () => {
+    for (let i = 0; i < 3; i++) await new Promise((drawn) => requestAnimationFrame(drawn));
+  })()`);
 }
 
 /** Expands billing-dev and Billing, whose names are loaded, unless they already are. */

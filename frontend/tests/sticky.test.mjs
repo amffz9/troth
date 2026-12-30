@@ -9,6 +9,16 @@ import { newQuery, run } from "./queryscene.mjs";
 const middleOf = (selector) =>
   `(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`;
 
+/** Moves the pointer onto an element, again if that has moved meanwhile. */
+async function pointAt(page, selector) {
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    await page.mouse("mouseMoved", await page.waitFor(middleOf(selector)));
+    if (await page.eval(`!!document.querySelector(${JSON.stringify(selector + ":hover")})`)) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("the pointer does not get onto " + selector);
+}
+
 /** Expression: whether the pointer is on the element and a solid colour lies behind it. */
 const isSolid = (selector) =>
   `(() => { const element = document.querySelector(${JSON.stringify(selector)});
@@ -25,14 +35,14 @@ describe("what stays in place while a list scrolls", { skip }, () => {
 
   it("covers the rows under it in the explorer while the pointer is on it", async () => {
     await expandBilling(page);
-    await page.eval(`document.getElementById('tree').scrollTop = 130, 0`);
+    // Again until it is so: the explorer may not be drawn in full yet.
     await page.waitFor(
-      `document.querySelectorAll('.vstuck .trow').length >= 3`,
+      `(document.getElementById('tree').scrollTop = 130, document.querySelectorAll('.vstuck .trow').length >= 3)`,
       3000,
       "rows kept at the top",
     );
     const row = ".vstuck > :last-child .trow";
-    await page.mouse("mouseMoved", await page.eval(middleOf(row)));
+    await pointAt(page, row);
     await page.waitFor(isSolid(row), 3000, "a hovered row that hides the rows under it");
   });
 
@@ -42,7 +52,7 @@ describe("what stays in place while a list scrolls", { skip }, () => {
     await page.waitFor(`!!document.querySelector('.result-grid tbody tr td')`, 8000, "rows of the result");
     await page.eval(`document.querySelector('.result-grid').scrollLeft = 77, 0`);
     const cell = ".result-grid tbody th[scope=row]";
-    await page.mouse("mouseMoved", await page.eval(middleOf(cell)));
+    await pointAt(page, cell);
     await page.waitFor(isSolid(cell), 3000, "a hovered row number that hides the cells under it");
   });
 });
