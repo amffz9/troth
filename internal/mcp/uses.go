@@ -133,6 +133,10 @@ func columnOf(st Structure, e *entry, view api.ObjectView, asked string) (column
 	if !known {
 		return asked, "Troth holds no columns of this object, so whether it has this column was not checked.", nil
 	}
+	// The name as written first: two columns may differ by their case alone.
+	if slices.Contains(columns, asked) {
+		return asked, "", nil
+	}
 	if at := slices.IndexFunc(columns, func(name string) bool { return strings.EqualFold(name, asked) }); at >= 0 {
 		return columns[at], "", nil
 	}

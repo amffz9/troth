@@ -14,6 +14,7 @@ import (
 // writtenParts splits a name written as SQL writes it, such as dbo.Orders,
 // [dbo].[Orders] or `shop`.`orders`, at the dots outside brackets and quotes,
 // and takes the brackets and quotes away. ok is false for any other text.
+// Inside brackets or quotes, the closing mark twice is that mark in the name.
 func writtenParts(text string) (parts []string, ok bool) {
 	closers := map[byte]byte{'[': ']', '"': '"', '`': '`'}
 	rest := strings.TrimSpace(text)
@@ -23,11 +24,10 @@ func writtenParts(text string) (parts []string, ok bool) {
 		}
 		var part string
 		if closer, quoted := closers[rest[0]]; quoted {
-			end := strings.IndexByte(rest[1:], closer)
-			if end < 0 {
+			var closed bool
+			if part, rest, closed = quotedPart(rest[1:], closer); !closed {
 				return nil, false
 			}
-			part, rest = rest[1:1+end], rest[2+end:]
 		} else {
 			end := strings.IndexByte(rest, '.')
 			if end < 0 {
@@ -47,6 +47,23 @@ func writtenParts(text string) (parts []string, ok bool) {
 			parts, rest = append(parts, ""), rest[1:]
 		}
 	}
+}
+
+// quotedPart reads a name up to its closing mark, and returns what follows it.
+func quotedPart(text string, closer byte) (name, after string, closed bool) {
+	var read strings.Builder
+	for i := 0; i < len(text); i++ {
+		switch {
+		case text[i] != closer:
+			read.WriteByte(text[i])
+		case i+1 < len(text) && text[i+1] == closer:
+			read.WriteByte(closer)
+			i++
+		default:
+			return read.String(), text[i+1:], true
+		}
+	}
+	return "", "", false
 }
 
 // reading is one way to take a written name. An empty schema leaves it open.

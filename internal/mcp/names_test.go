@@ -102,6 +102,10 @@ func TestPartsOfWrittenNames(t *testing.T) {
 		"dbo.":              nil,
 		"[dbo":              nil,
 		"[dbo]Orders":       nil,
+		"[dbo].[a]]b]":      {"dbo", "a]b"},
+		`"a""b".c`:          {`a"b`, "c"},
+		"`a``b`":            {"a`b"},
+		"[a]]":              nil,
 		"":                  nil,
 	} {
 		if got, ok := writtenParts(text); !reflect.DeepEqual(got, want) || ok != (want != nil) {
