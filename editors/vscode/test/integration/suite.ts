@@ -14,11 +14,25 @@ interface Api {
   off(): string;
   program(): string;
   stringColours(uri: vscode.Uri): string[];
+  colouringEnded(uri: vscode.Uri): string;
+  listsShown(): number;
   status(uri: vscode.Uri): Promise<{ state: string; action: string; request?: string; target?: { connection?: string; databaseName?: string } } | undefined>;
   request(method: string, params: unknown): Promise<any>;
   uriOf(uri: vscode.Uri): string;
   refresh(): Promise<void>;
   sideBar(): { state: string; items: { folder: vscode.WorkspaceFolder; row: { description: string; kind: string } }[] };
+}
+
+/**
+ * Runs a command that opens one of Troth's lists, and comes back once the list
+ * is there. done ends when the command has: after a row was accepted.
+ */
+async function openList(api: Api, command: string, ...args: unknown[]): Promise<{ done: Thenable<unknown> }> {
+  const before = api.listsShown();
+  const done = vscode.commands.executeCommand(command, ...args);
+  await until('the list', () => api.listsShown() > before);
+  await new Promise((r) => setTimeout(r, 700)); // it is drawn
+  return { done };
 }
 
 async function until<T>(what: string, fn: () => Promise<T | undefined | false> | T | undefined | false, ms = 30000): Promise<T> {
@@ -119,7 +133,11 @@ const ts = (dir: vscode.Uri) => vscode.Uri.joinPath(dir, 'src', 'orders.ts');
 
 test('unbound folder: SQL in a TypeScript string is coloured over the language\'s own colours, and the status bar stays empty', async (api, unbound) => {
   const editor = await open(ts(unbound));
-  const got = await until('colours', () => (api.stringColours(editor.document.uri).length ? api.stringColours(editor.document.uri) : undefined));
+  const got = await until('colours', () => {
+    const colours = api.stringColours(editor.document.uri);
+    if (colours.length) return colours;
+    throw new Error('no colours; the last colouring: ' + api.colouringEnded(editor.document.uri)); // said if the wait is in vain
+  });
   assert.deepEqual(got, ['SELECT:keyword', 'FROM:keyword', 'WHERE:keyword', '=:operator']);
   const legend = await vscode.commands.executeCommand<vscode.SemanticTokensLegend | undefined>('vscode.provideDocumentSemanticTokensLegend', editor.document.uri);
   assert.ok(!legend?.tokenTypes.includes('keyword'), 'Troth took the place of the semantic colours of TypeScript');
@@ -386,8 +404,7 @@ test('Choose Database: a closed folder in the explorer gets an approved database
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   /** Opens the menu as the explorer does, and picks its first database: the ticked or only one. */
   const pickFirst = async () => {
-    const done = vscode.commands.executeCommand('troth.chooseDatabase', folder, [folder]);
-    await new Promise((r) => setTimeout(r, 1500)); // the list opens
+    const { done } = await openList(api, 'troth.chooseDatabase', folder, [folder]);
     await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
     await done;
     return (await api.request('troth/choices', { paths })).paths[0];
@@ -410,8 +427,7 @@ test('Share with Team: shows the rule as a difference and writes it only when ag
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   const { choices } = await api.request('troth/choices', { paths });
   await api.request('troth/choose', { paths, choice: choices[0].id });
-  const done = vscode.commands.executeCommand('troth.chooseDatabase', folder, [folder]);
-  await new Promise((r) => setTimeout(r, 1500)); // the list opens at the ticked database
+  const { done } = await openList(api, 'troth.chooseDatabase', folder, [folder]); // at the ticked database
   for (let i = 0; i < choices.length + 1; i++) await vscode.commands.executeCommand('workbench.action.quickOpenSelectNext'); // over Clear Choice
   await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
   await new Promise((r) => setTimeout(r, 1000)); // the name of the alias is asked for, and suggested
@@ -441,8 +457,7 @@ test('SQL Dialect: a folder without a database is read as the chosen engine, and
   await editor.edit((b) => b.insert(new vscode.Position(0, 0), 'SELECT lines FROM t;\n'));
   /** Opens the list as the explorer's menu does, and goes down to a row of it. */
   const pick = async (down: number) => {
-    const done = vscode.commands.executeCommand('troth.chooseDialect', unbound, [unbound, folder]);
-    await new Promise((r) => setTimeout(r, 1500)); // the list opens
+    const { done } = await openList(api, 'troth.chooseDialect', unbound, [unbound, folder]);
     for (let i = 0; i < down; i++) await vscode.commands.executeCommand('workbench.action.quickOpenSelectNext');
     await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
     await done;
@@ -472,8 +487,7 @@ test('side bar: a folder is given a database and connected from its row, with no
   await until('the request in the row', async () => (await itemOf(unbound, 'notConnected')).row.description === 'Approve in Troth');
 
   const paths = [{ uri: api.uriOf(bound), folder: true }];
-  const done = vscode.commands.executeCommand('troth.chooseDatabase', await itemOf(bound, 'connected'));
-  await new Promise((r) => setTimeout(r, 1500)); // the list opens
+  const { done } = await openList(api, 'troth.chooseDatabase', await itemOf(bound, 'connected'));
   await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
   await done;
   assert.equal((await api.request('troth/choices', { paths })).paths[0].from, 'its own choice');

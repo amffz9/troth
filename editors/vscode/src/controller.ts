@@ -26,6 +26,7 @@ import {
 } from './protocol.ts';
 import { appliesNow, menuRows, pathsTitle, rowsWithoutDatabase, sharedChoice, type Pick } from './choices.ts';
 import { StringColours } from './colours.ts';
+import { listsShown, showList } from './lists.ts';
 import { DIALECTS, ownDialect, withDialect, type DialectChoice } from './dialects.ts';
 import { folderRow } from './folders.ts';
 import { LANGUAGES, isQuiet, suggestionSetting } from './languages.ts';
@@ -424,7 +425,7 @@ export class Troth implements vscode.Disposable {
     if (items.length === 0) {
       return void vscode.window.showInformationMessage(('Troth has no names here. ' + this.whyNoNames()).trim());
     }
-    const picked = await vscode.window.showQuickPick(
+    const picked = await showList(
       items.map((it) => ({ label: it.label, description: it.detail ?? '', item: it })),
       { placeHolder: 'Names from Troth', matchOnDescription: true },
     );
@@ -568,6 +569,8 @@ export class Troth implements vscode.Disposable {
       off: () => this.off ?? '',
       program: () => this.found?.source ?? '',
       stringColours: (uri: vscode.Uri) => this.colours?.shown.get(uri.toString()) ?? [],
+      colouringEnded: (uri: vscode.Uri) => this.colours?.ended.get(uri.toString()) ?? 'never asked',
+      listsShown,
       status: async (uri: vscode.Uri) => this.statusOf((await vscode.workspace.openTextDocument(uri)).uri),
       refresh: () => this.refresh(),
       request: (method: string, params: unknown): Promise<unknown> => (this.client ? this.client.sendRequest(method, params) : Promise.reject(new Error('not started'))),
@@ -647,7 +650,7 @@ export class Troth implements vscode.Disposable {
       { label: 'Preview statement in Troth', description: 'No execution', run: () => this.previewStatement() },
       { label: 'Disconnect this folder', run: () => this.disconnectFolder() },
     );
-    const picked = await vscode.window.showQuickPick(items, { placeHolder: this.shown?.text ?? 'Troth' });
+    const picked = await showList(items, { placeHolder: this.shown?.text ?? 'Troth' });
     await picked?.run?.();
   }
 
@@ -861,7 +864,7 @@ export class Troth implements vscode.Disposable {
 
   /** Offers what there is without a database: to connect one, which the caller does, or a dialect. */
   private async pickWithoutDatabase(uris: vscode.Uri[]): Promise<Pick | undefined> {
-    const picked = await vscode.window.showQuickPick(rowsWithoutDatabase(), { placeHolder: 'No database is approved here' });
+    const picked = await showList(rowsWithoutDatabase(), { placeHolder: 'No database is approved here' });
     if (picked?.pick === 'dialect') await this.chooseDialect(uris[0], uris);
     return picked?.pick;
   }
@@ -875,7 +878,7 @@ export class Troth implements vscode.Disposable {
     const rows = [row('', 'By Folder or Text', 'As the folder above, else as the text looks'), ...Object.entries(DIALECTS).map(([id, name]) => row(id, name))];
     const [only, ...others] = uris;
     const what = only && !others.length ? vscode.workspace.asRelativePath(vscode.Uri.parse(only)) : `${uris.length} files and folders`;
-    const picked = await vscode.window.showQuickPick(rows, { title: `SQL Dialect of ${what}`, placeHolder: 'For SQL without a database; a database always uses its own' });
+    const picked = await showList(rows, { title: `SQL Dialect of ${what}`, placeHolder: 'For SQL without a database; a database always uses its own' });
     if (!picked) return;
     await this.state.update(DIALECTS_KEY, withDialect(this.dialects(), uris, picked.dialect));
     await this.configure();
@@ -902,7 +905,7 @@ export class Troth implements vscode.Disposable {
 
   private async pickDatabase(answer: ChoicesResult, withActions: boolean): Promise<Pick | undefined> {
     const items = menuRows(answer, withActions).map((row) => ({ ...row, kind: row.pick ? vscode.QuickPickItemKind.Default : vscode.QuickPickItemKind.Separator }));
-    const picked = await vscode.window.showQuickPick(items, {
+    const picked = await showList(items, {
       title: `Database for ${pathsTitle(answer.paths)}`,
       placeHolder: appliesNow(answer.paths),
       matchOnDescription: true,
