@@ -20,6 +20,9 @@ type detailsLoad struct {
 	profile    *profileState
 	database   *databaseState
 	generation uint64 // of the database when this began
+	// Their ids, which never change, for what is read without c.mu.
+	profileID  m.ProfileID
+	databaseID m.DatabaseID
 
 	cancel   context.CancelFunc
 	listed   int
@@ -88,7 +91,7 @@ func (c *Core) beginLoad(profileID m.ProfileID, databaseID m.DatabaseID, cancel 
 		return nil, errors.New("the details of this database are being read already")
 	}
 	load := &detailsLoad{profile: profile, database: database, generation: database.generation,
-		cancel: cancel, outcomes: map[m.ObjectKey]loadOutcome{}}
+		profileID: profileID, databaseID: databaseID, cancel: cancel, outcomes: map[m.ObjectKey]loadOutcome{}}
 	database.detailsLoad = load
 	c.emitLocked(profileID, databaseID, nil)
 	return load, nil
@@ -98,7 +101,7 @@ func (c *Core) endLoad(load *detailsLoad, stopped bool) api.DetailsLoaded {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	load.database.detailsLoad = nil
-	c.emitLocked(load.profile.settings.ID, load.database.id, nil)
+	c.emitLocked(load.profileID, load.databaseID, nil)
 	result := api.DetailsLoaded{Listed: load.listed, Reason: load.why, Stopped: stopped}
 	for _, outcome := range load.outcomes {
 		switch outcome {
@@ -162,7 +165,7 @@ func (c *Core) mayGoOn(ctx context.Context, load *detailsLoad) bool {
 // isReplacedLocked reports whether the database was removed, or another one was
 // accepted in its place, since the load began.
 func (c *Core) isReplacedLocked(load *detailsLoad) bool {
-	_, database, err := c.dbLocked(load.profile.settings.ID, load.database.id)
+	_, database, err := c.dbLocked(load.profileID, load.databaseID)
 	return err != nil || database != load.database || database.generation != load.generation
 }
 
@@ -172,7 +175,7 @@ func (c *Core) loadNamesUnlessCurrent(ctx context.Context, load *detailsLoad) {
 	c.mu.Unlock()
 	if !current {
 		// A failure is kept with the names; an earlier list still serves.
-		_, _ = c.loadNames(ctx, load.profile.settings.ID, load.database.id, byUser, false, false)
+		_, _ = c.loadNames(ctx, load.profileID, load.databaseID, byUser, false, false)
 	}
 }
 
@@ -217,7 +220,7 @@ func (load *detailsLoad) missingLocked(key m.ObjectKey) (detail, source bool) {
 
 // loadObject reads what is missing of one object and notes what came of it.
 func (c *Core) loadObject(ctx context.Context, load *detailsLoad, key m.ObjectKey) {
-	profileID := load.profile.settings.ID
+	profileID := load.profileID
 	c.touch(profileID) // a long load is use: the connection must not end as idle
 
 	c.mu.Lock()
@@ -235,7 +238,7 @@ func (c *Core) loadObject(ctx context.Context, load *detailsLoad, key m.ObjectKe
 	if detail {
 		_, _ = c.readDetail(ctx, profileID, key, false, byUser)
 	}
-	if source {
+	if source && ctx.Err() == nil { // a stop during the detail starts no further read
 		_, _ = c.readSource(ctx, profileID, key, byUser)
 	}
 
@@ -254,5 +257,5 @@ func (c *Core) noteOutcome(load *detailsLoad, key m.ObjectKey, outcome loadOutco
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	load.outcomes[key] = outcome
-	c.emitLocked(load.profile.settings.ID, load.database.id, &key)
+	c.emitLocked(load.profileID, load.databaseID, &key)
 }
