@@ -12,6 +12,7 @@ const (
 	toolGetDefinition     = "get_definition"
 	toolSearch            = "search"
 	toolFindRelationships = "find_relationships"
+	toolFindUses          = "find_uses"
 )
 
 // Size caps. Each cut is marked "truncated" in the answer.
@@ -64,6 +65,9 @@ const nameProp = `"name":{"type":"string","description":"The name, any case. dbo
 const objectProps = `"schema":{"type":"string","description":"Needed only when the name is in several schemas."},` + nameProp + `,` +
 	`"class":{"type":"string",` + classEnum + `,"description":"Needed only when objects of several classes share the name."},` +
 	`"signature":{"type":"string","description":"A routine's argument list as list_objects gives it, such as \"integer, text\". Needed only for overloads; name(arguments) works too."}`
+
+// namesProp is for the tools that can be asked about several objects at once.
+const namesProp = `"names":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8,"description":"Several objects in one call, instead of name: up to 8, each written as in name. schema and class then hold for all of them."}`
 const tableProp = `{"type":"object","properties":{"schema":{"type":"string"},` + nameProp + `},"required":["name"],"additionalProperties":false}`
 
 // Tools is the tool list, the same for every session.
@@ -90,19 +94,21 @@ var Tools = []Tool{
 	},
 	{
 		Name: toolDescribeObject, Title: "Describe an object",
-		Description: "One object's columns with types, nullability, defaults, identity and computed columns, and its keys, indexes, " +
-			"checks, triggers and foreign keys in both directions. When Troth has not read its detail, the answer says so " +
+		Description: "An object's columns with types, nullability, defaults, identity and computed columns, and its keys, indexes, " +
+			"checks, triggers and foreign keys in both directions. Give name, or names for up to 8 objects at once: a wrong name " +
+			"then gets its own error and the rest are answered. When Troth has not read its detail, the answer says so " +
 			"and gives the columns and keys it has; the user can open the object in Troth to load the rest.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` + objectProps +
-			`},"required":["database","name"],"additionalProperties":false}`),
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` + namesProp + `,` + objectProps +
+			`},"required":["database"],"additionalProperties":false}`),
 		Annotations: readOnly,
 	},
 	{
 		Name: toolGetDefinition, Title: "Get a definition",
 		Description: "The SQL of a view, procedure, function or trigger as Troth holds it, or CREATE TABLE text made from a " +
-			"table's detail. Says when it is hidden from the login or not held.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` + objectProps +
-			`},"required":["database","name"],"additionalProperties":false}`),
+			"table's detail. Give name, or names for up to 8 objects at once: a wrong name then gets its own error and the rest " +
+			"are answered. Says when a definition is hidden from the login or not held.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` + namesProp + `,` + objectProps +
+			`},"required":["database"],"additionalProperties":false}`),
 		Annotations: readOnly,
 	},
 	{
@@ -124,6 +130,17 @@ var Tools = []Tool{
 			`"to":` + tableProp + `,` +
 			`"maxLength":{"type":"integer","minimum":1,"maximum":6,"default":4}` +
 			`},"required":["database","from","to"],"additionalProperties":false}`),
+		Annotations: readOnly,
+	},
+	{
+		Name: toolFindUses, Title: "Find what uses an object",
+		Description: "What a change to an object, or to one of its columns, could break: the foreign keys that point at it, and the " +
+			"views, procedures, functions and triggers whose text names it, with line numbers. Foreign keys are exact; the rest is " +
+			"a match by name, and limits says what it can miss. coverage says how many definitions could be searched. " +
+			"get_definition gives the text; describe_object gives the object's own keys, indexes and checks.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` + objectProps + `,` +
+			`"column":{"type":"string","description":"Only uses of this column: keys that point at it, and definitions that name both the object and the column."}` +
+			`},"required":["database","name"],"additionalProperties":false}`),
 		Annotations: readOnly,
 	},
 }

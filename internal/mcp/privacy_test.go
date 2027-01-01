@@ -70,6 +70,10 @@ func answerAll(t *testing.T, st Structure) string {
 		{toolSearch, `{"query":"Orders"}`},
 		{toolDescribeObject, `{"database":"` + handle(billing) + `","schema":"dbo","name":"Orders"}`},
 		{toolDescribeObject, `{"database":"` + handle(reporting) + `","schema":"dbo","name":"Orders"}`},
+		{toolDescribeObject, `{"database":"` + handle(billing) + `","names":["dbo.Orders","Customers"]}`},
+		{toolGetDefinition, `{"database":"` + handle(billing) + `","names":["dbo.Orders","Customers"]}`},
+		{toolFindUses, `{"database":"` + handle(billing) + `","schema":"dbo","name":"Orders"}`},
+		{toolFindUses, `{"database":"` + handle(reporting) + `","schema":"dbo","name":"Orders"}`},
 	} {
 		out := answer(context.Background(), st, sc, call.tool, json.RawMessage(call.args))
 		data, _ := json.Marshal(out.result)
@@ -133,6 +137,76 @@ func TestAssistantsAreNotToldHosts(t *testing.T) {
 	}
 	if !strings.Contains(said, `"connection":"connection `) {
 		t.Errorf("no made-up connection name: %s", said)
+	}
+}
+
+// A list of names tells no more of a database that is not shared than one name
+// does: what only Reporting has is answered like a name nobody has.
+func TestAListHintsAtNothingUnshared(t *testing.T) {
+	a := newAsker(t, newFake(t), billing)
+	for _, pair := range []struct{ there, nowhere string }{
+		{"vRevenue", "vQevenue"}, // only Reporting has the first, no database has the second
+		{"Reporting.dbo.Orders", "Nowhere.dbo.Orders"},
+		{"[Reporting]..[vRevenue]", "[Nowhere]..[vQevenue]"},
+	} {
+		for _, tool := range []string{toolDescribeObject, toolGetDefinition} {
+			text, body, _ := a.ask(tool, map[string]any{"database": handle(billing), "names": []string{"Customers", pair.there, pair.nowhere}})
+			entries := list(body["objects"])
+			if len(entries) != 3 {
+				t.Fatalf("%s: %s", tool, text)
+			}
+			there, _ := json.Marshal(entries[1])
+			nowhere, _ := json.Marshal(entries[2])
+			if got := strings.ReplaceAll(string(there), pair.there, pair.nowhere); got != string(nowhere) {
+				t.Errorf("%s: %s is answered %s, and %s is answered %s", tool, pair.there, there, pair.nowhere, nowhere)
+			}
+		}
+	}
+	// The whole call is refused alike for a database that is not shared and one that is not there.
+	for _, tool := range []string{toolDescribeObject, toolGetDefinition} {
+		for _, database := range []string{"Reporting", handle(reporting), "Nowhere"} {
+			if text, _, _ := a.ask(tool, map[string]any{"database": database, "names": []string{"Orders", "vRevenue"}}); text != refusalNotShared {
+				t.Errorf("%s in %s: %s", tool, database, text)
+			}
+		}
+	}
+}
+
+// keyFromOutside gives every object a foreign key from another database that
+// points at it, as MySQL allows.
+type keyFromOutside struct{ *twisted }
+
+func (k keyFromOutside) Object(ctx context.Context, id m.ProfileID, key m.ObjectKey) (api.ObjectView, error) {
+	view, err := k.twisted.Object(ctx, id, key)
+	view.ReferencedBy = append(view.ReferencedBy, m.Edge{Name: "FK_shared",
+		From: m.EdgeEnd{State: m.EndOutsideScope, Database: "Payroll", Name: "Salaries", Columns: []string{"OrderId"}},
+		To:   m.EdgeEnd{State: m.EndResolved, Key: key, Columns: []string{"Id"}}})
+	return view, err
+}
+
+// What uses an object is looked for in its own database alone, and nothing is
+// said of another one that a key or a definition leads to.
+func TestUsesTellNothingOfOtherDatabases(t *testing.T) {
+	texts := map[string]string{
+		"vRevenue":      "CREATE VIEW dbo.vRevenue AS SELECT 1 AS One FROM dbo.Orders", // in Reporting, not shared
+		"vOpenOrders":   "CREATE VIEW dbo.vOpenOrders AS SELECT 1 AS One FROM Reporting.dbo.Orders",
+		"fn_OrderTotal": "CREATE FUNCTION dbo.fn_OrderTotal() RETURNS int AS BEGIN RETURN 'secret text' + (SELECT 1 FROM dbo.Orders) END",
+	}
+	a := newAsker(t, keyFromOutside{withDefinitions(newFake(t), texts)}, billing)
+	text, body, isError := a.ask(toolFindUses, map[string]any{"database": handle(billing), "name": "dbo.Orders"})
+	definitions := list(body["definitions"])
+	if isError || len(definitions) != 1 || obj(definitions[0])["name"] != "fn_OrderTotal" || !strings.Contains(text, "outside-database") {
+		t.Fatalf("uses in Billing: %s", text)
+	}
+	for _, secret := range []string{"Reporting", "vRevenue", "Payroll", "Salaries", "secret text"} {
+		if strings.Contains(text, secret) {
+			t.Errorf("an assistant was told %q: %s", secret, text)
+		}
+	}
+	for _, database := range []string{"Reporting", handle(reporting), "Nowhere"} {
+		if text, _, _ := a.ask(toolFindUses, map[string]any{"database": database, "name": "Orders"}); text != refusalNotShared {
+			t.Errorf("uses in %s: %s", database, text)
+		}
 	}
 }
 

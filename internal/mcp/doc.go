@@ -26,8 +26,11 @@
 //	hub.go          api.MCP: switch, approvals, sessions, checks around a call
 //	tools.go        the tool list and their input schemas
 //	answer.go       the answers, from held views, with size caps
+//	several.go      one object or several in one call
 //	names.go        names written as SQL writes them, and close names
 //	paths.go        foreign-key paths between two tables
+//	uses.go         what uses an object: foreign keys and definitions
+//	mentions.go     where the text of a definition names an object
 //	jsonrpc.go      JSON-RPC lines, with a size cap
 //	link.go         the hello and messages between proxy and program
 //	proxy.go        `troth mcp`

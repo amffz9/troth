@@ -32,7 +32,7 @@ func TestInitializeBothRevisions(t *testing.T) {
 				t.Fatalf("initialize: %v", res)
 			}
 			tools := list(obj(r.request("tools/list", map[string]any{})["result"])["tools"])
-			if len(tools) != 6 {
+			if len(tools) != 7 {
 				t.Fatalf("tools: %v", tools)
 			}
 			var names []string
@@ -51,7 +51,7 @@ func TestInitializeBothRevisions(t *testing.T) {
 					t.Fatalf("not marked read-only: %v", tl)
 				}
 			}
-			want := []string{toolListDatabases, toolListObjects, toolDescribeObject, toolGetDefinition, toolSearch, toolFindRelationships}
+			want := []string{toolListDatabases, toolListObjects, toolDescribeObject, toolGetDefinition, toolSearch, toolFindRelationships, toolFindUses}
 			if !reflect.DeepEqual(names, want) {
 				t.Fatalf("names: %v", names)
 			}
@@ -270,7 +270,7 @@ func TestUnapprovedNeverAppears(t *testing.T) {
 	}
 	// An empty handle is an argument left out, and says so: see TestDatabaseByItsName.
 	for _, h := range []string{handle(reporting), "db_000000000000", "p-live/reporting", "Reporting"} {
-		for _, tool := range []string{toolListObjects, toolDescribeObject, toolGetDefinition, toolFindRelationships} {
+		for _, tool := range []string{toolListObjects, toolDescribeObject, toolGetDefinition, toolFindRelationships, toolFindUses} {
 			args := map[string]any{"database": h, "name": "Orders"}
 			switch tool {
 			case toolListObjects:
@@ -490,7 +490,7 @@ func TestNotRunning(t *testing.T) {
 	if obj(msg["result"])["protocolVersion"] != protocolNew {
 		t.Fatalf("initialize without Troth: %v", msg)
 	}
-	if tools := list(obj(r.request("tools/list", nil)["result"])["tools"]); len(tools) != 6 {
+	if tools := list(obj(r.request("tools/list", nil)["result"])["tools"]); len(tools) != 7 {
 		t.Fatalf("tools without Troth: %v", tools)
 	}
 	for _, tool := range []string{toolListDatabases, toolSearch, toolListObjects} {
@@ -664,6 +664,7 @@ func TestNothingConnectsOrReads(t *testing.T) {
 			args := map[string]any{"database": handle(db), "schema": obj(o)["schema"], "name": obj(o)["name"], "class": obj(o)["class"]}
 			r.call(toolDescribeObject, args)
 			r.call(toolGetDefinition, args)
+			r.call(toolFindUses, args)
 		}
 		r.call(toolFindRelationships, map[string]any{"database": handle(db), "from": map[string]any{"name": "Orders", "schema": "dbo"}, "to": map[string]any{"name": "Customers"}})
 	}

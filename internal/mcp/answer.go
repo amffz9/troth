@@ -90,6 +90,8 @@ func answer(ctx context.Context, st Structure, sc *scope, tool string, args json
 		return search(st, sc, args)
 	case toolFindRelationships:
 		return findRelationships(ctx, st, sc, args)
+	case toolFindUses:
+		return findUses(ctx, st, sc, args)
 	}
 	return problem("Unknown tool.")
 }
@@ -292,7 +294,7 @@ func engineOf(engine string) string {
 	return engine
 }
 
-func clipList(list []string, n int) []string {
+func clipList[T any](list []T, n int) []T {
 	if len(list) > n {
 		return list[:n]
 	}
@@ -356,6 +358,21 @@ type objectRef struct {
 
 func refOf(o m.Object) objectRef {
 	return objectRef{Schema: o.Schema, Name: o.Name, Class: string(o.Key.Class), Signature: o.Key.Signature}
+}
+
+// before is the order of every list of objects: by schema, then by name in any
+// case.
+func (a objectRef) before(b objectRef) bool {
+	if a.Schema != b.Schema {
+		return a.Schema < b.Schema
+	}
+	if !strings.EqualFold(a.Name, b.Name) {
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	}
+	if a.Class != b.Class {
+		return a.Class < b.Class
+	}
+	return a.Signature < b.Signature
 }
 
 type listedObject struct {
@@ -443,19 +460,7 @@ func listObjects(ctx context.Context, st Structure, sc *scope, args json.RawMess
 		}
 		found = append(found, listedObject{objectRef: refOf(o), DetailHeld: row.State == api.UnitRead || row.State == api.UnitStale})
 	}
-	sort.SliceStable(found, func(i, j int) bool {
-		a, b := found[i], found[j]
-		if a.Schema != b.Schema {
-			return a.Schema < b.Schema
-		}
-		if !strings.EqualFold(a.Name, b.Name) {
-			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
-		}
-		if a.Class != b.Class {
-			return a.Class < b.Class
-		}
-		return a.Signature < b.Signature
-	})
+	sort.SliceStable(found, func(i, j int) bool { return found[i].before(found[j].objectRef) })
 	total := len(found)
 	page := []listedObject{}
 	if in.Offset < total {
@@ -483,11 +488,28 @@ func listObjects(ctx context.Context, st Structure, sc *scope, args json.RawMess
 // --- finding one object ---
 
 type objectArgs struct {
-	Database  string  `json:"database"`
-	Schema    string  `json:"schema"`
-	Name      string  `json:"name"`
-	Class     string  `json:"class"`
-	Signature *string `json:"signature"`
+	Database  string   `json:"database"`
+	Schema    string   `json:"schema"`
+	Name      string   `json:"name"`
+	Names     []string `json:"names"` // instead of Name; see several.go
+	Class     string   `json:"class"`
+	Signature *string  `json:"signature"`
+}
+
+// objectProblem says why one object cannot be answered for. It is the whole
+// answer when one object was asked for, and one entry among others when
+// several were. detail holds text from the database, or is nil.
+type objectProblem struct {
+	message string
+	detail  any
+}
+
+// alone is the problem as the whole answer.
+func (p objectProblem) alone(e *entry) outcome {
+	if p.detail == nil {
+		return problem(p.message, e)
+	}
+	return problemWith(p.message, p.detail, e)
 }
 
 // sameSignature compares argument lists as written by people: case and
@@ -501,7 +523,7 @@ func sameSignature(a, b string) bool {
 // first, then the name in any case, then the name as SQL writes it, such as
 // dbo.Orders or [dbo].[Orders]. A routine with overloads is told apart by its
 // signature, given on its own or as name(arguments); nil leaves it open.
-func findObject(names api.NamesView, schema, name, class string, signature *string, e *entry) (m.Object, *outcome) {
+func findObject(names api.NamesView, schema, name, class string, signature *string, e *entry) (m.Object, *objectProblem) {
 	if signature == nil {
 		if open := strings.IndexByte(name, '('); open > 0 && strings.HasSuffix(strings.TrimSpace(name), ")") && !holdsName(names, name) {
 			args := strings.TrimSpace(name)
@@ -510,20 +532,16 @@ func findObject(names api.NamesView, schema, name, class string, signature *stri
 		}
 	}
 	if signature != nil && len(*signature) > maxNameArg {
-		out := problem("The signature is too long.", e)
-		return m.Object{}, &out
+		return m.Object{}, &objectProblem{message: "The signature is too long."}
 	}
 	if strings.TrimSpace(name) == "" {
-		out := problem("Give the object's name.", e)
-		return m.Object{}, &out
+		return m.Object{}, &objectProblem{message: "Give the object's name."}
 	}
 	if len(name) > maxNameArg || len(schema) > maxNameArg {
-		out := problem("The schema or name is too long.", e)
-		return m.Object{}, &out
+		return m.Object{}, &objectProblem{message: "The schema or name is too long."}
 	}
 	if !validClass(class) {
-		out := problem("The class is not one of: "+strings.Join(classes, ", ")+".", e)
-		return m.Object{}, &out
+		return m.Object{}, &objectProblem{message: "The class is not one of: " + strings.Join(classes, ", ") + "."}
 	}
 	pick := func(schema, name string, equal func(a, b string) bool) []m.Object {
 		var hits []m.Object
@@ -545,8 +563,7 @@ func findObject(names api.NamesView, schema, name, class string, signature *stri
 	if len(hits) == 0 {
 		written, other := readings(name, e.held.Name)
 		if other {
-			out := problem("The name begins with another database's name. Leave that out, or use that database's handle from list_databases.", e)
-			return m.Object{}, &out
+			return m.Object{}, &objectProblem{message: "The name begins with another database's name. Leave that out, or use that database's handle from list_databases."}
 		}
 		for _, r := range written {
 			plain = r.name
@@ -560,8 +577,7 @@ func findObject(names api.NamesView, schema, name, class string, signature *stri
 	}
 	switch len(hits) {
 	case 0:
-		out := notFound(names, name, plain, class, e)
-		return m.Object{}, &out
+		return m.Object{}, notFound(names, name, plain, class)
 	case 1:
 		return hits[0], nil
 	}
@@ -569,17 +585,16 @@ func findObject(names api.NamesView, schema, name, class string, signature *stri
 	for _, o := range hits[:min(len(hits), 20)] {
 		candidates = append(candidates, refOf(o))
 	}
-	out := problemWith("Several objects match. Give the schema, the class, or the signature of the one meant.", struct {
+	return m.Object{}, &objectProblem{"Several objects match. Give the schema, the class, or the signature of the one meant.", struct {
 		Candidates []objectRef `json:"candidates"`
 		Total      int         `json:"total"`
-	}{candidates, len(hits)}, e)
-	return m.Object{}, &out
+	}{candidates, len(hits)}}
 }
 
 // notFound says which name no object was found under, so that a call with two
 // names shows which was wrong, and offers the close names this database has.
 // given is the name as the assistant gave it, plain the same without schema.
-func notFound(names api.NamesView, given, plain, class string, e *entry) outcome {
+func notFound(names api.NamesView, given, plain, class string) *objectProblem {
 	what := "object"
 	if class != "" {
 		what = class
@@ -588,11 +603,11 @@ func notFound(names api.NamesView, given, plain, class string, e *entry) outcome
 	message := fmt.Sprintf("No %s named %q is held for this database.", what, shown)
 	similar := similarNames(names, plain, class)
 	if len(similar) == 0 {
-		return problem(message+" search and list_objects find names.", e)
+		return &objectProblem{message: message + " search and list_objects find names."}
 	}
-	return problemWith(message+" detail.similar lists close names.", struct {
+	return &objectProblem{message + " detail.similar lists close names.", struct {
 		Similar []objectRef `json:"similar"`
-	}{similar}, e)
+	}{similar}}
 }
 
 // holdsName reports whether an object is held under exactly this name, so a
@@ -604,6 +619,19 @@ func holdsName(names api.NamesView, name string) bool {
 		}
 	}
 	return false
+}
+
+// heldObject is the held view of one listed object. notHeld is said when there
+// is none.
+func heldObject(ctx context.Context, st Structure, e *entry, key m.ObjectKey, notHeld string) (api.ObjectView, *objectProblem) {
+	view, err := st.Object(ctx, e.ref.Profile, key)
+	switch {
+	case err != nil:
+		return view, &objectProblem{message: notHeld}
+	case view.History || view.Database.Identity != api.Matching:
+		return view, &objectProblem{message: notConfirmed}
+	}
+	return view, nil
 }
 
 // --- describe_object ---
@@ -834,67 +862,59 @@ func objectIndex(names api.NamesView) map[m.ObjectKey]m.Object {
 	return out
 }
 
+// describedObject is what describe_object says of one object.
+type describedObject struct {
+	Object       objectRef       `json:"object"`
+	DetailHeld   bool            `json:"detailHeld"`
+	Message      string          `json:"message,omitempty"`
+	Detail       *detailOut      `json:"detail,omitempty"`
+	Outline      *outlineOut     `json:"outline,omitempty"`
+	ForeignKeys  []foreignKeyOut `json:"foreignKeys"`
+	ReferencedBy []foreignKeyOut `json:"referencedBy"`
+	// ReferencedByCount is "2", or "2 visible to this login" when the
+	// login may not see every table.
+	ReferencedByCount string    `json:"referencedByCount"`
+	DetailRead        freshness `json:"detailRead"`
+	Truncated         bool      `json:"truncated"`
+}
+
 func describeObject(ctx context.Context, st Structure, sc *scope, args json.RawMessage) outcome {
-	var in objectArgs
-	if err := decodeArgs(args, &in); err != nil {
-		return problem(err.Error())
-	}
-	e, refused := database(sc, in.Database)
-	if refused != nil {
-		return *refused
-	}
-	names, why := heldNames(ctx, st, e)
+	tell := func(c objectCall, o m.Object) (*describedObject, *objectProblem) { return describeHeld(ctx, st, c, o) }
+	return answerObjects(ctx, st, sc, args, tell, func(c objectCall, described *describedObject) any {
+		return struct {
+			Notice   string `json:"notice"`
+			Database string `json:"database"`
+			*describedObject
+			Basis basis `json:"basis"`
+		}{dataNotice, c.entry.handle, described, basisOf(c.entry)}
+	})
+}
+
+func describeHeld(ctx context.Context, st Structure, c objectCall, o m.Object) (*describedObject, *objectProblem) {
+	view, why := heldObject(ctx, st, c.entry, o.Key, detailNotHeld)
 	if why != nil {
-		return *why
+		return nil, why
 	}
-	o, why := findObject(names, in.Schema, in.Name, in.Class, in.Signature, e)
-	if why != nil {
-		return *why
-	}
-	view, err := st.Object(ctx, e.ref.Profile, o.Key)
-	if err != nil {
-		return problem(detailNotHeld, e)
-	}
-	if view.History || view.Database.Identity != api.Matching {
-		return problem(notConfirmed, e)
-	}
-	objects := objectIndex(names)
-	body := struct {
-		Notice       string          `json:"notice"`
-		Database     string          `json:"database"`
-		Object       objectRef       `json:"object"`
-		DetailHeld   bool            `json:"detailHeld"`
-		Message      string          `json:"message,omitempty"`
-		Detail       *detailOut      `json:"detail,omitempty"`
-		Outline      *outlineOut     `json:"outline,omitempty"`
-		ForeignKeys  []foreignKeyOut `json:"foreignKeys"`
-		ReferencedBy []foreignKeyOut `json:"referencedBy"`
-		// ReferencedByCount is "2", or "2 visible to this login" when the
-		// login may not see every table.
-		ReferencedByCount string    `json:"referencedByCount"`
-		DetailRead        freshness `json:"detailRead"`
-		Basis             basis     `json:"basis"`
-		Truncated         bool      `json:"truncated"`
-	}{Notice: dataNotice, Database: e.handle, Object: refOf(o), ForeignKeys: []foreignKeyOut{}, ReferencedBy: []foreignKeyOut{},
-		ReferencedByCount: view.ReferencedByWording, DetailRead: freshnessOf(view.Unit, e.held), Basis: basisOf(e)}
+	described := &describedObject{Object: refOf(o), ForeignKeys: []foreignKeyOut{}, ReferencedBy: []foreignKeyOut{},
+		ReferencedByCount: view.ReferencedByWording, DetailRead: freshnessOf(view.Unit, c.entry.held)}
 	if view.Detail != nil {
 		d := detailOf(*view.Detail)
-		body.Detail, body.DetailHeld, body.Truncated = &d, true, d.Truncated
+		described.Detail, described.DetailHeld, described.Truncated = &d, true, d.Truncated
 	} else {
-		body.Message = detailNotHeld
-		if outline, ok := st.MCPOutline(e.ref.Profile, o.Key); ok {
+		described.Message = detailNotHeld
+		if outline, ok := st.MCPOutline(c.entry.ref.Profile, o.Key); ok {
 			ol := outlineOf(outline)
-			body.Outline, body.Truncated = &ol, ol.Truncated
-			body.Message = detailNotHeld + " The outline below is from the name list: columns and keys only."
+			described.Outline, described.Truncated = &ol, ol.Truncated
+			described.Message = detailNotHeld + " The outline below is from the name list: columns and keys only."
 		}
 	}
-	for _, edge := range capped(view.ForeignKeys, &body.Truncated) {
-		body.ForeignKeys = append(body.ForeignKeys, foreignKeyOf(edge, e.ref.Database, objects))
+	for _, edge := range capped(view.ForeignKeys, &described.Truncated) {
+		described.ForeignKeys = append(described.ForeignKeys, foreignKeyOf(edge, c.entry.ref.Database, c.objects))
 	}
-	for _, edge := range capped(view.ReferencedBy, &body.Truncated) {
-		body.ReferencedBy = append(body.ReferencedBy, foreignKeyOf(edge, e.ref.Database, objects))
+	for _, edge := range capped(view.ReferencedBy, &described.Truncated) {
+		described.ReferencedBy = append(described.ReferencedBy, foreignKeyOf(edge, c.entry.ref.Database, c.objects))
 	}
-	return success(body, e)
+	return described, nil
 }
 
 // --- get_definition ---
@@ -909,29 +929,31 @@ type definitionOut struct {
 	Message    string   `json:"message,omitempty"`
 }
 
+// objectDefinition is what get_definition says of one object.
+type objectDefinition struct {
+	Object     objectRef     `json:"object"`
+	Definition definitionOut `json:"definition"`
+	SourceRead freshness     `json:"sourceRead"`
+}
+
 func getDefinition(ctx context.Context, st Structure, sc *scope, args json.RawMessage) outcome {
-	var in objectArgs
-	if err := decodeArgs(args, &in); err != nil {
-		return problem(err.Error())
+	tell := func(c objectCall, o m.Object) (*objectDefinition, *objectProblem) {
+		return heldDefinition(ctx, st, c.entry, o)
 	}
-	e, refused := database(sc, in.Database)
-	if refused != nil {
-		return *refused
-	}
-	names, why := heldNames(ctx, st, e)
+	return answerObjects(ctx, st, sc, args, tell, func(c objectCall, defined *objectDefinition) any {
+		return struct {
+			Notice   string `json:"notice"`
+			Database string `json:"database"`
+			*objectDefinition
+			Basis basis `json:"basis"`
+		}{dataNotice, c.entry.handle, defined, basisOf(c.entry)}
+	})
+}
+
+func heldDefinition(ctx context.Context, st Structure, e *entry, o m.Object) (*objectDefinition, *objectProblem) {
+	view, why := heldObject(ctx, st, e, o.Key, sourceNotHeld)
 	if why != nil {
-		return *why
-	}
-	o, why := findObject(names, in.Schema, in.Name, in.Class, in.Signature, e)
-	if why != nil {
-		return *why
-	}
-	view, err := st.Object(ctx, e.ref.Profile, o.Key)
-	if err != nil {
-		return problem(sourceNotHeld, e)
-	}
-	if view.History || view.Database.Identity != api.Matching {
-		return problem(notConfirmed, e)
+		return nil, why
 	}
 	def := definitionOut{State: "not-held", Message: sourceNotHeld}
 	read := freshness{State: "not-read", Summary: "not read"}
@@ -951,14 +973,7 @@ func getDefinition(ctx context.Context, st Structure, sc *scope, args json.RawMe
 			def.State, def.Message = "absent", "The database has no definition text for this object."
 		}
 	}
-	return success(struct {
-		Notice     string        `json:"notice"`
-		Database   string        `json:"database"`
-		Object     objectRef     `json:"object"`
-		Definition definitionOut `json:"definition"`
-		SourceRead freshness     `json:"sourceRead"`
-		Basis      basis         `json:"basis"`
-	}{dataNotice, e.handle, refOf(o), def, read, basisOf(e)}, e)
+	return &objectDefinition{refOf(o), def, read}, nil
 }
 
 // --- search ---

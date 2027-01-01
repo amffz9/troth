@@ -72,13 +72,13 @@ func findRelationships(ctx context.Context, st Structure, sc *scope, args json.R
 	if why != nil {
 		return *why
 	}
-	from, why := findObject(names, in.From.Schema, in.From.Name, string(m.ClassTable), nil, e)
-	if why != nil {
-		return *why
+	from, wrong := findObject(names, in.From.Schema, in.From.Name, string(m.ClassTable), nil, e)
+	if wrong != nil {
+		return wrong.alone(e)
 	}
-	to, why := findObject(names, in.To.Schema, in.To.Name, string(m.ClassTable), nil, e)
-	if why != nil {
-		return *why
+	to, wrong := findObject(names, in.To.Schema, in.To.Name, string(m.ClassTable), nil, e)
+	if wrong != nil {
+		return wrong.alone(e)
 	}
 	edges, err := st.MCPEdges(e.ref.Profile, e.ref.Database)
 	if err != nil {

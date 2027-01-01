@@ -123,7 +123,7 @@ func TestDatabaseByItsName(t *testing.T) {
 			t.Errorf("%q: %s", given, text)
 		}
 	}
-	for _, tool := range []string{toolListObjects, toolDescribeObject, toolGetDefinition, toolFindRelationships} {
+	for _, tool := range []string{toolListObjects, toolDescribeObject, toolGetDefinition, toolFindRelationships, toolFindUses} {
 		text, _, isError := a.ask(tool, map[string]any{"name": "Orders"})
 		if tool == toolFindRelationships {
 			text, _, isError = a.ask(tool, map[string]any{"from": map[string]any{"name": "Orders"}, "to": map[string]any{"name": "Customers"}})
