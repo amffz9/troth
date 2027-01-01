@@ -2,7 +2,7 @@
   "name": "troth",
   "displayName": "Troth",
   "description": "SQL colours in SQL files and in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go, with nothing else to install. With Troth Desktop: table and column names, schema details and definitions from your database.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "troth",
   "license": "MIT",
   "private": true,
