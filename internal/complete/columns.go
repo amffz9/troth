@@ -172,16 +172,16 @@ func (a *answer) wholeList(table seen, qualify bool) {
 		Type: fmt.Sprintf("%d columns by name", len(names)), Source: a.describe(table)})
 }
 
-// joinsByName reports whether the query of the cursor joins tables by the
-// names of their columns: NATURAL JOIN, or JOIN ... USING (...). Its * is then
-// not the columns of each table one after the other.
-func (a *answer) joinsByName() bool {
-	tokens, states := a.place.reading.Tokens, a.place.reading.States
+// joinsByName reports whether a query joins tables by the names of their
+// columns: NATURAL JOIN, or JOIN ... USING (...). Its * is then not the
+// columns of each table one after the other.
+func joinsByName(reading *sqltext.Reading, block *sqltext.Block) bool {
+	tokens, states := reading.Tokens, reading.States
 	for i, token := range tokens {
-		if states[i].Block != a.place.state.Block {
+		if states[i].Block != block {
 			continue
 		}
-		usingList := token.Is("USING") && i+1 < len(tokens) && tokens[i+1].IsOp("(") && a.place.reading.First != "MERGE"
+		usingList := token.Is("USING") && i+1 < len(tokens) && tokens[i+1].IsOp("(") && reading.First != "MERGE"
 		if token.Is("NATURAL") || usingList {
 			return true
 		}
@@ -201,7 +201,7 @@ func (a *answer) listOf(table seen, qualify bool) (names []string, ok bool) {
 		}
 		name := a.quote(column.name)
 		if qualify {
-			name = a.quote(table.called) + "." + name
+			name = a.quote(table.called) + "." + name // never a source without a name: see starList
 		}
 		names = append(names, name)
 	}
@@ -213,7 +213,7 @@ func (a *answer) listOf(table seen, qualify bool) (names []string, ok bool) {
 // of this query, in the order of FROM. A * never stands for the tables of a
 // query around it.
 func (a *answer) starList() {
-	tables := named(a.scope.here)
+	tables := a.scope.here // also a query without a name: its columns are part of a *
 	label := "*"
 	if len(a.place.path) > 0 {
 		label = strings.Join(a.place.path, ".") + ".*"
@@ -232,11 +232,15 @@ func (a *answer) starList() {
 		a.note("No table yet. A * can be written out once FROM names one.")
 		return
 	}
-	if len(a.place.path) == 0 && len(tables) > 1 && a.joinsByName() {
+	if len(a.place.path) == 0 && len(tables) > 1 && joinsByName(a.place.reading, a.place.state.Block) {
 		a.note("With NATURAL or USING, * gives the shared columns once, so it is not written out. table.* can be.")
 		return
 	}
 	qualify := len(tables) > 1 || len(a.place.path) > 0
+	if qualify && len(named(tables)) < len(tables) {
+		a.note("One of this query's tables has no name to write before its columns, so this * is not written out.")
+		return
+	}
 	var all []string
 	for _, table := range tables {
 		a.tellProblem(table)

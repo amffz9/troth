@@ -213,6 +213,9 @@ func (r resolver) output(block *sqltext.Block) (columns []column, problem string
 				problem = source.problem
 			}
 		}
+		if qualifier == "" && len(sources) > 1 && joinsByName(r.reading, block) {
+			problem = "Its * is over tables joined with NATURAL or USING, which gives their shared columns once."
+		}
 	}
 	if len(block.Columns) == 0 {
 		return columns, problem
