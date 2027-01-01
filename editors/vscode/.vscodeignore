@@ -1,5 +1,6 @@
 **
 !out/extension.js
 !bin/**
+!media/**
 !package.json
 !README.md

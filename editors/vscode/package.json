@@ -49,7 +49,8 @@
       },
       {
         "command": "troth.chooseDatabase",
-        "title": "Troth: Choose Database…"
+        "title": "Troth: Choose Database…",
+        "icon": "$(arrow-swap)"
       },
       {
         "command": "troth.chooseDialect",
@@ -58,13 +59,14 @@
       },
       {
         "command": "troth.explainTarget",
-        "title": "Explain target for this file",
+        "title": "Explain target",
         "category": "Troth"
       },
       {
         "command": "troth.bindFolder",
         "title": "Connect Folder…",
-        "category": "Troth"
+        "category": "Troth",
+        "icon": "$(plug)"
       },
       {
         "command": "troth.bindFile",
@@ -92,9 +94,20 @@
         "category": "Troth"
       },
       {
+        "command": "troth.writeStarOut",
+        "title": "Write * Out as Column Names",
+        "category": "Troth"
+      },
+      {
         "command": "troth.startTroth",
         "title": "Start Troth",
         "category": "Troth"
+      },
+      {
+        "command": "troth.openTroth",
+        "title": "Open Troth",
+        "category": "Troth",
+        "icon": "$(link-external)"
       },
       {
         "command": "troth.restart",
@@ -102,7 +115,87 @@
         "category": "Troth"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "troth",
+          "title": "Troth",
+          "icon": "media/troth.svg"
+        }
+      ]
+    },
+    "views": {
+      "troth": [
+        {
+          "id": "troth.folders",
+          "name": "Folders",
+          "icon": "media/troth.svg",
+          "contextualTitle": "Troth"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "troth.folders",
+        "contents": "Troth is not running. Colours, keywords and functions work without it. Start it to see the database of each folder and to get names.\n[Start Troth](command:troth.startTroth)",
+        "when": "troth.sideBar == 'not-running'"
+      },
+      {
+        "view": "troth.folders",
+        "contents": "Open a folder to choose the database its SQL uses.\n[Open Folder](command:workbench.action.files.openFolder)",
+        "when": "troth.sideBar == 'no-folder'"
+      },
+      {
+        "view": "troth.folders",
+        "contents": "The program Troth talks through was not found. The setting troth.path may name one that is not there.\n[Open Settings](command:workbench.action.openSettings?%22troth.path%22)",
+        "when": "troth.sideBar == 'not-found'"
+      },
+      {
+        "view": "troth.folders",
+        "contents": "Troth works in local and WSL windows only, not in this remote window.",
+        "when": "troth.sideBar == remote"
+      }
+    ],
     "menus": {
+      "view/title": [
+        {
+          "command": "troth.openTroth",
+          "when": "view == troth.folders && troth.sideBar == folders",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "troth.chooseDatabase",
+          "when": "view == troth.folders && viewItem == connected",
+          "group": "inline"
+        },
+        {
+          "command": "troth.bindFolder",
+          "when": "view == troth.folders && viewItem == notConnected",
+          "group": "inline"
+        },
+        {
+          "command": "troth.chooseDatabase",
+          "when": "view == troth.folders && viewItem =~ /^(connected|notConnected)$/",
+          "group": "1_database@1"
+        },
+        {
+          "command": "troth.bindFolder",
+          "when": "view == troth.folders && viewItem == notConnected",
+          "group": "1_database@2"
+        },
+        {
+          "command": "troth.explainTarget",
+          "when": "view == troth.folders",
+          "group": "2_explain@1"
+        },
+        {
+          "command": "troth.disconnectFolder",
+          "when": "view == troth.folders && viewItem == connected",
+          "group": "3_disconnect@1"
+        }
+      ],
       "explorer/context": [
         {
           "command": "troth.chooseDatabase",

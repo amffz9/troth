@@ -22,6 +22,7 @@
 //	resolve.go     which target a document is bound to, or why none
 //	extract.go     the SQL at the cursor and how far it can be trusted
 //	completion.go  completion items with escaped, verified edits
+//	codeaction.go  writing a * out as column names, as an editor's action
 //	lookup.go      hover, definition, troth://object text, open in Troth
 //	highlight.go   the colours of SQL, from the text alone
 //	tokens.go      the colours as LSP semantic tokens

@@ -420,7 +420,11 @@ func endWords(end m.EdgeEnd, db m.DatabaseID) string {
 	return "a table Troth could not identify"
 }
 
+// openParams name an object to show, by its address or where it is written;
+// or, with RootURI alone, a workspace folder: Troth then shows its settings
+// for editors, where the folder and its databases are.
 type openParams struct {
+	RootURI      string                  `json:"rootUri,omitempty"`
 	URI          string                  `json:"uri,omitempty"`
 	TextDocument *TextDocumentIdentifier `json:"textDocument,omitempty"`
 	Position     *Position               `json:"position,omitempty"`
@@ -430,6 +434,9 @@ func (sess *session) openInTroth(ctx context.Context, snap snapshot, params json
 	var p openParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, &ResponseError{Code: CodeInvalidParams, Message: "the parameters could not be read"}
+	}
+	if p.RootURI != "" {
+		return sess.openFolderInTroth(snap, p.RootURI)
 	}
 	var ref objectRef
 	var ok bool
@@ -453,5 +460,16 @@ func (sess *session) openInTroth(ctx context.Context, snap snapshot, params json
 	}
 	delivered := sess.srv.open(api.EditorOpen{Kind: api.EditorOpenObject, Root: rootKey, Client: snap.client,
 		Profile: ref.Profile, Database: ref.Database, Schema: ref.Schema, Name: ref.Name})
+	return map[string]bool{"delivered": delivered}, nil
+}
+
+// openFolderInTroth brings Troth forward at its settings for editors. It asks
+// for nothing to be approved, unlike troth/requestBinding.
+func (sess *session) openFolderInTroth(snap snapshot, rootURI string) (any, *ResponseError) {
+	r, _ := sess.rootOf(snap, bindingParams{RootURI: rootURI})
+	if r == nil {
+		return nil, &ResponseError{Code: CodeRefused, Message: "This is none of the editor's workspace folders."}
+	}
+	delivered := sess.srv.open(api.EditorOpen{Kind: api.EditorOpenRequest, Root: r.key, Client: snap.client})
 	return map[string]bool{"delivered": delivered}, nil
 }

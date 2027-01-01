@@ -10,6 +10,7 @@ Replace `o.OrderDate` with `o.` to see columns from `Orders` in your database. S
 
 - **Explore your schema.** Hover over a name for details or use **Go to Definition** to inspect a table’s columns and keys.
 - **See what the database knows.** In a bound folder, tables and columns that exist are coloured as such, and a table or column the database does not have gets a warning before you run anything.
+- **Write a `*` out.** With the cursor at the `*` of `SELECT *` or `o.*`, the lightbulb (Ctrl+.) puts the names of its columns in its place.
 - **Work across databases.** Right-click any file or folder and choose which of your databases it uses.
 - **Check a query.** Preview the statement at the cursor in Troth Desktop without running it.
 
@@ -50,6 +51,24 @@ Troth does not warn about names in text passed to `append` and the like, or in `
 3. Troth shows the request in **Settings › Editors**: press the database to choose another one if it is not the right one, tick further databases whose names it may use, and press **Approve**. To change the databases later, press the one beside the folder there. Databases you often use together can be saved as a group and ticked at once. Nothing is approved from the editor.
 4. The status bar becomes, for example, `Troth · Local SQL / Billing · Read-only`.
 
+You can also connect a folder from the side bar, with no file open: see below.
+
+## Troth in the side bar
+
+The Troth icon in the activity bar opens a list of the workspace's folders, each with the database it uses and its state, in the words of the status bar. Nothing new is read from a database for it.
+
+- The button beside a folder, and its context menu, hold **Choose Database…**, **Connect Folder…**, **Explain target** and **Disconnect this folder**.
+- **Open Troth** at the top brings Troth's window forward at its settings for editors. Nothing in the list needs that window, except to approve a folder.
+- While Troth is not running, the view says so and has a **Start Troth** button.
+
+A file, or a folder inside, can have a database of its own; the list shows what applies to the rest.
+
+## Write a * out as column names
+
+Put the cursor at a `*` that stands for columns and press Ctrl+. (or click the lightbulb), then choose **Write * out as column names**. It works in SQL files and in SQL inside the strings of a program. The command **Troth: Write * Out as Column Names** does the same for the `*` at the cursor, or else for the first one in its line.
+
+It is offered only where the result is certain: not for a `*` that multiplies or counts, not across `NATURAL` or `USING` joins, and not when the names of a table are unknown, stale or only partly visible to the login. If the text changed since Troth was asked, nothing is replaced.
+
 ## Use several databases in one project
 
 Right-click files or folders in the explorer, or an editor's tab, and choose **Troth: Choose Database…**. With a file open, clicking the status bar opens the same list. The files need not be open, and several can be selected at once.
@@ -63,7 +82,7 @@ Where no database is approved, the same list offers **SQL Dialect Only…**: Tro
 - The title says what applies now and where it comes from. A tick marks a choice made for exactly this file or folder; pick it again, or **Clear Choice**, to go back to what the menu says would apply without it.
 - **Other Database…** asks for one that is not approved for the project yet. You choose it in Troth, and from then on it is in the list.
 
-All SQL in one file uses the same connection. Use **Explain target for this file** to see every rule and choice that was considered.
+All SQL in one file uses the same connection. Use **Explain target** to see every rule and choice that was considered.
 
 For shared folder rules, use `.troth/scope.toml`. The extension sends the rules to Desktop when the folder opens and whenever they change. Review changes in Desktop before they take effect.
 
@@ -91,13 +110,14 @@ Untitled documents get nothing until they are saved as a file.
 
 All are in the Command Palette under **Troth**, and in the Quick Pick that opens when you click the status bar item:
 
-- **Explain target for this file** (writes to the *Troth* output channel: every rule that matched and why one won)
+- **Explain target** (for the open file, or a folder of the side bar; writes to the *Troth* output channel: every rule that matched and why one won)
 - **Connect Folder…** and **Assign Database to This File…** (ask Troth to approve the folder, or to give this one file a database of its own; you choose the database in Troth's Settings, under Editors. A file asked for in a folder that is not approved yet approves the folder too, with the same database)
 - **Open object in Troth** (the name at the cursor)
 - **Preview statement in Troth** (the selection, or the one statement at the cursor; nothing is run)
 - **Disconnect this folder** (ends the folder's approval in Troth at once, with its aliases and file databases; taking access away needs no approval)
 - **Complete here** (asks Troth alone and offers its names in a list; use it where another SQL extension owns suggestions)
-- **Start Troth**, **Restart the language server**
+- **Write * Out as Column Names** (see above)
+- **Open Troth** (brings its window forward, and starts it first if it is not running), **Start Troth**, **Restart the language server**
 
 Go to Definition on a table name opens a read-only `troth:` document with its columns and keys.
 

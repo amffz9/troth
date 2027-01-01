@@ -53,7 +53,7 @@ The proxy may start before Troth. Until Troth runs it answers `initialize`
 itself with the capabilities Troth has and `troth.state = "not-running"`, and
 answers from the text alone: `textDocument/semanticTokens/full` (see
 Colouring), completion with keywords, data types and functions (see Words
-without a database), hover and definition with `null`, `troth/status` and
+without a database), hover and definition with `null`, `textDocument/codeAction` with an empty list, `troth/status` and
 `troth/explainTarget` with state `not-running` and the chosen dialect, and other `troth/` requests with error -32901. It tries
 to reach Troth every second, quietly. When Troth comes it hands over the
 editor's initialize, open documents, rule files and options, and sends
@@ -206,11 +206,24 @@ Client to server, notification:
 
 Client to server, requests (`textDocument` is `{"uri": "..."}`):
 
-- `troth/status` `{"textDocument"}` →
+- `textDocument/codeAction` `{"textDocument","range","context":{"only"?:[]}}` →
+  a list with nothing, or with one action of kind `refactor.rewrite`, "Write *
+  out as column names", where the range holds or touches a `*` that stands
+  for columns (`SELECT *`, `o.*`):
+  `[{"title","kind","edit":{"documentChanges":[{"textDocument":{"uri","version"},"edits":[{"range","newText"}]}]}}]`.
+  The edit replaces the `*`, or all of `alias.*`; its text is ready for the
+  string literal it stands in. `version` is the document's when the edit was
+  made: compare it with the document just before applying, and drop the edit
+  if they differ. Nothing is offered for a `*` that multiplies or counts, over
+  NATURAL or USING joins, where a column is not known, where the names may be
+  old, or in a folder that is not approved. It never connects and asks for no
+  approval.
+- `troth/status` `{"textDocument"}` or `{"rootUri"}` (the folder as a whole,
+  without the rules and choices for single files) →
   `{"state","reason","action","root","rootLabel","file","language","target":{"profile","database","connection","databaseName","readOnly","also":[]},"catalog":{"freshness","notes":[]},"request","dialect":{"name","from"}}`.
   `dialect` is set where no database gives names and the user chose one of the
   `dialects`: `{"name":"PostgreSQL","from":"the folder reports"}`. The proxy says it too.
-- `troth/explainTarget` `{"textDocument"}` → status fields plus
+- `troth/explainTarget` `{"textDocument"}` or `{"rootUri"}` → status fields plus
   `"candidates":[{"source","alias","pattern","line","won","reason","target"}]`
   and `"rules":{"fingerprint","reviewed","missing","problem","aliases":[],"paths":[]}`.
   In a folder that is not approved yet the candidates are the rules of the
@@ -265,7 +278,8 @@ Client to server, requests (`textDocument` is `{"uri": "..."}`):
   in a database granted to one of this editor's folders.
 - `troth/openInTroth` `{"uri"}` or `{"textDocument","position"}` →
   `{"delivered":bool}`. Brings Troth's window forward and opens the object
-  in a tab that stays. `delivered` is false while no window listens.
+  in a tab that stays. `delivered` is false while no window listens. With
+  `{"rootUri"}` it only brings the window forward, at Settings, Editors.
 - `troth/previewStatement` `{"textDocument","range"?|"position"?,"show"?:bool}` →
   `{"text","uri","range","file","target","rule","complete","runnable":false,"reasons":[],"shown"}`.
   The exact selection, or the one statement at the position; never the whole

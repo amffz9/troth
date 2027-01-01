@@ -425,6 +425,9 @@ func (p *proxy) answerNotRunning(id json.RawMessage, method string, params json.
 		_ = p.editor.Reply(id, p.colour(params))
 	case lsp.DiagnosticMethod:
 		_ = p.editor.Reply(id, lsp.NoDiagnostics())
+	case lsp.CodeActionMethod:
+		// Asked whenever the cursor moves: no action, and no error to show.
+		_ = p.editor.Reply(id, []lsp.CodeAction{})
 	case "troth/status":
 		_ = p.editor.Reply(id, p.status(params))
 	case "troth/explainTarget":

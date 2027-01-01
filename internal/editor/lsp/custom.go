@@ -51,6 +51,22 @@ var actions = map[State]string{
 	StateUnavailable: "open-troth",
 }
 
+// statusParams are those of troth/status and troth/explainTarget: a document,
+// or one of the editor's workspace folders.
+type statusParams struct {
+	RootURI string `json:"rootUri,omitempty"`
+}
+
+// statusAsked is the status of the folder that the parameters name, or else
+// of the snapshot's document.
+func (sess *session) statusAsked(snap snapshot, params json.RawMessage) (StatusResult, binding, api.EditorCatalogInfo) {
+	var p statusParams
+	if json.Unmarshal(params, &p) == nil && p.RootURI != "" {
+		return sess.statusOfFolder(snap, p.RootURI)
+	}
+	return sess.statusOf(snap)
+}
+
 func (sess *session) statusOf(snap snapshot) (StatusResult, binding, api.EditorCatalogInfo) {
 	var res StatusResult
 	if snap.doc == nil {
@@ -64,13 +80,49 @@ func (sess *session) statusOf(snap snapshot) (StatusResult, binding, api.EditorC
 		res.Language = hostOf(snap.doc).ID
 	}
 	b := sess.bind(snap, snap.uri)
+	if res.Language == "" && b.bound() {
+		b.state, b.reason = StateUnsupported, whatTrothReads
+	}
+	info := sess.describeBinding(&res, &b)
+	if res.State != StateBound {
+		res.Dialect = snap.opts.DialectViewFor(snap.uri)
+	}
+	return res, b, info
+}
+
+// statusOfFolder is the status of a whole workspace folder: what its files
+// get where no rule and no choice of their own says otherwise.
+func (sess *session) statusOfFolder(snap snapshot, rootURI string) (StatusResult, binding, api.EditorCatalogInfo) {
+	var res StatusResult
+	r, _ := sess.rootOf(snap, bindingParams{RootURI: rootURI})
+	switch {
+	case r == nil:
+		res.State, res.Reason = StateNoRoot, "This is none of the editor's workspace folders."
+	case r.problem != "":
+		res.State, res.Reason = StateUnmapped, r.problem
+	}
+	if res.State != "" {
+		res.Action = actions[res.State]
+		return res, binding{}, api.EditorCatalogInfo{}
+	}
+	b := sess.approved(snap, r)
+	if b.state == StateNoTarget {
+		b.resolveFolder(scope.WholeRoot)
+	}
+	info := sess.describeBinding(&res, &b)
+	if res.State != StateBound {
+		res.Dialect = snap.opts.DialectViewFor(rootURI)
+	}
+	return res, b, info
+}
+
+// describeBinding fills in the state of a binding, its database and how
+// current the names are.
+func (sess *session) describeBinding(res *StatusResult, b *binding) api.EditorCatalogInfo {
 	var info api.EditorCatalogInfo
 	var catalog complete.Catalog
 	if b.bound() {
-		catalog, info = sess.catalogFor(&b)
-	}
-	if res.Language == "" && b.bound() {
-		b.state, b.reason = StateUnsupported, whatTrothReads
+		catalog, info = sess.catalogFor(b)
 	}
 	res.State, res.Reason, res.Action = b.state, b.reason, actions[b.state]
 	if b.root != nil {
@@ -88,10 +140,8 @@ func (sess *session) statusOf(snap snapshot) (StatusResult, binding, api.EditorC
 	}
 	if b.state == StateBound {
 		res.Catalog = catalogView(catalog)
-	} else {
-		res.Dialect = snap.opts.DialectViewFor(snap.uri)
 	}
-	return res, b, info
+	return info
 }
 
 func catalogView(catalog complete.Catalog) *CatalogView {
@@ -122,7 +172,7 @@ func catalogView(catalog complete.Catalog) *CatalogView {
 }
 
 func (sess *session) status(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
-	res, b, info := sess.statusOf(snap)
+	res, b, info := sess.statusAsked(snap, params)
 	sess.beforeAnswer("troth/status")
 	if !sess.current(snap) || (b.bound() && !sess.stillTrue(b.target, info.Generations)) {
 		return nil, &ResponseError{Code: CodeContentModified, Message: "changed while the status was worked out; ask again"}
@@ -158,7 +208,7 @@ type RulesView struct {
 }
 
 func (sess *session) explainTarget(ctx context.Context, snap snapshot, params json.RawMessage) (any, *ResponseError) {
-	res, b, info := sess.statusOf(snap)
+	res, b, info := sess.statusAsked(snap, params)
 	out := ExplainResult{StatusResult: res, Candidates: []CandidateView{}}
 	if b.rules != nil && b.grant != nil {
 		rv := &RulesView{Fingerprint: b.rules.print, Reviewed: b.rules.problem == "" && b.rules.print == b.grant.print,

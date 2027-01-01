@@ -93,7 +93,7 @@ func (sess *session) approved(snap snapshot, r *root) binding {
 	b := binding{root: r}
 	b.grant = sess.srv.grantFor(r.key)
 	if b.grant == nil {
-		b.state, b.reason = StateUnbound, "This folder is not approved in Troth. Use Bind folder to ask for it."
+		b.state, b.reason = StateUnbound, "This folder is not approved in Troth. Use Connect Folder to ask for it."
 		if sess.srv.pendingFor(r.key) != "" {
 			b.state, b.reason = StatePending, "Troth has been asked to approve this folder; the answer is given in Troth."
 		}
@@ -160,6 +160,17 @@ func (b *binding) resolve() {
 	default:
 		b.state, b.reason = StateNoTarget, "Nothing binds this file to a database."
 	}
+}
+
+// resolveFolder finds what applies to the files of a folder that no rule and
+// no choice of their own names: it asks for any such file in it.
+func (b *binding) resolveFolder(folder string) {
+	anyFile := *b
+	anyFile.file, anyFile.rules = strings.TrimPrefix(folder+"/any", scope.WholeRoot+"/"), &seenRules{}
+	anyFile.grant = b.grant.clone()
+	anyFile.grant.overrides = nil
+	anyFile.resolve()
+	b.state, b.reason, b.target, b.result = anyFile.state, anyFile.reason, anyFile.target, anyFile.result
 }
 
 func toBinding(t api.EditorTarget) scope.Binding {

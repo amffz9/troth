@@ -32,6 +32,7 @@ type stubDB struct {
 	names   *m.NamesAndEdges
 	gen     uint64
 	old     string
+	partial bool   // the login may not see everything
 	problem string // another database under the name
 }
 
@@ -92,7 +93,7 @@ func (s *stubCatalogs) EditorCatalog(t api.EditorTarget) (complete.Catalog, api.
 		}
 		info.Generations[id] = api.EditorGeneration{Names: db.gen}
 		info.Names[id] = db.name
-		entry := complete.Database{Name: db.name, Own: id == t.Database, Names: db.names, Old: db.old}
+		entry := complete.Database{Name: db.name, Own: id == t.Database, Names: db.names, Old: db.old, OnlyVisible: db.partial}
 		if db.problem != "" {
 			entry.Names, entry.Refused = nil, db.problem
 		}

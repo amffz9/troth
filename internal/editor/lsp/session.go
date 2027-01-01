@@ -315,6 +315,7 @@ func Capabilities(enc Encoding, opts Options) ServerCapabilities {
 		DefinitionProvider:     true,
 		SemanticTokensProvider: TokensOptions(),
 		DiagnosticProvider:     &DiagnosticOptions{Identifier: "troth"},
+		CodeActionProvider:     &CodeActionOptions{CodeActionKinds: []string{kindRewrite}},
 	}
 	caps.Workspace = &struct {
 		WorkspaceFolders struct {
@@ -535,6 +536,7 @@ func init() {
 		"textDocument/definition": (*session).definition,
 		DiagnosticMethod:          (*session).diagnostic,
 		TokensMethod:              (*session).semanticTokens,
+		CodeActionMethod:          (*session).codeAction,
 		"troth/status":            (*session).status,
 		"troth/explainTarget":     (*session).explainTarget,
 		"troth/requestBinding":    (*session).requestBinding,

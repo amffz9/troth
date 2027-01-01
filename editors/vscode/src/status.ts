@@ -14,6 +14,9 @@ export interface Shown {
 
 const DOT = ' \u00b7 ';
 
+/** What every text of the status bar begins with. */
+export const PREFIX = 'Troth' + DOT;
+
 function freshnessWord(f: string | undefined): string {
   switch (f) {
     case 'stale':
@@ -30,7 +33,7 @@ function freshnessWord(f: string | undefined): string {
 /** Status bar content for a status answer. */
 export function describe(s: Status): Shown {
   const reason = s.reason ?? '';
-  const t = (text: string, severity: Severity, action: Action = s.action, tip = reason): Shown => ({ text: 'Troth' + DOT + text, tooltip: tip, severity, action });
+  const t = (text: string, severity: Severity, action: Action = s.action, tip = reason): Shown => ({ text: PREFIX + text, tooltip: tip, severity, action });
   switch (s.state) {
     case 'bound': {
       const parts: string[] = [];
@@ -46,7 +49,7 @@ export function describe(s: Status): Shown {
       if (fresh !== '') parts.push(fresh);
       const notes = s.catalog?.notes ?? [];
       const tip = [reason, ...notes].filter((x) => x !== '').join('\n');
-      return { text: 'Troth' + DOT + parts.join(DOT), tooltip: tip, severity: fresh === '' ? 'normal' : 'warning', action: 'none' };
+      return { text: PREFIX + parts.join(DOT), tooltip: tip, severity: fresh === '' ? 'normal' : 'warning', action: 'none' };
     }
     case 'not-running':
       return t('Troth is not running', 'warning', 'start-troth', reason || 'Start Troth to get names.');
@@ -79,9 +82,9 @@ export function describe(s: Status): Shown {
 export function describeLink(state: LinkState, message?: string): Shown | undefined {
   switch (state) {
     case 'restart-needed':
-      return { text: 'Troth' + DOT + 'Restart needed', tooltip: message || 'Troth came up; restart the language server to get names.', severity: 'warning', action: 'none' };
+      return { text: PREFIX + 'Restart needed', tooltip: message || 'Troth came up; restart the language server to get names.', severity: 'warning', action: 'none' };
     case 'not-running':
-      return { text: 'Troth' + DOT + 'Troth is not running', tooltip: message || 'Start Troth to get names.', severity: 'warning', action: 'start-troth' };
+      return { text: PREFIX + 'Troth is not running', tooltip: message || 'Start Troth to get names.', severity: 'warning', action: 'start-troth' };
     default:
       return undefined;
   }

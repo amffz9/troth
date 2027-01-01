@@ -84,12 +84,9 @@ func CompletionWithoutNames(languageID, uri, text string, at Position, enc Encod
 // the document's.
 func itemsOf(text string, enc Encoding, ex extraction, got api.Completion, catalog complete.Catalog, info api.EditorCatalogInfo) CompletionList {
 	list := emptyList(got.More > 0)
-	from, to := sqltext.ByteAt(ex.sql, got.From), sqltext.ByteAt(ex.sql, got.To)
-	if ex.frag != nil {
-		from, to = from-ex.prefix, to-ex.prefix
-		if from < 0 || to > len(ex.frag.SQL) || to < from {
-			return list // the place is in the text Troth added around a builder fragment
-		}
+	from, to, ok := replacedPart(ex, got)
+	if !ok {
+		return list
 	}
 	for _, item := range got.Items {
 		if !offerable(item, ex) {
@@ -106,6 +103,18 @@ func itemsOf(text string, enc Encoding, ex extraction, got api.Completion, catal
 		list.Items = append(list.Items, itemOf(item, edit, len(list.Items), catalog, info, got.Notes))
 	}
 	return list
+}
+
+// replacedPart is what a suggestion replaces, in bytes of the SQL that the
+// document itself holds. ok is false for a place in the text that Troth added
+// around a builder fragment.
+func replacedPart(ex extraction, got api.Completion) (from, to int, ok bool) {
+	from, to = sqltext.ByteAt(ex.sql, got.From), sqltext.ByteAt(ex.sql, got.To)
+	if ex.frag == nil {
+		return from, to, true
+	}
+	from, to = from-ex.prefix, to-ex.prefix
+	return from, to, from >= 0 && from <= to && to <= len(ex.frag.SQL)
 }
 
 // offerable applies the table of design/editor-plugins.md: an unmarked
@@ -251,9 +260,15 @@ func freshnessOf(origin string, kind api.SuggestionKind, catalog complete.Catalo
 			db = d
 		}
 	}
-	switch {
-	case db == nil:
+	if db == nil {
 		return ""
+	}
+	return freshnessOfNames(db)
+}
+
+// freshnessOfNames says how current the names of one database are.
+func freshnessOfNames(db *complete.Database) string {
+	switch {
 	case db.Names == nil:
 		return "not-read"
 	case db.Old != "":

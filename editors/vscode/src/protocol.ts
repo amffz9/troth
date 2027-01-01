@@ -145,7 +145,25 @@ export interface Builder {
   kind: 'table' | 'columns' | 'condition' | 'raw';
 }
 
+/** An action of textDocument/codeAction: its edit is for one version of one document (internal/editor/lsp/codeaction.go). */
+export interface CodeActionAnswer {
+  title: string;
+  kind: string;
+  edit: { documentChanges: { textDocument: { uri: string; version: number }; edits: WireEdit[] }[] };
+}
+
+export interface WireEdit {
+  range: { start: WirePosition; end: WirePosition };
+  newText: string;
+}
+
+export interface WirePosition {
+  line: number;
+  character: number;
+}
+
 export const ERROR_UNKNOWN_METHOD = -32601;
+export const ERROR_INVALID_PARAMS = -32602;
 export const ERROR_NOT_RUNNING = -32901;
 export const ERROR_CONTENT_MODIFIED = -32801;
 export const ERROR_REFUSED = -32902;

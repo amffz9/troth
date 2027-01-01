@@ -145,6 +145,7 @@ type ServerCapabilities struct {
 	// SemanticTokensProvider is Troth's colouring of SQL (tokens.go).
 	SemanticTokensProvider *SemanticTokensOptions `json:"semanticTokensProvider,omitempty"`
 	DiagnosticProvider     *DiagnosticOptions     `json:"diagnosticProvider,omitempty"`
+	CodeActionProvider     *CodeActionOptions     `json:"codeActionProvider,omitempty"`
 	Workspace              *struct {
 		WorkspaceFolders struct {
 			Supported           bool `json:"supported"`
@@ -184,6 +185,38 @@ type CompletionParams struct {
 type TextEdit struct {
 	Range   Range  `json:"range"`
 	NewText string `json:"newText"`
+}
+
+// TextDocumentEdit changes one document, if it still has this version.
+type TextDocumentEdit struct {
+	TextDocument VersionedTextDocumentIdentifier `json:"textDocument"`
+	Edits        []TextEdit                      `json:"edits"`
+}
+
+// WorkspaceEdit always names the version of the document it was made for, so
+// "changes", the form of LSP without versions, is not used.
+type WorkspaceEdit struct {
+	DocumentChanges []TextDocumentEdit `json:"documentChanges"`
+}
+
+type CodeActionOptions struct {
+	CodeActionKinds []string `json:"codeActionKinds"`
+}
+
+type CodeActionContext struct {
+	Only []string `json:"only,omitempty"` // the kinds wanted; empty for all
+}
+
+type CodeActionParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Range        Range                  `json:"range"`
+	Context      CodeActionContext      `json:"context"`
+}
+
+type CodeAction struct {
+	Title string        `json:"title"`
+	Kind  string        `json:"kind"`
+	Edit  WorkspaceEdit `json:"edit"`
 }
 
 type CompletionItemLabelDetails struct {

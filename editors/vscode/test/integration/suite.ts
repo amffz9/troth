@@ -18,6 +18,7 @@ interface Api {
   request(method: string, params: unknown): Promise<any>;
   uriOf(uri: vscode.Uri): string;
   refresh(): Promise<void>;
+  sideBar(): { state: string; items: { folder: vscode.WorkspaceFolder; row: { description: string; kind: string } }[] };
 }
 
 async function until<T>(what: string, fn: () => Promise<T | undefined | false> | T | undefined | false, ms = 30000): Promise<T> {
@@ -263,6 +264,66 @@ test('Complete here: puts in the chosen name, and nothing once the text has chan
   await vscode.commands.executeCommand('workbench.action.files.revert');
 });
 
+/** The actions the lightbulb shows for a place. */
+function actionsAt(doc: vscode.TextDocument, at: vscode.Position): Thenable<vscode.CodeAction[]> {
+  return vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, new vscode.Range(at, at));
+}
+const isStarAction = (action: vscode.CodeAction) => action.title === 'Write * out as column names';
+
+test('lightbulb: a * is written out where it stands for columns, and nothing is offered elsewhere', async (_api, _u, bound) => {
+  const editor = await open(sql(bound));
+  const doc = editor.document;
+  const before = doc.getText();
+  await editor.edit((b) => b.insert(doc.lineAt(doc.lineCount - 1).range.end, '\nSELECT c.* FROM dbo.Orders AS c WHERE c.Id = 2 * 3;'));
+  const star = afterDot(doc, 'SELECT c.');
+  const action = await until('the action', async () => (await actionsAt(doc, star)).find(isStarAction));
+  assert.equal(action.kind?.value, 'refactor.rewrite');
+  for (const elsewhere of ['SELECT c.* FR', 'c.Id = 2 *']) assert.ok(!(await actionsAt(doc, afterDot(doc, elsewhere))).some(isStarAction), 'offered at ' + elsewhere);
+  const run = () => vscode.commands.executeCommand(action.command!.command, ...action.command!.arguments!);
+
+  // Text that has changed since is left alone.
+  await editor.edit((b) => b.insert(new vscode.Position(0, 0), '-- new\n'));
+  const changed = doc.getText();
+  await run();
+  assert.equal(doc.getText(), changed, 'the * was replaced in text the action was not made for');
+
+  editor.selection = new vscode.Selection(afterDot(doc, 'SELECT c.'), afterDot(doc, 'SELECT c.'));
+  await vscode.commands.executeCommand('editor.action.codeAction', { kind: 'refactor.rewrite', apply: 'first' });
+  const written = BILLING_ORDERS.map((column) => 'c.' + column).join(', ');
+  await until('the names', () => doc.getText().includes(`SELECT ${written} FROM dbo.Orders AS c`));
+  await vscode.commands.executeCommand('undo');
+  assert.equal(doc.getText(), changed, 'one undo takes it back');
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+  assert.equal(doc.getText(), before);
+});
+
+test('Write * Out: the command takes the * of the cursor\'s line, also in a TypeScript string', async (_api, _u, bound) => {
+  const editor = await open(ts(bound));
+  const doc = editor.document;
+  await editor.edit((b) => b.insert(doc.lineAt(doc.lineCount - 1).range.end, '\nexport const all = "SELECT * FROM dbo.Orders";'));
+  const last = doc.lineCount - 1;
+  editor.selection = new vscode.Selection(last, 3, last, 3);
+  await until('the names', async () => {
+    await vscode.commands.executeCommand('troth.writeStarOut');
+    return doc.lineAt(last).text === `export const all = "SELECT ${BILLING_ORDERS.join(', ')} FROM dbo.Orders";`;
+  });
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+});
+
+test('side bar: each folder with its database and state, with no file open', async (api, _u, bound) => {
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await vscode.commands.executeCommand('troth.folders.focus');
+  const rows = () => Object.fromEntries(api.sideBar().items.map(({ folder, row }) => [folder.name, `${row.description} (${row.kind})`]));
+  await until('the folders', () => api.sideBar().state === 'folders' && rows()['unbound'] === 'Approve in Troth (notConnected)');
+  assert.match(rows()['bound']!, /^shop-dev \/ Billing.* \(connected\)$/);
+
+  const item = api.sideBar().items.find(({ folder }) => folder.name === 'bound')!;
+  await vscode.commands.executeCommand('troth.explainTarget', item); // writes to the output; it must not ask for a file
+  await vscode.commands.executeCommand('troth.openTroth');
+  const answer = await api.request('troth/openInTroth', { rootUri: api.uriOf(bound) });
+  assert.equal(answer.delivered, true);
+});
+
 test('bound folder: tables and columns are coloured as such, and a name the database lacks is warned of', async (_api, _u, bound) => {
   const editor = await open(sql(bound));
   const end = editor.document.lineAt(editor.document.lineCount - 1).range.end;
@@ -403,6 +464,22 @@ test('untitled documents get no status', async (api) => {
   assert.equal(api.statusText(), '');
 });
 
+test('side bar: a folder is given a database and connected from its row, with no file open', async (api, unbound, bound) => {
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await vscode.commands.executeCommand('troth.folders.focus');
+  const itemOf = (folder: vscode.Uri, kind: string) => until('the row', () => api.sideBar().items.find((item) => item.folder.uri.toString() === folder.toString() && item.row.kind === kind));
+  await vscode.commands.executeCommand('troth.bindFolder', await itemOf(unbound, 'notConnected'));
+  await until('the request in the row', async () => (await itemOf(unbound, 'notConnected')).row.description === 'Approve in Troth');
+
+  const paths = [{ uri: api.uriOf(bound), folder: true }];
+  const done = vscode.commands.executeCommand('troth.chooseDatabase', await itemOf(bound, 'connected'));
+  await new Promise((r) => setTimeout(r, 1500)); // the list opens
+  await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+  await done;
+  assert.equal((await api.request('troth/choices', { paths })).paths[0].from, 'its own choice');
+  await api.request('troth/choose', { paths, choice: '' });
+});
+
 test('disconnect this folder: Troth ends the approval at once and the folder gets no names', async (api, _u, bound) => {
   const editor = await open(php(bound));
   await until('bound before', async () => (await api.status(editor.document.uri))?.state === 'bound');
@@ -410,6 +487,8 @@ test('disconnect this folder: Troth ends the approval at once and the folder get
   await until('unbound after', async () => (await api.status(editor.document.uri))?.state === 'unbound');
   const labels = await complete(editor.document.uri, afterDot(editor.document, 'SELECT o.'));
   for (const c of [...BILLING_ORDERS, ...ARCHIVE_ORDERS]) assert.ok(!labels.includes(c), 'name after disconnect: ' + c);
+  await vscode.commands.executeCommand('troth.folders.focus');
+  await until('the side bar says so', () => api.sideBar().items.find(({ folder }) => folder.uri.toString() === bound.toString())?.row.kind === 'notConnected');
 });
 
 export async function run(): Promise<void> {

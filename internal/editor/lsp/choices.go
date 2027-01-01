@@ -389,14 +389,11 @@ func (sess *session) pathView(b binding, p api.EditorPath) PathView {
 // its files get unless a rule or a choice of their own says otherwise.
 func (sess *session) appliesTo(b binding, p api.EditorPath) (applies, from string) {
 	if p.Folder {
-		// A folder is asked about as a file in it that no rule and no choice names.
-		b.file, b.rules = strings.TrimPrefix(p.Path+"/any", scope.WholeRoot+"/"), &seenRules{}
-		b.grant = b.grant.clone()
-		b.grant.overrides = nil
+		b.resolveFolder(p.Path)
 	} else {
 		b.file = p.Path
+		b.resolve()
 	}
-	b.resolve()
 	if b.state != StateBound {
 		return "", b.reason
 	}

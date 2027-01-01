@@ -11,6 +11,7 @@ import type { CompletionItem, CompletionList, ProvideCompletionItemsSignature } 
 import { bundledHelper, findExecutable, isWsl, proxyEnv, type Found } from './discovery.ts';
 import {
   ERROR_CONTENT_MODIFIED,
+  ERROR_INVALID_PARAMS,
   ERROR_NOT_RUNNING,
   ERROR_UNKNOWN_METHOD,
   type BindingResult,
@@ -26,9 +27,12 @@ import {
 import { appliesNow, menuRows, pathsTitle, rowsWithoutDatabase, sharedChoice, type Pick } from './choices.ts';
 import { StringColours } from './colours.ts';
 import { DIALECTS, ownDialect, withDialect, type DialectChoice } from './dialects.ts';
+import { folderRow } from './folders.ts';
 import { LANGUAGES, isQuiet, suggestionSetting } from './languages.ts';
 import { RulesSync } from './rules.ts';
 import { PROPOSAL_SCHEME, RuleSharing } from './share.ts';
+import { SideBar, type FolderItem, type SideBarContent } from './sidebar.ts';
+import { StarWriter } from './star.ts';
 import { advice, describe, describeLink, withDialectNamed, type Shown } from './status.ts';
 import { TROTH_SCHEME, partsFromWire, wireUriFrom } from './uris.ts';
 
@@ -59,6 +63,17 @@ function clickedOrOpen(clicked?: vscode.Uri, selected?: vscode.Uri[]): vscode.Ur
 // the distribution, where documents are file: too.
 export const SELECTOR = LANGUAGES.map((language) => ({ scheme: 'file', language }));
 
+/** A folder or a file as a request names it. */
+interface Asked {
+  client: LanguageClient;
+  name: string;
+  uri: vscode.Uri;
+  params: { rootUri: string } | { textDocument: { uri: string } };
+}
+
+/** Tells a row of the side bar from a file or folder of the explorer. */
+const isRow = (clicked: vscode.Uri | FolderItem | undefined): clicked is FolderItem => clicked !== undefined && 'folder' in clicked;
+
 type Off = 'untrusted' | 'remote' | 'no-folder' | 'no-exe' | undefined;
 
 export class Troth implements vscode.Disposable {
@@ -77,6 +92,8 @@ export class Troth implements vscode.Disposable {
   private lastStatus: Status | undefined;
   private refreshTimer: NodeJS.Timeout | undefined;
   private colours: StringColours | undefined;
+  private readonly sideBar = new SideBar(() => this.lookAtFolders());
+  private readonly stars = new StarWriter(() => this.client, () => this.whyNoNames());
   private refreshSeq = 0;
   private readonly watchers = new Map<string, vscode.FileSystemWatcher>();
   private readonly subs: vscode.Disposable[] = [];
@@ -116,28 +133,32 @@ export class Troth implements vscode.Disposable {
     const reg = (id: string, fn: (...args: never[]) => unknown) => this.subs.push(vscode.commands.registerCommand(id, fn));
     reg('troth.showActions', () => this.showActions());
     reg(STATUS_CLICKED, () => this.statusClicked());
-    reg('troth.chooseDatabase', (clicked?: vscode.Uri, selected?: vscode.Uri[]) => this.chooseDatabase(clicked, selected));
+    reg('troth.chooseDatabase', (clicked?: vscode.Uri | FolderItem, selected?: vscode.Uri[]) => this.chooseDatabase(isRow(clicked) ? clicked.folder.uri : clicked, selected));
     reg('troth.chooseDialect', (clicked?: vscode.Uri, selected?: vscode.Uri[]) => this.chooseDialect(clicked, selected));
-    reg('troth.explainTarget', () => this.explainTarget());
-    reg('troth.bindFolder', () => this.bind('folder'));
+    reg('troth.explainTarget', (row?: FolderItem) => this.explainTarget(row?.folder));
+    reg('troth.bindFolder', (row?: FolderItem) => this.bind('folder', row?.folder));
     reg('troth.bindFile', () => this.bind('file'));
     reg('troth.openObject', () => this.openObject());
     reg('troth.previewStatement', () => this.previewStatement());
-    reg('troth.disconnectFolder', () => this.disconnectFolder());
+    reg('troth.disconnectFolder', (row?: FolderItem) => this.disconnectFolder(row?.folder));
     reg('troth.completeHere', () => this.completeHere());
+    reg('troth.writeStarOut', () => this.writeStarOut());
     reg('troth.startTroth', () => this.startTroth());
+    reg('troth.openTroth', () => this.openTroth());
     reg('troth.restart', () => this.restart());
 
     this.subs.push(
       vscode.workspace.registerTextDocumentContentProvider(TROTH_SCHEME, { provideTextDocumentContent: (uri) => this.objectText(uri) }),
       vscode.workspace.registerTextDocumentContentProvider(PROPOSAL_SCHEME, this.sharing),
-      vscode.window.onDidChangeActiveTextEditor(() => this.scheduleRefresh()),
+      vscode.window.onDidChangeActiveTextEditor(() => this.scheduleStatusBar()),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('troth.path')) void this.restart();
         else if (e.affectsConfiguration('troth.builders')) void this.configure();
       }),
       vscode.workspace.onDidGrantWorkspaceTrust(() => void this.start()),
       vscode.workspace.onDidChangeWorkspaceFolders((e) => void this.foldersChanged(e)),
+      this.stars.register(),
+      this.sideBar,
       this.item,
       this.out,
     );
@@ -224,7 +245,7 @@ export class Troth implements vscode.Disposable {
     } else if (!vscode.workspace.workspaceFolders?.length) {
       this.off = 'no-folder';
     }
-    if (this.off) return this.refresh();
+    if (this.off) return this.showWhyOff();
 
     const env = { platform: process.platform, env: process.env as Record<string, string | undefined> };
     const userSet = !!this.settings().inspect<string>('path')?.globalValue;
@@ -234,7 +255,7 @@ export class Troth implements vscode.Disposable {
     if (!result.path) {
       this.off = 'no-exe';
       this.badSetting = 'badSetting' in result ? result.badSetting : undefined;
-      return this.refresh();
+      return this.showWhyOff();
     }
     this.found = result;
     // A package made on Windows does not mark the program as one that can be run.
@@ -271,6 +292,7 @@ export class Troth implements vscode.Disposable {
         },
         middleware: {
           provideCompletionItem: (document, position, context, token, next) => this.provideCompletion(document, position, context, token, next),
+          provideCodeActions: (document, range, context, token) => this.stars.actionsAt(document, range, context.only, token),
         },
       },
     );
@@ -292,10 +314,15 @@ export class Troth implements vscode.Disposable {
       this.client = undefined;
       this.off = 'no-exe';
       this.badSetting = result.path;
-      return this.refresh();
+      return this.showWhyOff();
     }
     this.watchFolders();
     this.scheduleRefresh();
+  }
+
+  private showWhyOff(): Promise<void> {
+    this.sideBar.schedule();
+    return this.refresh();
   }
 
   async restart(): Promise<void> {
@@ -395,8 +422,7 @@ export class Troth implements vscode.Disposable {
     }
     const items: CompletionItem[] = Array.isArray(result) ? result : (result?.items ?? []);
     if (items.length === 0) {
-      const why = this.lastStatus ? advice(this.lastStatus.state, this.lastStatus.action, this.lastStatus.reason) : '';
-      return void vscode.window.showInformationMessage(('Troth has no names here. ' + why).trim());
+      return void vscode.window.showInformationMessage(('Troth has no names here. ' + this.whyNoNames()).trim());
     }
     const picked = await vscode.window.showQuickPick(
       items.map((it) => ({ label: it.label, description: it.detail ?? '', item: it })),
@@ -425,6 +451,16 @@ export class Troth implements vscode.Disposable {
     await vscode.workspace.applyEdit(edit);
   }
 
+  private async writeStarOut(): Promise<void> {
+    const cur = this.current();
+    if (cur) await this.stars.writeOut(cur.editor);
+  }
+
+  /** What stands between the open file and names from its database, as a sentence; '' when nothing does. */
+  private whyNoNames(): string {
+    return this.lastStatus ? advice(this.lastStatus.state, this.lastStatus.action, this.lastStatus.reason) : '';
+  }
+
   // ---- status ----------------------------------------------------------
 
   private applicable(doc: vscode.TextDocument | undefined): doc is vscode.TextDocument {
@@ -444,15 +480,25 @@ export class Troth implements vscode.Disposable {
     this.scheduleRefresh();
   }
 
+  /** Asks again for what the status bar and the side bar show, soon. */
   scheduleRefresh(): void {
+    this.sideBar.schedule();
+    this.scheduleStatusBar();
+  }
+
+  private scheduleStatusBar(): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => void this.refresh(), 80);
   }
 
   async statusOf(uri: vscode.Uri): Promise<Status | undefined> {
+    return this.askStatus((client) => ({ textDocument: { uri: client.code2ProtocolConverter.asUri(uri) } }));
+  }
+
+  private async askStatus(of: (client: LanguageClient) => { textDocument: { uri: string } } | { rootUri: string }): Promise<Status | undefined> {
     const client = this.client;
     if (!client || client.state !== ClientState.Running) return undefined;
-    const params = { textDocument: { uri: client.code2ProtocolConverter.asUri(uri) } };
+    const params = of(client);
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         return await client.sendRequest<Status>('troth/status', params);
@@ -464,6 +510,23 @@ export class Troth implements vscode.Disposable {
       }
     }
     return undefined;
+  }
+
+  /** What the side bar shows: the state of each folder, or why there is none to show. */
+  private async lookAtFolders(): Promise<SideBarContent> {
+    const nothing = (state: SideBarContent['state']): SideBarContent => ({ state, items: [] });
+    if (!vscode.workspace.workspaceFolders?.length) return nothing('no-folder');
+    if (this.off === 'no-exe') return nothing('not-found');
+    if (this.off === 'remote') return nothing('remote');
+    if (this.client?.state !== ClientState.Running) return nothing('starting');
+    const items: FolderItem[] = [];
+    // One after the other: Troth answers a few requests of an editor at a time.
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      const status = await this.askStatus(() => ({ rootUri: this.rootUri(folder) }));
+      if (status?.state === 'not-running') return nothing('not-running');
+      items.push({ folder, row: folderRow(status) });
+    }
+    return { state: 'folders', items };
   }
 
   private async refresh(): Promise<void> {
@@ -500,6 +563,7 @@ export class Troth implements vscode.Disposable {
   api() {
     return {
       statusText: () => (this.shown ? this.shown.text : ''),
+      sideBar: () => this.sideBar.shown,
       clientState: () => (this.client ? ClientState[this.client.state] : 'none'),
       off: () => this.off ?? '',
       program: () => this.found?.source ?? '',
@@ -652,18 +716,40 @@ export class Troth implements vscode.Disposable {
     });
   }
 
-  async explainTarget(): Promise<void> {
-    const cur = this.current();
-    if (!cur) return;
+  /** Brings Troth's window forward, at its settings for editors. Starts Troth first if it does not run. */
+  async openTroth(): Promise<void> {
+    const open = vscode.window.activeTextEditor?.document.uri;
+    const folder = (open && vscode.workspace.getWorkspaceFolder(open)) ?? vscode.workspace.workspaceFolders?.[0];
+    const client = this.client;
+    if (!folder || client?.state !== ClientState.Running) return this.notReady();
+    const wasAway = (await this.statusOf(folder.uri))?.state === 'not-running';
+    if (!(await this.trothRunning(folder.uri))) return;
+    try {
+      const { delivered } = await client.sendRequest<{ delivered: boolean }>('troth/openInTroth', { rootUri: this.rootUri(folder) });
+      if (!delivered && !wasAway) this.sayNoWindow();
+    } catch (e) {
+      if ((e as { code?: number }).code === ERROR_INVALID_PARAMS) return void vscode.window.showInformationMessage('Update Troth to open it from here: the one that is running does not know this yet.');
+      this.showError(e);
+    }
+  }
+
+  private sayNoWindow(): void {
+    void vscode.window.showInformationMessage("Troth's window is not open. Start Troth and try again.", 'Start Troth').then((c) => c && this.startTroth());
+  }
+
+  /** Writes to the output channel where the database of a folder, or else of the open file, comes from. */
+  async explainTarget(folder?: vscode.WorkspaceFolder): Promise<void> {
+    const asked = this.folderOrFile(folder);
+    if (!asked) return;
     let res: Explain;
     try {
-      res = await cur.client.sendRequest<Explain>('troth/explainTarget', { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } });
+      res = await asked.client.sendRequest<Explain>('troth/explainTarget', asked.params);
     } catch (e) {
       return this.showError(e);
     }
     const o = this.out;
     o.appendLine('');
-    o.appendLine(`Explain target for ${res.file ?? vscode.workspace.asRelativePath(cur.editor.document.uri)}`);
+    o.appendLine(`Explain target for ${asked.name}`);
     o.appendLine(`  State: ${res.state}. ${res.reason}`);
     if (res.rootLabel) o.appendLine(`  Folder: ${res.rootLabel}`);
     if (res.target) o.appendLine(`  Target: ${res.target.connection ?? ''} / ${res.target.databaseName ?? ''}${res.target.readOnly ? ' (read-only)' : ''}`);
@@ -682,10 +768,24 @@ export class Troth implements vscode.Disposable {
     o.show(true);
   }
 
-  /** The protocol form of the workspace folder that holds the current document, if any. */
-  private folderOf(cur: { client: LanguageClient; editor: vscode.TextEditor }): string | undefined {
-    const folder = vscode.workspace.getWorkspaceFolder(cur.editor.document.uri);
-    return folder ? cur.client.code2ProtocolConverter.asUri(folder.uri) : undefined;
+  /** What an action is asked for: the folder of a row in the side bar, or else the open file. Says so when there is neither. */
+  private folderOrFile(folder: vscode.WorkspaceFolder | undefined): Asked | undefined {
+    if (folder) {
+      if (this.client?.state === ClientState.Running) return { client: this.client, name: folder.name, uri: folder.uri, params: { rootUri: this.rootUri(folder) } };
+      this.notReady();
+      return undefined;
+    }
+    const cur = this.current();
+    if (!cur) return undefined;
+    const uri = cur.editor.document.uri;
+    return { client: cur.client, name: vscode.workspace.asRelativePath(uri), uri, params: { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(uri) } } };
+  }
+
+  /** The same, with the folder that holds the open file in place of the file. */
+  private folderAsked(folder: vscode.WorkspaceFolder | undefined): Asked | undefined {
+    const asked = this.folderOrFile(folder);
+    const holder = asked && vscode.workspace.getWorkspaceFolder(asked.uri);
+    return holder ? { ...asked, params: { rootUri: this.rootUri(holder) } } : asked;
   }
 
   /**
@@ -693,15 +793,13 @@ export class Troth implements vscode.Disposable {
    * does not run, the request is filed, and Troth comes forward where the
    * user chooses the database and approves. Nothing is approved from here.
    */
-  async bind(what: 'folder' | 'file'): Promise<void> {
-    const cur = this.current();
-    if (!cur) return;
-    if (!(await this.trothRunning(cur.editor.document.uri))) return;
-    const rootUri = this.folderOf(cur);
-    const params = what === 'folder' && rootUri ? { rootUri } : { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } };
+  async bind(what: 'folder' | 'file', folder?: vscode.WorkspaceFolder): Promise<void> {
+    const asked = what === 'folder' ? this.folderAsked(folder) : this.folderOrFile(undefined);
+    if (!asked) return;
+    if (!(await this.trothRunning(asked.uri))) return;
     let res: BindingResult;
     try {
-      res = await cur.client.sendRequest<BindingResult>('troth/requestBinding', params);
+      res = await asked.client.sendRequest<BindingResult>('troth/requestBinding', asked.params);
     } catch (e) {
       return this.showError(e);
     }
@@ -840,7 +938,7 @@ export class Troth implements vscode.Disposable {
         textDocument: { uri: conv.asUri(cur.editor.document.uri) },
         position: conv.asPosition(cur.editor.selection.active),
       });
-      if (!r.delivered) void vscode.window.showInformationMessage("Troth's window is not open. Start Troth and try again.", 'Start Troth').then((c) => c && this.startTroth());
+      if (!r.delivered) this.sayNoWindow();
     } catch (e) {
       this.showError(e);
     }
@@ -864,14 +962,12 @@ export class Troth implements vscode.Disposable {
   }
 
   /** Ends the folder's approval in Troth. Taking access away needs no approval, so it is done at once. */
-  async disconnectFolder(): Promise<void> {
-    const cur = this.current();
-    if (!cur) return;
-    const rootUri = this.folderOf(cur);
-    const params = rootUri ? { rootUri } : { textDocument: { uri: cur.client.code2ProtocolConverter.asUri(cur.editor.document.uri) } };
+  async disconnectFolder(folder?: vscode.WorkspaceFolder): Promise<void> {
+    const asked = this.folderAsked(folder);
+    if (!asked) return;
     let res: BindingResult;
     try {
-      res = await cur.client.sendRequest<BindingResult>('troth/disconnectFolder', params);
+      res = await asked.client.sendRequest<BindingResult>('troth/disconnectFolder', asked.params);
     } catch (e) {
       return this.showError(e);
     }
