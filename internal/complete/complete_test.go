@@ -429,6 +429,10 @@ func TestStarIsWrittenOut(t *testing.T) {
 		"SELECT c.*| FROM dbo.Orders o JOIN dbo.Customers c ON c.Id = o.CustomerId": "c.Id, c.Name, c.Email",
 		// An inner query has its own tables.
 		"SELECT Id FROM dbo.Orders WHERE CustomerId IN (SELECT *| FROM Sales.Targets)": "Year, Amount",
+		// NATURAL and USING give the shared columns once; only table.* is certain there.
+		"SELECT *| FROM dbo.Orders o JOIN dbo.Customers c USING (Id)":   "",
+		"SELECT *| FROM dbo.Orders o NATURAL JOIN dbo.Customers c":      "",
+		"SELECT c.*| FROM dbo.Orders o JOIN dbo.Customers c USING (Id)": "c.Id, c.Name, c.Email",
 		// Columns that are not known are not made up.
 		"SELECT *| FROM dbo.Blind":      "",
 		"SELECT x.*| FROM dbo.Orders o": "",

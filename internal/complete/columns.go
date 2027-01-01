@@ -172,6 +172,23 @@ func (a *answer) wholeList(table seen, qualify bool) {
 		Type: fmt.Sprintf("%d columns by name", len(names)), Source: a.describe(table)})
 }
 
+// joinsByName reports whether the query of the cursor joins tables by the
+// names of their columns: NATURAL JOIN, or JOIN ... USING (...). Its * is then
+// not the columns of each table one after the other.
+func (a *answer) joinsByName() bool {
+	tokens, states := a.place.reading.Tokens, a.place.reading.States
+	for i, token := range tokens {
+		if states[i].Block != a.place.state.Block {
+			continue
+		}
+		usingList := token.Is("USING") && i+1 < len(tokens) && tokens[i+1].IsOp("(") && a.place.reading.First != "MERGE"
+		if token.Is("NATURAL") || usingList {
+			return true
+		}
+	}
+	return false
+}
+
 // listOf returns the names of all columns of a table as a SELECT list writes
 // them. ok is false unless every one of them is known.
 func (a *answer) listOf(table seen, qualify bool) (names []string, ok bool) {
@@ -213,6 +230,10 @@ func (a *answer) starList() {
 	}
 	if len(tables) == 0 {
 		a.note("No table yet. A * can be written out once FROM names one.")
+		return
+	}
+	if len(a.place.path) == 0 && len(tables) > 1 && a.joinsByName() {
+		a.note("With NATURAL or USING, * gives the shared columns once, so it is not written out. table.* can be.")
 		return
 	}
 	qualify := len(tables) > 1 || len(a.place.path) > 0
