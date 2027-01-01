@@ -78,34 +78,43 @@ object StatusText {
     /** The status bar text, without the drop-down mark. */
     fun widget(s: TrothStatus?): String {
         if (s == null) return "Troth"
-        val word = when (s.state) {
-            "bound" -> {
-                val t = s.target
-                val name = t?.databaseName?.takeIf { it.isNotBlank() } ?: t?.database ?: "bound"
-                when (s.freshness) {
-                    null, "", "current" -> name
-                    "not-read" -> "$name (not read)"
-                    else -> "$name (${s.freshness})"
-                }
-            }
-            "not-running" -> "not running"
-            "unsupported", "no-root", TrothStatus.NO_FILE -> null
-            "unmapped" -> "connect workspace"
-            "unbound", "no-target" -> "not connected"
-            "pending" -> "approve in Troth"
-            "rules-unknown" -> "reading rules"
-            "rules-invalid" -> "rule file problem"
-            "suspended" -> "review rules"
-            "unbound-alias" -> "alias needs a target"
-            "unavailable" -> "unavailable"
-            "restart-needed" -> "restart needed"
-            TrothStatus.NOT_FOUND -> "not installed"
-            TrothStatus.STARTING -> "starting"
-            TrothStatus.DISCONNECTED -> "disconnected"
-            TrothStatus.STOPPED -> "stopped"
-            else -> s.state
-        }
+        val word = if (s.state == "bound") withFreshness(databaseName(s.target) ?: "bound", s.freshness) else stateWord(s.state)
         return listOfNotNull("Troth", word, s.dialect?.name).joinToString(" · ")
+    }
+
+    /** What the tool window says beside a folder: the words of the status bar, with the connection before the database. */
+    fun folder(s: TrothStatus): String =
+        if (s.state == "bound") withFreshness(connectionAndDatabase(s.target), s.freshness) else stateWord(s.state).orEmpty()
+
+    private fun databaseName(t: TrothStatus.Target?): String? = t?.databaseName?.takeIf { it.isNotBlank() } ?: t?.database
+
+    private fun connectionAndDatabase(t: TrothStatus.Target?): String =
+        listOfNotNull(t?.connection?.takeIf { it.isNotBlank() }, databaseName(t)).joinToString(" / ")
+
+    private fun withFreshness(name: String, freshness: String?): String = when (freshness) {
+        null, "", "current" -> name
+        "not-read" -> "$name (not read)"
+        else -> "$name ($freshness)"
+    }
+
+    /** The word for a state without a database, or null where there is nothing to say. */
+    private fun stateWord(state: String): String? = when (state) {
+        "not-running" -> "not running"
+        "unsupported", "no-root", TrothStatus.NO_FILE -> null
+        "unmapped" -> "connect workspace"
+        "unbound", "no-target" -> "not connected"
+        "pending" -> "approve in Troth"
+        "rules-unknown" -> "reading rules"
+        "rules-invalid" -> "rule file problem"
+        "suspended" -> "review rules"
+        "unbound-alias" -> "alias needs a target"
+        "unavailable" -> "unavailable"
+        "restart-needed" -> "restart needed"
+        TrothStatus.NOT_FOUND -> "not installed"
+        TrothStatus.STARTING -> "starting"
+        TrothStatus.DISCONNECTED -> "disconnected"
+        TrothStatus.STOPPED -> "stopped"
+        else -> state
     }
 
     private val nothingSetUp = setOf("unbound", "no-target", "not-running", "unsupported", "no-root", "unmapped",
@@ -131,7 +140,7 @@ object StatusText {
                 val t = s.target
                 buildString {
                     append("Names come from ")
-                    append(listOfNotNull(t?.connection?.takeIf { it.isNotBlank() }, t?.databaseName ?: t?.database).joinToString(" / "))
+                    append(connectionAndDatabase(t))
                     if (t?.readOnly == true) append(", read-only")
                     append('.')
                     when (s.freshness) {

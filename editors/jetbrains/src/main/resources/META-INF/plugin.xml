@@ -42,37 +42,61 @@
     <platform.backend.documentation.targetProvider implementation="troth.jetbrains.navigation.TrothDocumentationTargetProvider"/>
     <editorNotificationProvider implementation="troth.jetbrains.navigation.TrothObjectNotificationProvider"/>
     <statusBarWidgetFactory id="troth.status" implementation="troth.jetbrains.status.TrothStatusWidgetFactory" order="first"/>
+    <!-- On the right, where the IDE's own Database window is. -->
+    <toolWindow id="Troth" anchor="right" icon="/icons/trothToolWindow.svg" factoryClass="troth.jetbrains.toolwindow.TrothToolWindowFactory"/>
   </extensions>
 
   <actions>
     <group id="Troth.Group" text="Troth" popup="true" description="Troth: names from the bound database">
       <add-to-group group-id="ToolsMenu" anchor="last"/>
-      <group id="Troth.ChooseDatabase" class="troth.jetbrains.actions.ChooseDatabaseGroup" text="Troth Database" popup="true"
+      <group id="Troth.ChooseDatabase" class="troth.jetbrains.actions.ChooseDatabaseGroup" text="Troth Database" popup="true" icon="AllIcons.Nodes.DataTables"
              description="Choose which approved database these files and folders use">
         <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
         <add-to-group group-id="EditorTabPopupMenu" anchor="last"/>
       </group>
-      <action id="Troth.ExplainTarget" class="troth.jetbrains.actions.ExplainTargetAction" text="Explain Target"
+      <action id="Troth.ExplainTarget" class="troth.jetbrains.actions.ExplainTargetAction" text="Explain Target" icon="AllIcons.General.Information"
               description="Show which database this file is bound to, and why"/>
-      <action id="Troth.BindFolder" class="troth.jetbrains.actions.BindFolderAction" text="Connect Folder…"
+      <action id="Troth.BindFolder" class="troth.jetbrains.actions.BindFolderAction" text="Connect Folder…" icon="AllIcons.General.Add"
               description="Start Troth if it is not running, and choose and approve this folder's database there"/>
       <action id="Troth.BindFile" class="troth.jetbrains.actions.BindFileAction" text="Assign Database to This File…"
               description="Give this file a database of its own, chosen and approved in Troth"/>
-      <action id="Troth.OpenInTroth" class="troth.jetbrains.actions.OpenInTrothAction" text="Open in Troth"
+      <action id="Troth.OpenInTroth" class="troth.jetbrains.actions.OpenInTrothAction" text="Open in Troth" icon="AllIcons.Ide.External_link_arrow"
               description="Show the object at the caret in Troth's window"/>
       <action id="Troth.PreviewStatement" class="troth.jetbrains.actions.PreviewStatementAction" text="Preview Statement in Troth"
               description="Show the selected statement, or the one at the caret, in Troth; nothing is run"/>
       <action id="Troth.CompleteHere" class="troth.jetbrains.completion.CompleteHereAction" text="Troth: Complete Here"
               description="Suggestions from Troth only"/>
       <separator/>
-      <action id="Troth.StartTroth" class="troth.jetbrains.actions.StartTrothAction" text="Start Troth"
+      <action id="Troth.StartTroth" class="troth.jetbrains.actions.StartTrothAction" text="Start Troth" icon="AllIcons.Actions.Execute"
               description="Start the Troth program"/>
-      <action id="Troth.Restart" class="troth.jetbrains.actions.RestartConnectionAction" text="Restart Connection"
+      <action id="Troth.Restart" class="troth.jetbrains.actions.RestartConnectionAction" text="Restart Connection" icon="AllIcons.Actions.Restart"
               description="Restart this project's connection to Troth"/>
-      <action id="Troth.DisconnectFolder" class="troth.jetbrains.actions.DisconnectFolderAction" text="Disconnect Folder"
+      <action id="Troth.DisconnectFolder" class="troth.jetbrains.actions.DisconnectFolderAction" text="Disconnect Folder" icon="AllIcons.General.Remove"
               description="End this project's connection to Troth"/>
       <action id="Troth.ConnectFolder" class="troth.jetbrains.actions.ConnectFolderAction" text="Reconnect Project"
               description="Connect this project to Troth again"/>
+    </group>
+
+    <!-- The tool window shows the actions above; it has none of its own. -->
+    <group id="Troth.ToolWindow.Toolbar">
+      <reference ref="Troth.ChooseDatabase"/>
+      <reference ref="Troth.BindFolder"/>
+      <separator/>
+      <reference ref="Troth.ExplainTarget"/>
+      <reference ref="Troth.OpenInTroth"/>
+      <separator/>
+      <reference ref="Troth.Restart"/>
+      <reference ref="Troth.DisconnectFolder"/>
+    </group>
+    <group id="Troth.ToolWindow.Popup">
+      <reference ref="Troth.ChooseDatabase"/>
+      <reference ref="Troth.BindFolder"/>
+      <reference ref="Troth.ExplainTarget"/>
+      <separator/>
+      <reference ref="Troth.StartTroth"/>
+      <reference ref="Troth.Restart"/>
+      <reference ref="Troth.DisconnectFolder"/>
+      <reference ref="Troth.ConnectFolder"/>
     </group>
   </actions>
 </idea-plugin>

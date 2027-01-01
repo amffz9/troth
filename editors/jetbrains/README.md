@@ -62,6 +62,17 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 - **In `.sql` files** automatic suggestions are Troth's where the IDE has no SQL support of its own (Database Tools off, or an IDE without it). Where it has, they stay the IDE's: turn on *Suggest automatically in .sql files*, or use **Troth: Complete Here**, which asks Troth alone.
 - Each name shows its type, and on the right where it comes from (`Billing.dbo.Orders`) and how current it is. A name picked in a double-quoted or heredoc string has `$` escaped.
 
+## Tool window
+
+**Troth** on the right side bar, where the IDE's own Database window is. Also in **View › Tool Windows › Troth** and, by the name *Troth*, in Search Everywhere.
+
+- One row for each folder of the project, with the connection and database it uses, or what is missing in the words of the status bar below. Troth tells the database of a file, so the row shows what the files open in the folder have; with none open it says to open one.
+- **Enter** or a double-click does what helps next: choose a database, connect the folder (also to bring Troth forward for a waiting approval), explain what is wrong, restart or reconnect, or open the settings when Troth is not found.
+- The buttons are the actions below, for the selected folder: **Troth Database**, **Connect Folder…**, **Explain Target** (for a file open in the folder), **Open in Troth** (the object at the editor's caret), **Restart Connection** and **Disconnect Folder**. A right-click has them too, with **Start Troth** and **Reconnect Project**.
+- With Troth not running, it says so and has a **Start Troth** link.
+
+Showing the window asks nothing of Troth and starts nothing, also when the IDE opens with it in view.
+
 ## Status bar
 
 | Text | Meaning | What to do |
@@ -81,7 +92,7 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 
 ## Actions
 
-In **Tools › Troth**, in Find Action and in the status bar popup (under **More Actions** once names are given):
+In **Tools › Troth**, in Find Action, in the tool window and in the status bar popup (under **More Actions** once names are given):
 
 - **Troth Database**: which approved database the selected files and folders use; also in the right-click menu of the Project view and of editor tabs. **Share with Team…** in it turns your own choice into a rule in `.troth/scope.toml`, after showing the difference. Where there is no database, **SQL Dialect** in it says how to read the SQL for colours, keywords and functions; the IDE keeps that choice, not the project.
 - **Explain Target**: which rule chose the database for this file, and why.

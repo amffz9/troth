@@ -42,7 +42,7 @@ class ChooseDatabaseGroup : ActionGroup(), DumbAware {
 
     override fun update(e: AnActionEvent) {
         val project = e.project
-        e.presentation.isEnabledAndVisible = project != null && !TrothProjectService.get(project).isDisconnected && pathsOf(e).isNotEmpty()
+        offer(e, project != null && !TrothProjectService.get(project).isDisconnected && pathsOf(e).isNotEmpty())
     }
 
     override fun getChildren(e: AnActionEvent?): Array<AnAction> {
@@ -99,9 +99,10 @@ class ChooseDatabaseGroup : ActionGroup(), DumbAware {
         /** How long opening the menu may wait; Troth answers from memory. */
         private const val ANSWER_MILLIS = 2000L
 
-        /** The files and folders on disk that are selected, else the open file. */
+        /** The folder selected in the tool window, or the files and folders on disk that are selected, else the open file. */
         internal fun pathsOf(e: AnActionEvent): List<PathParam> {
             val project = e.project ?: return emptyList()
+            e.getData(SELECTED_FOLDER)?.let { return listOf(PathParam(it.uri, folder = true)) }
             val selected: List<VirtualFile> = e.getData(CommonDataKeys.VIRTUAL_FILE_ARRAY)?.toList()
                 ?: listOfNotNull(e.getData(CommonDataKeys.VIRTUAL_FILE) ?: OpenFiles.of(project).selectedFiles.firstOrNull())
             if (selected.any { !it.isInLocalFileSystem }) return emptyList()

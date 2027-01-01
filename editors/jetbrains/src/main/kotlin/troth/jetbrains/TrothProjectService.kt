@@ -50,6 +50,7 @@ import troth.jetbrains.protocol.ExecutableLocator
 import troth.jetbrains.protocol.JsonRpc
 import troth.jetbrains.protocol.Positions
 import troth.jetbrains.protocol.ResponseError
+import troth.jetbrains.protocol.StatusText
 import troth.jetbrains.protocol.TrothSession
 import troth.jetbrains.protocol.TrothStatus
 import troth.jetbrains.protocol.WorkspaceFolder
@@ -92,6 +93,10 @@ class TrothProjectService(private val project: Project) : Disposable {
     private val exits = ArrayDeque<Long>()
     @Volatile private var lastRestartAsked = 0L
 
+    /** Whether the link was ever wanted. Until then, no file Troth reads was open, and nothing is known about Troth. */
+    @Volatile var wasStarted = false
+        private set
+
     /** The state of the link itself, when there is no file status to show. */
     @Volatile var linkStatus: TrothStatus = TrothStatus.local(TrothStatus.STARTING, "")
         private set
@@ -110,7 +115,9 @@ class TrothProjectService(private val project: Project) : Disposable {
             }
 
             override fun fileClosed(source: FileEditorManager, file: VirtualFile) {
-                if (!source.isFileOpen(file)) untrack(file)
+                if (source.isFileOpen(file)) return
+                untrack(file)
+                publish()
             }
 
             override fun selectionChanged(event: FileEditorManagerEvent) {
@@ -146,6 +153,7 @@ class TrothProjectService(private val project: Project) : Disposable {
     /** Starts the proxy unless it runs, is starting, or the user disconnected this project. */
     fun ensureStarted() {
         if (disposed || disconnected || starting || isReady) return
+        wasStarted = true
         AppExecutorUtil.getAppExecutorService().execute { start() }
     }
 
@@ -358,8 +366,13 @@ class TrothProjectService(private val project: Project) : Disposable {
         }
     }
 
+    /** The project's folders, also before the link is started. Starts nothing. */
+    fun workspaceFolders(): List<WorkspaceFolder> = if (isReady) folders else computeFolders()
+
     /** The workspace folder that is or holds the file or folder at [uri], or null. */
-    fun folderOf(uri: String): WorkspaceFolder? = folders.find { uri == it.uri || uri.startsWith(it.uri.trimEnd('/') + "/") }
+    fun folderOf(uri: String): WorkspaceFolder? = folders.find { holds(it, uri) }
+
+    private fun holds(folder: WorkspaceFolder, uri: String) = uri == folder.uri || uri.startsWith(folder.uri.trimEnd('/') + "/")
 
     /** The workspace folder holding [file], or the first one. */
     fun folderFor(file: VirtualFile?): WorkspaceFolder? {
@@ -404,19 +417,49 @@ class TrothProjectService(private val project: Project) : Disposable {
     }
 
     /**
+     * Does [then] once the link is up: at once if it is, else after starting
+     * it, as with no SQL file open it has not been needed. Says through [tell]
+     * why there is none. Troth itself is not started. [then] may run on any
+     * thread.
+     */
+    fun whenLinked(tell: (String) -> Unit, then: (TrothSession) -> Unit) {
+        session()?.let { return then(it) }
+        if (hasNoLinkToCome()) return tell(StatusText.advice(linkStatus))
+        AppExecutorUtil.getAppExecutorService().execute {
+            // The link's state is known a moment after the session.
+            waitWhile { (session == null || linkStatus.state == TrothStatus.STARTING) && !hasNoLinkToCome() }
+            val now = session
+            when {
+                disposed -> Unit
+                now != null -> then(now)
+                else -> tell(StatusText.advice(linkStatus))
+            }
+        }
+    }
+
+    private fun hasNoLinkToCome() = disconnected || linkStatus.state == TrothStatus.NOT_FOUND || linkStatus.state == TrothStatus.STOPPED
+
+    /** Waits, for as long as starting a program may take. */
+    private fun waitWhile(condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + START_WAIT_MILLIS
+        while (condition() && !disposed && System.currentTimeMillis() < until) Thread.sleep(START_POLL_MILLIS)
+    }
+
+    /**
      * Does [then] once Troth runs: at once if it does, else after starting it
      * and waiting until the proxy has reached it. Says through [tell] why
      * Troth did not come. For what the user asks of Troth by hand, such as
-     * Connect Folder; [then] runs off the UI thread.
+     * Connect Folder; [then] may run on any thread.
      */
-    fun whenTrothRuns(tell: (String) -> Unit, then: (TrothSession) -> Unit) {
-        val s = session() ?: return tell(troth.jetbrains.protocol.StatusText.advice(linkStatus))
-        if (linkStatus.state != "not-running") return then(s)
+    fun whenTrothRuns(tell: (String) -> Unit, then: (TrothSession) -> Unit) = whenLinked(tell) { s ->
+        if (linkStatus.state == "not-running") startTrothFirst(tell, then) else then(s)
+    }
+
+    private fun startTrothFirst(tell: (String) -> Unit, then: (TrothSession) -> Unit) {
         AppExecutorUtil.getAppExecutorService().execute {
             val failed = java.util.concurrent.atomic.AtomicBoolean()
             launchTroth(tell) { failed.set(true) }
-            val until = System.currentTimeMillis() + START_WAIT_MILLIS
-            while (linkStatus.state != "running" && !failed.get() && !disposed && System.currentTimeMillis() < until) Thread.sleep(START_POLL_MILLIS)
+            waitWhile { linkStatus.state != "running" && !failed.get() }
             val now = session
             when {
                 failed.get() || disposed -> Unit
@@ -467,7 +510,7 @@ class TrothProjectService(private val project: Project) : Disposable {
     }
 
     private fun rootsChanged() {
-        val s = session ?: return
+        val s = session ?: return publish()
         AppExecutorUtil.getAppExecutorService().execute {
             val now = computeFolders()
             val before = folders
@@ -573,6 +616,22 @@ class TrothProjectService(private val project: Project) : Disposable {
         val local = linkStatus
         if (!isReady) return local
         return statuses[TrothFiles.uri(file)] ?: if (local.state == "running") TrothStatus.local(TrothStatus.STARTING, "") else local
+    }
+
+    /** The state of the whole project's link, or null while nothing has asked for one. */
+    fun projectStatus(): TrothStatus? = when {
+        disconnected -> TrothStatus.local(TrothStatus.DISCONNECTED, "")
+        wasStarted -> linkStatus
+        else -> null
+    }
+
+    /** The status of each open file in [folder], as [statusOf] gives it. Troth is not asked. */
+    fun statusesIn(folder: WorkspaceFolder): List<TrothStatus> = open.filterKeys { holds(folder, it) }.values.map { statusOf(it.file) }
+
+    /** An open file of [folder] that Troth reads, the selected one before others, or null. */
+    fun openFileIn(folder: WorkspaceFolder): VirtualFile? {
+        val editors = OpenFiles.of(project)
+        return (editors.selectedFiles.asSequence() + editors.openFiles).firstOrNull { TrothFiles.isTrothFile(it) && holds(folder, TrothFiles.uri(it)) }
     }
 
     fun refreshStatus(file: VirtualFile, attempt: Int = 0) {

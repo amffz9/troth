@@ -29,6 +29,7 @@ import troth.jetbrains.protocol.str
 private val docs = HashMap<String, String>()
 private lateinit var log: PrintStream
 private var completionDelay = 0L
+private var linkState = "running"
 
 const val STUB_COLUMN = "TrothStubColumn"
 
@@ -42,6 +43,8 @@ fun main(args: Array<String>) {
     log = PrintStream(File(args.getOrElse(0) { "stub.log" }).outputStream(), true, "UTF-8")
     // "delay=<ms>": answer completion late, to show that late answers are dropped.
     args.drop(1).firstOrNull { it.startsWith("delay=") }?.let { completionDelay = it.removePrefix("delay=").toLong() }
+    // "state=<state>": what the link says of Troth, such as not-running.
+    args.drop(1).firstOrNull { it.startsWith("state=") }?.let { linkState = it.removePrefix("state=") }
     val done = CountDownLatch(1)
     val out = System.out
     System.setOut(System.err) // nothing but LSP on standard output
@@ -123,7 +126,7 @@ private fun request0(method: String, params: Any?, at: Pair<String, Position>?):
                 "semanticTokensProvider" to mapOf("legend" to mapOf("tokenTypes" to STUB_TOKEN_TYPES, "tokenModifiers" to emptyList<String>()), "full" to true),
             ),
             "serverInfo" to mapOf("name" to "troth-stub"),
-            "troth" to mapOf("state" to "running", "message" to "stub"),
+            "troth" to mapOf("state" to linkState, "message" to "stub"),
         )
         "shutdown" -> null
         "textDocument/semanticTokens/full" -> mapOf("data" to keywordTokens(docs[params.obj().child("textDocument").str("uri")] ?: ""))
@@ -146,6 +149,7 @@ private fun request0(method: String, params: Any?, at: Pair<String, Position>?):
         }
         "troth/openInTroth" -> mapOf("delivered" to true)
         "troth/previewStatement" -> mapOf("text" to "SELECT 1", "uri" to "", "complete" to true, "runnable" to false, "reasons" to listOf("Editors cannot run statements in this version of Troth."), "shown" to true)
+        "troth/startProgram" -> mapOf("started" to true)
         "troth/configure" -> emptyMap<String, Any?>()
         else -> throw ResponseError(ResponseError.METHOD_NOT_FOUND, "stub does not offer $method")
     }

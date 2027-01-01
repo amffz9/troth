@@ -7,6 +7,7 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.DataKey
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.project.DumbAwareAction
@@ -29,6 +30,7 @@ import troth.jetbrains.protocol.Explain
 import troth.jetbrains.protocol.Range
 import troth.jetbrains.protocol.ResponseError
 import troth.jetbrains.protocol.TrothSession
+import troth.jetbrains.protocol.WorkspaceFolder
 import troth.jetbrains.protocol.bool
 import troth.jetbrains.protocol.obj
 import troth.jetbrains.protocol.str
@@ -96,6 +98,18 @@ object TrothNotify {
     }
 }
 
+/** The project folder selected in Troth's tool window. Actions called from there are about it, not about the open file. */
+val SELECTED_FOLDER: DataKey<WorkspaceFolder> = DataKey.create("troth.selectedFolder")
+
+/**
+ * Shows an action only where it can be used. In a toolbar it stays, greyed
+ * out, so that the buttons beside it do not move.
+ */
+internal fun offer(e: AnActionEvent, isPossible: Boolean) {
+    e.presentation.isEnabled = isPossible
+    e.presentation.isVisible = isPossible || e.isFromActionToolbar
+}
+
 /** The base of Troth's actions: they work on the selected file. */
 abstract class TrothAction : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
@@ -106,11 +120,14 @@ abstract class TrothAction : DumbAwareAction() {
             ?: OpenFiles.of(project).selectedFiles.firstOrNull { TrothFiles.isTrothFile(it) }
     }
 
+    /** The folder selected in the tool window, else the one that holds the file. */
+    protected fun folderOf(e: AnActionEvent, service: TrothProjectService): WorkspaceFolder? = e.getData(SELECTED_FOLDER) ?: service.folderFor(fileOf(e))
+
     protected fun editorOf(e: AnActionEvent): Editor? = e.getData(CommonDataKeys.EDITOR)
 
     override fun update(e: AnActionEvent) {
         val project = e.project
-        e.presentation.isEnabledAndVisible = project != null && enabled(e, project)
+        offer(e, project != null && enabled(e, project))
     }
 
     protected open fun enabled(e: AnActionEvent, project: Project): Boolean =
@@ -118,9 +135,17 @@ abstract class TrothAction : DumbAwareAction() {
 }
 
 class ExplainTargetAction : TrothAction() {
+    override fun enabled(e: AnActionEvent, project: Project) = !TrothProjectService.get(project).isDisconnected && fileToExplain(e, project) != null
+
+    /** Troth explains a file, so for a folder of the tool window it is a file open in it. */
+    private fun fileToExplain(e: AnActionEvent, project: Project): VirtualFile? {
+        val folder = e.getData(SELECTED_FOLDER) ?: return fileOf(e)?.takeIf { TrothFiles.isTrothFile(it) }
+        return TrothProjectService.get(project).openFileIn(folder)
+    }
+
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val file = fileOf(e) ?: return
+        val file = fileToExplain(e, project) ?: return
         val service = TrothProjectService.get(project)
         val session = TrothNotify.sessionOrSay(project) ?: return
         val uri = service.ensureOpen(file) ?: return
@@ -158,7 +183,7 @@ class BindFolderAction : TrothAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val service = TrothProjectService.get(project)
-        val folder = service.folderFor(fileOf(e)) ?: return TrothNotify.balloon(project, "This project has no folder on disk.", NotificationType.WARNING)
+        val folder = folderOf(e, service) ?: return TrothNotify.balloon(project, "This project has no folder on disk.", NotificationType.WARNING)
         service.whenTrothRuns(warn(project)) { session ->
             TrothNotify.answer(project, session.requestBindingForRoot(folder.uri).future) { r -> bindingAnswer(project, r) }
         }
@@ -226,7 +251,7 @@ class DisconnectFolderAction : TrothAction() {
         val project = e.project ?: return
         val service = TrothProjectService.get(project)
         val session = service.session()
-        val folder = service.folderFor(fileOf(e))
+        val folder = folderOf(e, service)
         if (session == null || folder == null) return disconnectLocally(project)
         session.disconnectFolder(folder.uri).future.whenComplete { r, error ->
             ApplicationManager.getApplication().invokeLater({
