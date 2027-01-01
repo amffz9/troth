@@ -68,6 +68,7 @@ const saved = (tab: QueryTab, closed: string | null): SavedQuery => ({
   place: tab.placeWords,
   text: textOf(tab),
   closed,
+  suggested: tab.suggestedBy && { assistant: tab.suggestedBy.assistant, why: tab.suggestedBy.why },
 });
 
 /** Whether somebody wrote in it. The first rows of a table are shown again as quickly as they were. */
@@ -165,6 +166,7 @@ export async function restoreQueries() {
 function restore(query: SavedQuery) {
   const tab = makeQueryTab({ profile: query.profile, db: query.database }, query.title, query.text);
   tab.placeWords = query.place;
+  if (query.suggested) tab.suggestedBy = { ...query.suggested, fromBefore: true };
   const closed = query.closed ?? (conn(query.profile) ? undefined : new Date().toISOString());
   if (closed) state.closedQueries.push({ tab, closed });
   else state.tabs.push(tab);

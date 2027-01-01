@@ -19,4 +19,14 @@ type SavedQuery struct {
 	Place  string     `json:"place"`
 	Text   string     `json:"text"`
 	Closed *time.Time `json:"closed"` // nil for a tab that is open
+	// Suggested is set for a text that an assistant suggested, so that the
+	// tab still says so after a restart.
+	Suggested *SuggestedBy `json:"suggested,omitempty"`
+}
+
+// SuggestedBy is what an assistant said of itself and of its suggestion, in
+// its own words.
+type SuggestedBy struct {
+	Assistant string `json:"assistant"`
+	Why       string `json:"why"`
 }

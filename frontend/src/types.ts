@@ -653,6 +653,8 @@ export interface SavedQuery {
   place: string;
   text: string;
   closed: string | null;
+  /** Set for a text that an assistant suggested: what it called itself, and why. */
+  suggested?: { assistant: string; why: string } | null;
 }
 
 // ---- changes of structure (internal/api/change.go, internal/change) --------------

@@ -138,8 +138,11 @@ export interface QueryTab {
   scroll?: StateEffect<unknown>;
   /** How much of the page the text takes, in percent. */
   split: number;
-  /** Set when an assistant suggested the text: what it called itself, and why, in its own words. */
-  suggestedBy?: { assistant: string; why: string };
+  /**
+   * Set when an assistant suggested the text: what it called itself, and why, in its own words.
+   * fromBefore marks a tab of an earlier run of Troth, of which it is not known whether its text ran.
+   */
+  suggestedBy?: { assistant: string; why: string; fromBefore?: boolean };
   /** What the program calls it, once it knows of it. */
   query?: string;
   held?: QueryView;

@@ -261,4 +261,23 @@ describe("Queries that an assistant suggests", { skip }, () => {
     await page.eval(`location.reload()`);
     await waiting(1);
   });
+
+  it("still says who suggested an opened one after the window was loaded anew", async () => {
+    await pressButton(page, ".suggestion-notice .btn", "Open");
+    await editorHasFocus(page);
+    // Set up: the text is kept with its origin, as every query's text is kept.
+    for (let tries = 0; tries < 50; tries++) {
+      const kept = (await page.core("savedQueries")).value.queries;
+      if (kept.some((query) => !query.closed && query.suggested?.assistant.startsWith("Claude Desktop")))
+        break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await page.eval(`location.reload()`);
+    await page.waitFor(`document.querySelector('.from-assistant')`, 8000, "the band after loading anew");
+    // Expect: the band, without a word on whether it ran: that is not known any more.
+    assert.match(
+      await band(),
+      /^Claude Desktop \(made up\) suggested this query\. Read it before you run it\./,
+    );
+  });
 });

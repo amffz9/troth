@@ -2,9 +2,12 @@
 // program and its arguments, as the program itself says them (MCPState.command).
 // The program's path stays on this machine; it is shown and copied, never sent.
 
-/** The words of a command line, each in quotes where it has a space or a quote. */
+/**
+ * The words of a command line. A word with anything a shell could read as more
+ * than text, such as a space or an &, is put in quotes.
+ */
 const asCommandLine = (words: string[]) =>
-  words.map((word) => (/[\s"]/.test(word) ? `"${word.replace(/"/g, '\\"')}"` : word)).join(" ");
+  words.map((word) => (/^[\w.:\\/-]+$/.test(word) ? word : `"${word.replace(/"/g, '\\"')}"`)).join(" ");
 
 /** One line for a terminal, which adds Troth to Claude Code. */
 export const claudeCodeCommand = (command: string[]) => `claude mcp add troth -- ${asCommandLine(command)}`;

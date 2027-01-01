@@ -83,7 +83,7 @@ function NotKnown(props: { tab: QueryTab }) {
 
 /** Says that the text is not the user's own, for as long as the tab is open. */
 function FromAssistant(props: { tab: QueryTab; suggestedBy: NonNullable<QueryTab["suggestedBy"]> }) {
-  const { assistant, why } = props.suggestedBy;
+  const { assistant, why, fromBefore } = props.suggestedBy;
   return (
     <Band tone="warn" cls="from-assistant">
       <b>
@@ -92,7 +92,8 @@ function FromAssistant(props: { tab: QueryTab; suggestedBy: NonNullable<QueryTab
         </bdi>{" "}
         suggested this query.
       </b>{" "}
-      {!props.tab.ran && "Nothing has run. Read it before you run it."}
+      {!props.tab.ran &&
+        (fromBefore ? "Read it before you run it." : "Nothing has run. Read it before you run it.")}
       {!props.tab.ran && changesSomething(textOf(props.tab)) && " It has a statement that changes something."}
       {why && (
         <div>
