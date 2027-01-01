@@ -186,7 +186,8 @@ describe("Held views: a slow answer", { skip }, () => {
       2000,
       "unconfirmed while waiting",
     );
-    assert.equal(await rowWords(page, "Customers"), "unconfirmed");
+    // The row says the same, or that it is being read if that news came first; never nothing, which means read.
+    assert.match(await rowWords(page, "Customers"), /^(unconfirmed|reading…)$/);
     // Act and expect: the answer settles it.
     await wire.release("object");
     await wire.release("names");

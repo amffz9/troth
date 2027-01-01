@@ -505,9 +505,28 @@ they differ.
 ## Tests
 
 ```
+go run ./build/check
+```
+
+runs what the files you changed since the last commit can break, side by side,
+and says why it runs each part. `-list` only says what would run, `-since
+<commit>` also counts what was committed after it, and `-all` runs everything
+anew, the editors' own tests included (the JetBrains ones need `JAVA_HOME`).
+Go's tests keep their results, so a package that did not change is not run
+again. The tests that open Troth's real window run on a desktop of their own
+(`build/apart`), so no window appears and nothing takes the keyboard. One test
+cannot run there: whether Windows lets the window come to the front. `-front`
+runs it on your screen; leave the keyboard alone while it does.
+
+The parts by hand:
+
+```
 go test ./...
 cd frontend && npm test
 ```
+
+`go run ./build/apart <command>` runs any command with its windows out of sight,
+such as `go run ./build/apart go test ./cmd/troth`.
 
 `npm test` builds the demo development server, runs it and drives headless Edge
 or Chrome through a pipe (no debugging port). It skips, naming what stays

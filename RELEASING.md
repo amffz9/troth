@@ -41,11 +41,13 @@ anywhere: `go build` records them from git.
    cd frontend
    npm ci
    npm run build
-   npm run check:format
-   npm test
    cd ..
-   go test ./...
+   go run ./build/check -all -front
    ```
+
+   That runs every check anew, those of both extensions too (set `JAVA_HOME`
+   for the JetBrains ones). `-front` opens the window on your screen for one
+   test; leave the keyboard alone until it has ended.
 
 3. Commit all of it, `frontend/dist` included, as "Prepare Troth <number> with
    <what is new>".
