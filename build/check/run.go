@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -70,8 +71,12 @@ func (r *runner) front() error {
 	// The test leaves itself out when Windows keeps its window back, as it does
 	// while somebody types elsewhere. That is not a pass.
 	logPath := filepath.Join(r.logs, strings.ReplaceAll(what, " ", "-")+".log")
-	if log, _ := os.ReadFile(logPath); strings.Contains(string(log), "--- SKIP") {
+	log, _ := os.ReadFile(logPath)
+	switch {
+	case strings.Contains(string(log), "--- SKIP"):
 		return fmt.Errorf("%s: the test left itself out, so nothing was learned. Run it again and leave the keyboard alone.\n%s", what, lastLines(logPath, 6))
+	case !strings.Contains(string(log), "--- PASS"):
+		return fmt.Errorf("%s: no such test ran here; it is a test of the Windows program", what)
 	}
 	return nil
 }
@@ -80,15 +85,16 @@ func (r *runner) pageFormat() error {
 	return r.do("page format", "frontend", nil, npm(), "run", "check:format")
 }
 
-// page builds the window again if its sources changed, since the tests open
-// the built one, and runs the test files, several at a time. Each file starts
-// a demo and a browser of its own, so they do not get in each other's way.
-func (r *runner) page(build bool, files []string) error {
-	if build {
-		if err := r.do("page build", "frontend", nil, npm(), "run", "build"); err != nil {
-			return err
-		}
-	}
+func (r *runner) pageBuild() error {
+	return r.do("page build", "frontend", nil, npm(), "run", "build")
+}
+
+// someLeftOut finds a count of tests that node left out, in what it printed.
+var someLeftOut = regexp.MustCompile(`(?m)^\S+ skipped [1-9]`)
+
+// page runs the test files, several at a time. Each file starts a demo and a
+// browser of its own, so they do not get in each other's way.
+func (r *runner) page(files []string) error {
 	if len(files) == 0 {
 		found, err := filepath.Glob(filepath.Join(r.root, "frontend", "tests", "*.test.mjs"))
 		if err != nil || len(found) == 0 {
@@ -108,7 +114,13 @@ func (r *runner) page(build bool, files []string) error {
 		wait.Go(func() {
 			free <- struct{}{}
 			defer func() { <-free }()
-			err := r.do("page "+file, "frontend", nil, "node", "--test", "--test-concurrency=1", "tests/"+file)
+			what := "page " + file
+			err := r.do(what, "frontend", nil, "node", "--test", "--test-concurrency=1", "tests/"+file)
+			// Tests leave themselves out where no browser is found. That is not a pass.
+			logPath := filepath.Join(r.logs, strings.ReplaceAll(what, " ", "-")+".log")
+			if log, _ := os.ReadFile(logPath); err == nil && someLeftOut.Match(log) {
+				err = fmt.Errorf("%s: tests were left out, so they did not pass. Is there a browser for them?\n%s", what, lastLines(logPath, 8))
+			}
 			if err != nil {
 				mu.Lock()
 				failures = append(failures, err.Error())
@@ -146,7 +158,9 @@ func (r *runner) jetbrains() error {
 	if runtime.GOOS == "windows" {
 		gradle = filepath.Join(r.root, "editors", "jetbrains", "gradlew.bat")
 	}
-	return r.do("jetbrains", "editors/jetbrains", nil, gradle, "test", "--console=plain")
+	// --rerun: Gradle does not know that some tests start the Go programs, and
+	// would take tests that passed before a change there as still passed.
+	return r.do("jetbrains", "editors/jetbrains", nil, gradle, "test", "--rerun", "--console=plain")
 }
 
 func npm() string {

@@ -29,14 +29,16 @@ func changedFiles(root, since string) ([]string, error) {
 		if len(line) < 4 {
 			continue
 		}
-		file := line[3:]
-		if _, renamedTo, isRename := strings.Cut(file, " -> "); isRename {
-			file = renamedTo
+		// A file that was moved counts where it was and where it is: what
+		// used it at the old place may be broken now.
+		from, to, isRename := strings.Cut(line[3:], " -> ")
+		add(from)
+		if isRename {
+			add(to)
 		}
-		add(file)
 	}
 	if since != "" {
-		committed, err := output(root, "git", "diff", "--name-only", since+"..HEAD")
+		committed, err := output(root, "git", "diff", "--name-only", "--no-renames", since+"..HEAD")
 		if err != nil {
 			return nil, fmt.Errorf("git knows no commit %q", since)
 		}
@@ -48,18 +50,23 @@ func changedFiles(root, since string) ([]string, error) {
 }
 
 // plan decides what to run: the parts of a wave side by side, the waves one
-// after the other. The editors' own tests are heavy and start whole editors,
-// so they are a wave of their own.
+// after the other. The window is built before anything else, since the page's
+// tests open the built one and the Go program has it built in. The editors'
+// own tests are heavy and start whole editors, so they are a wave of their own.
 func plan(run *runner, changed []string, all, front bool) [][]part {
 	why := reasons(changed, all, goFoldersBehind(run.root, "devserver", "./internal/shell/demoserver"))
-	var first, editors, screen []part
+	var build, first, editors, screen []part
+
+	if why.page != "" && why.pageBuild {
+		build = append(build, part{"page build", why.page, run.pageBuild})
+	}
 
 	if why.goCode != "" {
 		first = append(first, part{"go vet", why.goCode, run.goVet})
 		first = append(first, part{"go tests", why.goCode, func() error { return run.goTests(all) }})
 	}
 	if why.page != "" {
-		first = append(first, part{"page tests", why.page, func() error { return run.page(why.pageBuild, why.pageFiles) }})
+		first = append(first, part{"page tests", why.page, func() error { return run.page(why.pageFiles) }})
 	}
 	if why.pageFormat != "" {
 		first = append(first, part{"page format", why.pageFormat, run.pageFormat})
@@ -74,7 +81,7 @@ func plan(run *runner, changed []string, all, front bool) [][]part {
 		screen = append(screen, part{"window to the front", "asked for with -front; it takes the screen", run.front})
 	}
 	var waves [][]part
-	for _, wave := range [][]part{first, editors, screen} {
+	for _, wave := range [][]part{build, first, editors, screen} {
 		if len(wave) > 0 {
 			waves = append(waves, wave)
 		}
