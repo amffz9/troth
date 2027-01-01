@@ -21,7 +21,8 @@ import (
 //
 // When ctx ends or the session is closed, the running statement is
 // interrupted, and interrupted again until the run has ended: SQLite forgets
-// an interrupt that arrives between two statements.
+// an interrupt that arrives between two statements. The run returns only when
+// no interrupt can follow it, since a late one would stop the next run.
 func (q *querySession) Run(ctx context.Context, batch string, receive model.QueryReceiver) error {
 	return q.RunWith(ctx, model.QueryBatch{Text: batch}, receive)
 }
@@ -36,8 +37,13 @@ func (q *querySession) RunWith(ctx context.Context, batch model.QueryBatch, rece
 		return err
 	}
 	ran := make(chan struct{})
-	defer close(ran)
+	interrupterEnded := make(chan struct{})
+	defer func() {
+		close(ran)
+		<-interrupterEnded
+	}()
 	go func() {
+		defer close(interrupterEnded)
 		select {
 		case <-ctx.Done():
 		case <-q.closing:

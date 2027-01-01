@@ -366,3 +366,25 @@ func TestNoSessionHoldsTheFileAfterClose(t *testing.T) {
 }
 
 var _ = sql.ErrNoRows
+
+// A run that is told to stop just as it ends by itself must not let that stop
+// reach the statement after it.
+func TestAStopDoesNotReachTheNextStatement(t *testing.T) {
+	c := openConn(t, newFile(t, "next.db", "CREATE TABLE t(a)"))
+	session := openSession(t, c, false)
+	const some = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 30000) SELECT count(*) AS n FROM c"
+	started := time.Now()
+	wantLines(t, run(t, session, some), "columns n #", "row 30000")
+	usual := time.Since(started)
+	// The stop comes at every moment of the run in turn, also right at its end.
+	const tries = 400
+	for try := range tries {
+		ctx, cancel := context.WithTimeout(context.Background(), usual*time.Duration(try)/tries*3/2)
+		_ = runWith(session, ctx, model.QueryBatch{Text: some}, &recorder{})
+		got := run(t, session, some)
+		cancel()
+		if len(got) != 2 || got[1] != "row 30000" {
+			t.Fatalf("try %d: the statement after a stopped one gave %v", try, got)
+		}
+	}
+}
