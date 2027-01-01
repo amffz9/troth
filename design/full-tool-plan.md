@@ -16,14 +16,14 @@ Status: agreed order of work after 0.7.0, from the first real use of `troth mcp`
 | # | Step | Why here |
 | --- | --- | --- |
 | 1 | **Small fixes for assistants**: names as SQL writes them, a database by its name, which name was wrong and close ones, words and wildcards in `search`, shorter answers, setup from WSL. | Done. Cheap, and every assistant wins. |
-| 2 | **Load all details** on a database's menu: every object's detail and definition in one go, as Verify reads them. | The user starts it, so no rule changes; an assistant then has defaults, checks, indexes and definitions without each object opened by hand. |
-| 3 | **Several objects in one call**, and **what uses this** (views and routines that name a table or column, said to be a text match where it is one). | Most questions are about three to five tables. |
+| 2 | **Read all details** on a database's menu: every object's detail and definition in one go. | Done. The user starts it, so no rule changes; an assistant then has defaults, checks, indexes and definitions without each object opened by hand. |
+| 3 | **Several objects in one call**, and **what uses this** (`find_uses`: views and routines that name a table or column, said to be a match by name). | Done. Most questions are about three to five tables. |
 | 4 | **Assistants may read rows**: a setting of the connection, off by default. Always read-only, with limits on rows, size and time, and each query shown in Troth with a stop button. | The largest gain, and the one with rules to settle first (below). |
-| 5 | **Suggest SQL**: an assistant hands over SQL, Troth opens it in a tab marked as from an assistant, and nothing runs until the user does it. | Covers the connections an assistant may not query. Nothing comes back but "opened" or "dismissed". |
+| 5 | **Suggest SQL** (`suggest_sql`): an assistant hands over SQL, it waits in the window, and opening it gives a tab marked as from an assistant. Nothing runs until the user does it. | Done. Covers the connections an assistant may not query. Nothing comes back to the assistant, not even whether it was opened. |
 | 6 | **Approvals as a tree**: connection, then database, each with a level (off, structure, structure and refresh, rows), a database following its connection unless it has its own. | Worth its screen once there is more than one level. |
-| 7 | **Editors run queries and show results**, in a tool window of the IDE and a panel of VS Code, with a side bar button. | Needs the query path of step 4 to be shared with editors. |
+| 7 | **Editors run queries and show results**, in a tool window of the IDE and a panel of VS Code, with a side bar button. | The side bar entry is there in both editors, with the folders and their databases, and so is "Write * out as column names" on the lightbulb. Running a query needs the query path of step 4 to be shared with editors. |
 | 8 | **Compare two databases**, row counts from the catalog, structure as SQL for a whole database. | Useful, and independent of the rest. |
-| 9 | **Setup**: a "copy setup command" button for common assistants, a folder that stays the same across versions, signed programs. | Signing matters more once rows can leave. |
+| 9 | **Setup**: a "copy setup command" button for common assistants, a folder that stays the same across versions, signed programs. | The button is there (Settings, AI assistants). Signing matters more once rows can leave. |
 
 ## To settle before step 4
 
@@ -40,7 +40,5 @@ With rows allowed for database A only, each of these is refused or changes nothi
 
 ## Open
 
-- Nothing now. "Expand to a full query" meant writing `*` out as column names:
-  Alt+Enter does it, as in JetBrains, and so does the query's menu. In the
-  editors the column list is the suggestion right after a `*`; an action on the
-  lightbulb (Alt+Enter there too) belongs to step 7.
+- Step 4 is next and is not started: the six points above are the user's to
+  settle first, and its tests need each engine running.

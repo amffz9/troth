@@ -83,7 +83,7 @@ Written once in the shared language server. VS Code takes most of it through the
 **Actions**
 
 - [ ] 2.5 An edit may cover several places of one statement, also in several joined strings. All ranges belong to one version of the text; every value put in by code keeps its place and its own expression; the result is read again as a whole. One undo step.
-- [ ] 2.6 **Expand `*`** and `alias.*`, in the table's order. An unqualified `*` over several tables only without `USING` or `NATURAL`. Not offered where a table's columns are not fully known and current.
+- [x] 2.6 **Expand `*`** and `alias.*`, in the table's order. An unqualified `*` over several tables only without `USING` or `NATURAL`. Not offered where a table's columns are not fully known and current.
 - [ ] 2.7 **Change to …** for a name the warning calls unknown: the closest names that exist, at most three.
 - [ ] 2.8 INSERT: the column list and matching places, without columns the server fills in; ready-made pieces (snippets).
 - [ ] 2.9 Warnings from the text alone: UPDATE or DELETE without WHERE, `= NULL`, INSERT with a different number of columns and values.
