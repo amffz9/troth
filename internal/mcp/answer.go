@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,7 @@ const (
 	sourceNotHeld = "Troth holds no definition of this object. The user can open it in Troth to load it; Troth does not load it for an assistant."
 	tableNotHeld  = "Troth holds no detail of this table, so no CREATE TABLE text can be generated. The user can open it in Troth to load it."
 	noNames       = "Troth holds no names of this database. The user can load them in Troth."
+	noneShared    = "No database is shared yet. The user can share one in Troth: Settings, AI assistants (MCP)."
 )
 
 // outcome is an answer with what it stands on.
@@ -109,13 +111,34 @@ func decodeArgs(args json.RawMessage, v any) error {
 	return nil
 }
 
-// database finds an approved database by handle. Every handle that does not
-// name one, whatever the reason, gets the same refusal.
-func database(sc *scope, h string) (*entry, *outcome) {
-	e, ok := sc.byHandle[strings.TrimSpace(h)]
-	if !ok {
-		out := refusal(refusalNotShared)
+// database finds an approved database by its handle, or by its name when one
+// approved database alone has that name. Whatever else is given gets the same
+// refusal, so it tells nothing about the databases that are not approved.
+func database(sc *scope, given string) (*entry, *outcome) {
+	given = strings.TrimSpace(given)
+	if given == "" {
+		out := problem("Give the database: a handle from list_databases.")
 		return nil, &out
+	}
+	e, ok := sc.byHandle[given]
+	if !ok {
+		named := sc.named(given)
+		switch len(named) {
+		case 0:
+			out := refusal(refusalNotShared)
+			return nil, &out
+		case 1:
+			e = named[0]
+		default:
+			candidates := []databaseRef{}
+			for _, one := range named {
+				candidates = append(candidates, databaseRef{one.handle, connectionOf(one), one.held.Name})
+			}
+			out := problemWith("Several shared databases have that name. Use the handle of the one meant.", struct {
+				Candidates []databaseRef `json:"candidates"`
+			}{candidates}, named...)
+			return nil, &out
+		}
 	}
 	if !e.held.Known {
 		out := problem(notConfirmed, e)
@@ -126,6 +149,13 @@ func database(sc *scope, h string) (*entry, *outcome) {
 		return nil, &out
 	}
 	return e, nil
+}
+
+// databaseRef names a shared database without its state.
+type databaseRef struct {
+	Database     string `json:"database"` // the handle
+	Connection   string `json:"connection"`
+	DatabaseName string `json:"databaseName"`
 }
 
 // notAvailable stands for any problem the core words in its own way, which
@@ -299,11 +329,16 @@ func listDatabases(sc *scope, args json.RawMessage) outcome {
 		d.Problem = problemOf(e.held)
 		list = append(list, d)
 	}
+	hint := ""
+	if len(list) == 0 {
+		hint = noneShared
+	}
 	out := success(struct {
 		Notice    string        `json:"notice"`
 		Databases []databaseOut `json:"databases"`
 		Count     int           `json:"count"`
-	}{dataNotice, list, len(list)}, sc.entries...)
+		Hint      string        `json:"hint,omitempty"`
+	}{dataNotice, list, len(list), hint}, sc.entries...)
 	out.label = ""
 	return out
 }
@@ -400,6 +435,9 @@ func listObjects(ctx context.Context, st Structure, sc *scope, args json.RawMess
 		if in.Class != "" && string(o.Key.Class) != in.Class {
 			continue
 		}
+		if in.Class == "" && o.Key.Class == m.ClassConstraint {
+			continue // there are more of them than tables; describe_object gives a table's
+		}
 		if needle != "" && !strings.Contains(strings.ToLower(o.Name), needle) {
 			continue
 		}
@@ -460,8 +498,9 @@ func sameSignature(a, b string) bool {
 }
 
 // findObject finds the one held object the arguments name: the exact name
-// first, then the name in any case. A routine with overloads is told apart by
-// its signature, given on its own or as name(arguments); nil leaves it open.
+// first, then the name in any case, then the name as SQL writes it, such as
+// dbo.Orders or [dbo].[Orders]. A routine with overloads is told apart by its
+// signature, given on its own or as name(arguments); nil leaves it open.
 func findObject(names api.NamesView, schema, name, class string, signature *string, e *entry) (m.Object, *outcome) {
 	if signature == nil {
 		if open := strings.IndexByte(name, '('); open > 0 && strings.HasSuffix(strings.TrimSpace(name), ")") && !holdsName(names, name) {
@@ -486,7 +525,7 @@ func findObject(names api.NamesView, schema, name, class string, signature *stri
 		out := problem("The class is not one of: "+strings.Join(classes, ", ")+".", e)
 		return m.Object{}, &out
 	}
-	pick := func(equal func(a, b string) bool) []m.Object {
+	pick := func(schema, name string, equal func(a, b string) bool) []m.Object {
 		var hits []m.Object
 		for _, row := range names.Objects {
 			o := row.Object
@@ -498,13 +537,30 @@ func findObject(names api.NamesView, schema, name, class string, signature *stri
 		}
 		return hits
 	}
-	hits := pick(func(a, b string) bool { return a == b })
+	hits := pick(schema, name, func(a, b string) bool { return a == b })
 	if len(hits) == 0 {
-		hits = pick(strings.EqualFold)
+		hits = pick(schema, name, strings.EqualFold)
+	}
+	plain := name // the name without schema, brackets and quotes, as far as it can be told
+	if len(hits) == 0 {
+		written, other := readings(name, e.held.Name)
+		if other {
+			out := problem("The name begins with another database's name. Leave that out, or use that database's handle from list_databases.", e)
+			return m.Object{}, &out
+		}
+		for _, r := range written {
+			plain = r.name
+			if r.schema != "" && schema != "" && !strings.EqualFold(r.schema, schema) {
+				continue // two schemas were given, and they differ
+			}
+			if hits = pick(cmp.Or(r.schema, schema), r.name, strings.EqualFold); len(hits) > 0 {
+				break
+			}
+		}
 	}
 	switch len(hits) {
 	case 0:
-		out := problem("No object with that name is held for this database.", e)
+		out := notFound(names, name, plain, class, e)
 		return m.Object{}, &out
 	case 1:
 		return hits[0], nil
@@ -518,6 +574,25 @@ func findObject(names api.NamesView, schema, name, class string, signature *stri
 		Total      int         `json:"total"`
 	}{candidates, len(hits)}, e)
 	return m.Object{}, &out
+}
+
+// notFound says which name no object was found under, so that a call with two
+// names shows which was wrong, and offers the close names this database has.
+// given is the name as the assistant gave it, plain the same without schema.
+func notFound(names api.NamesView, given, plain, class string, e *entry) outcome {
+	what := "object"
+	if class != "" {
+		what = class
+	}
+	shown, _ := cut(strings.TrimSpace(given), 80)
+	message := fmt.Sprintf("No %s named %q is held for this database.", what, shown)
+	similar := similarNames(names, plain, class)
+	if len(similar) == 0 {
+		return problem(message+" search and list_objects find names.", e)
+	}
+	return problemWith(message+" detail.similar lists close names.", struct {
+		Similar []objectRef `json:"similar"`
+	}{similar}, e)
 }
 
 // holdsName reports whether an object is held under exactly this name, so a
@@ -922,7 +997,7 @@ func search(st Structure, sc *scope, args json.RawMessage) outcome {
 	}
 	query := strings.TrimSpace(in.Query)
 	switch {
-	case query == "":
+	case len(m.SearchWords(query)) == 0:
 		return problem("Give a name or part of one to search for.")
 	case len(query) > maxQuery:
 		return problem(fmt.Sprintf("The query is longer than %d characters.", maxQuery))
@@ -934,20 +1009,36 @@ func search(st Structure, sc *scope, args json.RawMessage) outcome {
 	if limit > maxHits {
 		limit, limitCapped = maxHits, true
 	}
+	// Coverage lists only the databases an assistant has to know something
+	// about: those not searched, and those whose names are not current. The
+	// rest are counted, or every answer would repeat every database.
 	var touched []*entry
 	coverage := []searchedOut{}
-	searched := 0
+	shared, searched, limited := 0, 0, 0
 	for _, e := range sc.entries {
 		if !e.held.Known {
 			continue
 		}
 		touched = append(touched, e)
+		shared++
 		s := searchedOut{Database: e.handle, Connection: connectionOf(e), DatabaseName: e.held.Name, Searched: e.held.Problem == "",
 			Reason: problemOf(e.held), Names: freshnessOf(e.held.Names, e.held)}
 		if s.Searched {
 			searched++
+			if e.held.Coverage != m.CoverageFull {
+				limited++
+			}
 		}
-		coverage = append(coverage, s)
+		if !s.Searched || s.Names.State != "current" {
+			coverage = append(coverage, s)
+		}
+	}
+	summary := fmt.Sprintf("searched held names in %d of %d shared databases", searched, shared)
+	if len(coverage) > 0 {
+		summary += fmt.Sprintf("; coverage lists the %d that were not searched or may be out of date", len(coverage))
+	}
+	if limited > 0 {
+		summary += fmt.Sprintf("; in %d the login may not see every object (list_databases says which)", limited)
 	}
 	allowed := map[ref]bool{}
 	for _, e := range touched {
@@ -978,6 +1069,5 @@ func search(st Structure, sc *scope, args json.RawMessage) outcome {
 		LimitCapped bool          `json:"limitCapped,omitempty"`
 		Summary     string        `json:"summary"`
 		Coverage    []searchedOut `json:"coverage"`
-	}{dataNotice, hits, len(hits), view.Total, view.Total > len(hits), limitCapped,
-		fmt.Sprintf("searched held names in %d of %d shared databases", searched, len(coverage)), coverage}, touched...)
+	}{dataNotice, hits, len(hits), view.Total, view.Total > len(hits), limitCapped, summary, coverage}, touched...)
 }

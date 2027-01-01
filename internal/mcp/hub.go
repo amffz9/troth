@@ -19,7 +19,7 @@ import (
 // database or an object, so a refusal tells nothing about what exists.
 const (
 	refusalOff       = "Troth is not sharing database structure with assistants. The user can turn this on in Troth."
-	refusalNotShared = "That database is not shared with assistants. The user can share it in Troth."
+	refusalNotShared = "That database is not shared with assistants. list_databases gives the ones that are; the user can share more in Troth."
 	refusalChanged   = "What Troth holds of that database changed while this was being answered. Ask again."
 	refusalBusy      = "Too many calls are being answered for this session. Try again shortly."
 	notRunning       = "Troth is not running."

@@ -26,6 +26,7 @@
 //	hub.go          api.MCP: switch, approvals, sessions, checks around a call
 //	tools.go        the tool list and their input schemas
 //	answer.go       the answers, from held views, with size caps
+//	names.go        names written as SQL writes them, and close names
 //	paths.go        foreign-key paths between two tables
 //	jsonrpc.go      JSON-RPC lines, with a size cap
 //	link.go         the hello and messages between proxy and program

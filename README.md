@@ -322,10 +322,29 @@ example, in a client that reads an `mcpServers` file:
 }
 ```
 
+In Claude Code, one command does the same:
+
+```
+claude mcp add troth -- C:\path\to\troth.exe mcp
+```
+
+From WSL, give the Windows program by its Linux path, such as
+`/mnt/c/Tools/Troth/troth.exe`. Keep `troth.exe` in a folder whose name does not
+change, and put each new version there: a release unzips into a folder named
+after its version, and an assistant set up with that path loses Troth at the
+next update.
+
 `troth mcp` opens no window and may start before Troth: until Troth runs, each
 tool call answers "Troth is not running." The tools are `list_databases`,
 `list_objects`, `describe_object`, `get_definition`, `search` and
 `find_relationships`; `internal/mcp` describes them and the protocol.
+
+An assistant names a database by the handle `list_databases` gives, or by its
+name while only one shared database has it. Objects can be named as SQL
+writes them: `Orders`, `dbo.Orders`, `[dbo].[Orders]` or `Billing.dbo.Orders`.
+A name that is not found comes back with the close names of that database.
+`search` takes several parts of a name, in any order, parted by spaces, `%` or
+`*`; Search objects (Ctrl+K) in the window does too.
 
 ## Changing structure
 

@@ -32,7 +32,11 @@ const (
 	maxArgumentSize = 16 << 10
 )
 
-var classes = []string{"table", "view", "procedure", "function", "synonym", "sequence", "trigger", "db-trigger"}
+// classes are the kinds of object a call can ask for. classEnum is the same
+// list as a JSON schema writes it.
+var classes = []string{"table", "view", "procedure", "function", "synonym", "sequence", "trigger", "db-trigger", "constraint"}
+
+const classEnum = `"enum":["table","view","procedure","function","synonym","sequence","trigger","db-trigger","constraint"]`
 
 // Tool is one entry of tools/list.
 type Tool struct {
@@ -52,29 +56,33 @@ type toolAnnotation struct {
 
 var readOnly = &toolAnnotation{ReadOnlyHint: true, IdempotentHint: true}
 
-const databaseProp = `"database":{"type":"string","description":"The database's handle from list_databases."}`
-const objectProps = `"schema":{"type":"string","description":"The schema. Needed only when the name is in more than one."},` +
-	`"name":{"type":"string","description":"The object's name."},` +
-	`"class":{"type":"string","enum":["table","view","procedure","function","synonym","sequence","trigger","db-trigger"],"description":"Needed only when objects of several classes share the name."},` +
-	`"signature":{"type":"string","description":"The argument list of a routine, as list_objects gives it, such as \"integer, text\". Needed only when the name has overloads; name(arguments) works too."}`
+// The descriptions are what an assistant reads before it calls a tool: what
+// the tool gives, what to put in, and what it does not do. Keep them short.
+
+const databaseProp = `"database":{"type":"string","description":"A handle from list_databases. A database name works while only one shared database has it."}`
+const nameProp = `"name":{"type":"string","description":"The name, any case. dbo.Orders and [dbo].[Orders] work too."}`
+const objectProps = `"schema":{"type":"string","description":"Needed only when the name is in several schemas."},` + nameProp + `,` +
+	`"class":{"type":"string",` + classEnum + `,"description":"Needed only when objects of several classes share the name."},` +
+	`"signature":{"type":"string","description":"A routine's argument list as list_objects gives it, such as \"integer, text\". Needed only for overloads; name(arguments) works too."}`
+const tableProp = `{"type":"object","properties":{"schema":{"type":"string"},` + nameProp + `},"required":["name"],"additionalProperties":false}`
 
 // Tools is the tool list, the same for every session.
 var Tools = []Tool{
 	{
 		Name: toolListDatabases, Title: "List shared databases",
-		Description: "Lists the databases the user has shared with assistants in Troth, with each one's handle, connection label, " +
-			"database name, engine and how fresh the structure Troth holds is. Other databases are never shown.",
+		Description: "The databases the user shared with assistants in Troth. Each has a handle for the other tools, " +
+			"its connection, name and engine, and how fresh its structure is. Start here. Other databases are never shown.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 		Annotations: readOnly,
 	},
 	{
 		Name: toolListObjects, Title: "List objects",
-		Description: "Lists the names and classes of the objects Troth holds for one shared database, in pages. " +
-			"Filter by schema, class or part of the name.",
+		Description: "The names and classes of one database's objects, in pages. Filter by schema, class or part of the name. " +
+			"Constraints are listed only with class constraint.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` +
 			`"schema":{"type":"string"},` +
-			`"class":{"type":"string","enum":["table","view","procedure","function","synonym","sequence","trigger","db-trigger"]},` +
-			`"name":{"type":"string","description":"Part of the name, any case."},` +
+			`"class":{"type":"string",` + classEnum + `},` +
+			`"name":{"type":"string","description":"Part of the name, any case. No wildcards."},` +
 			`"offset":{"type":"integer","minimum":0},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":500,"default":100}` +
 			`},"required":["database"],"additionalProperties":false}`),
@@ -82,37 +90,38 @@ var Tools = []Tool{
 	},
 	{
 		Name: toolDescribeObject, Title: "Describe an object",
-		Description: "Columns with types, nullability, defaults, identity and computed columns; keys, indexes, checks, " +
-			"foreign keys in both directions and triggers of one object, from the detail Troth holds. " +
-			"If Troth holds no detail of it, the answer says so; the user can open the object in Troth to load it.",
+		Description: "One object's columns with types, nullability, defaults, identity and computed columns, and its keys, indexes, " +
+			"checks, triggers and foreign keys in both directions. When Troth has not read its detail, the answer says so " +
+			"and gives the columns and keys it has; the user can open the object in Troth to load the rest.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` + objectProps +
 			`},"required":["database","name"],"additionalProperties":false}`),
 		Annotations: readOnly,
 	},
 	{
 		Name: toolGetDefinition, Title: "Get a definition",
-		Description: "The definition Troth holds of a view, procedure, function or trigger, or CREATE TABLE text generated " +
-			"from a table's held detail. Says plainly when it is hidden from the login or not held.",
+		Description: "The SQL of a view, procedure, function or trigger as Troth holds it, or CREATE TABLE text made from a " +
+			"table's detail. Says when it is hidden from the login or not held.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` + objectProps +
 			`},"required":["database","name"],"additionalProperties":false}`),
 		Annotations: readOnly,
 	},
 	{
 		Name: toolSearch, Title: "Search names",
-		Description: "Finds objects and columns by name across the shared databases, from the names Troth holds.",
+		Description: "Finds objects and columns by name in every shared database at once. A name fits when it holds every " +
+			"word of the query, in any order and any case.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
-			`"query":{"type":"string","minLength":1,"maxLength":128},` +
+			`"query":{"type":"string","minLength":1,"maxLength":128,"description":"One or more parts of a name, parted by spaces, % or *, such as \"order line\" or \"tbl%pos\"."},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":200,"default":50}` +
 			`},"required":["query"],"additionalProperties":false}`),
 		Annotations: readOnly,
 	},
 	{
 		Name: toolFindRelationships, Title: "Find foreign-key paths",
-		Description: "The shortest foreign-key paths between two tables of one shared database, following keys in either " +
-			"direction, from the foreign keys Troth holds.",
+		Description: "The shortest foreign-key paths between two tables of one database, following keys in either direction. " +
+			"Use it to work out joins.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` +
-			`"from":{"type":"object","properties":{"schema":{"type":"string"},"name":{"type":"string"}},"required":["name"],"additionalProperties":false},` +
-			`"to":{"type":"object","properties":{"schema":{"type":"string"},"name":{"type":"string"}},"required":["name"],"additionalProperties":false},` +
+			`"from":` + tableProp + `,` +
+			`"to":` + tableProp + `,` +
 			`"maxLength":{"type":"integer","minimum":1,"maximum":6,"default":4}` +
 			`},"required":["database","from","to"],"additionalProperties":false}`),
 		Annotations: readOnly,

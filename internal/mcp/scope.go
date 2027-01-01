@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
+	"strings"
 	"time"
 
 	"troth/internal/api"
@@ -35,6 +36,17 @@ func (e *entry) label() string { return e.held.Connection + " / " + e.held.Name 
 func handle(r ref) string {
 	sum := sha256.Sum256([]byte(string(r.Profile) + "\x00" + string(r.Database)))
 	return "db_" + hex.EncodeToString(sum[:6])
+}
+
+// named are the approved databases with this name, capitals aside.
+func (sc *scope) named(name string) []*entry {
+	var found []*entry
+	for _, e := range sc.entries {
+		if strings.EqualFold(e.held.Name, name) {
+			found = append(found, e)
+		}
+	}
+	return found
 }
 
 func newScope(approvals []approval, helds []api.MCPHeld) *scope {

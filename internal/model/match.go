@@ -16,6 +16,8 @@ const (
 const Matches = int(NoMatch)
 
 // MatchName compares without regard to capitals. needle is in small letters.
+// A needle of several words, parted by spaces, % or *, fits a name that holds
+// them all: "tbl%pos", "tbl pos" and "pos tbl" each find tblPositions.
 func MatchName(name, needle string) Match {
 	name = strings.ToLower(name)
 	switch {
@@ -25,8 +27,30 @@ func MatchName(name, needle string) Match {
 		return MatchStart
 	case strings.Contains(name, needle):
 		return MatchInside
+	case !strings.ContainsAny(needle, wordBreaks):
+		return NoMatch
 	}
-	return NoMatch
+	words := SearchWords(needle)
+	switch len(words) {
+	case 0:
+		return NoMatch
+	case 1:
+		return MatchName(name, words[0]) // "tbl%" is tbl
+	}
+	for _, word := range words {
+		if !strings.Contains(name, word) {
+			return NoMatch
+		}
+	}
+	return MatchInside
+}
+
+// wordBreaks part the words of a search.
+const wordBreaks = " %*"
+
+// SearchWords are the words of a search, without what parts them.
+func SearchWords(needle string) []string {
+	return strings.FieldsFunc(needle, func(r rune) bool { return strings.ContainsRune(wordBreaks, r) })
 }
 
 // Match finds an object by its name, or by its name with the schema.

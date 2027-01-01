@@ -96,7 +96,7 @@ func columnsFound(object *fakeObject, hit api.SearchHit, needle string) []api.Se
 	}
 	var hits []api.SearchHit
 	for _, column := range object.detail.Columns {
-		if strings.Contains(strings.ToLower(column.Name), needle) {
+		if m.MatchName(column.Name, needle) != m.NoMatch {
 			hit.Column = &m.OutlineColumn{Name: column.Name, Type: column.Type, Nullable: column.Nullable}
 			hits = append(hits, hit)
 		}

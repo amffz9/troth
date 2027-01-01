@@ -268,7 +268,8 @@ func TestUnapprovedNeverAppears(t *testing.T) {
 			}
 		}
 	}
-	for _, h := range []string{handle(reporting), "db_000000000000", "", "p-live/reporting", "Reporting"} {
+	// An empty handle is an argument left out, and says so: see TestDatabaseByItsName.
+	for _, h := range []string{handle(reporting), "db_000000000000", "p-live/reporting", "Reporting"} {
 		for _, tool := range []string{toolListObjects, toolDescribeObject, toolGetDefinition, toolFindRelationships} {
 			args := map[string]any{"database": h, "name": "Orders"}
 			switch tool {
