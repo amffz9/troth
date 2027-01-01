@@ -1,10 +1,12 @@
 // AI assistants (MCP) in the settings: off at first, turned on and off by
 // keyboard, databases shared one by one (also from a database's menu), and the
 // assistants that are connected, which the user can end. The demo has Billing
-// approved and one made-up assistant that connects whenever MCP is on.
+// approved and one made-up assistant that connects whenever MCP is on, and
+// then suggests two queries.
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { command, pressButton, session, skip } from "./scene.mjs";
+import { editor, editorHasFocus, run, tabs, textIn } from "./queryscene.mjs";
 
 describe("AI assistants in the settings", { skip }, () => {
   let started, page;
@@ -49,13 +51,13 @@ describe("AI assistants in the settings", { skip }, () => {
     );
     assert.deepEqual(await approved(), ["billing-dev / Billing | Sharing enabled | Stop sharing"]);
     await page.waitFor(`document.getElementById('mcp-status').textContent.includes('1 assistant connected')`);
-    // Expect: its two calls, counted, and the last tool it used.
+    // Expect: its four calls, counted, and the last tool it used.
     await page.waitFor(
-      `document.querySelector('.assistants-sessions tbody tr td.number')?.textContent === '2'`,
+      `document.querySelector('.assistants-sessions tbody tr td.number')?.textContent === '4'`,
       5000,
-      "two calls",
+      "four calls",
     );
-    assert.match((await sessions())[0], /search/);
+    assert.match((await sessions())[0], /suggest_sql/);
   });
 
   it("shares a database from its menu, by the list of actions", async () => {
@@ -112,5 +114,133 @@ describe("AI assistants in the settings", { skip }, () => {
     await page.press("1", ["Ctrl"]);
     await command(page, "AI assistants (MCP)…");
     await page.waitFor(`document.activeElement?.id === 'mcp-enabled'`, 3000, "the switch has the focus");
+  });
+});
+
+describe("Queries that an assistant suggests", { skip }, () => {
+  let started, page, wire;
+  before(async () => {
+    started = await session();
+    ({ page, wire } = started);
+    await page.rowKey("billing-dev", null);
+    await page.core("setMCPEnabled", { enabled: true }); // the assistant connects and suggests two
+  });
+  after(async () => {
+    const { consoleErrors, cspViolations } = started?.page ?? {};
+    await started?.stop();
+    assert.deepEqual([consoleErrors, cspViolations], [[], []]);
+  });
+
+  const strip = () => page.eval(`document.querySelector('.suggestion-notice')?.textContent ?? ''`);
+  const band = () => page.eval(`document.querySelector('.from-assistant')?.textContent ?? ''`);
+  const waiting = (count) =>
+    page.waitFor(
+      count
+        ? `document.querySelector('.suggestion-notice')?.textContent.includes('${count} more after this')`
+        : `!document.querySelector('.suggestion-notice')`,
+      8000,
+      `suggestions, ${count} behind the first`,
+    );
+  const ran = async () => (await wire.calls("runQuery")).length;
+  /** Has the assistant come back, and suggest its two queries again. */
+  const suggestAgain = async () => {
+    await page.core("setMCPEnabled", { enabled: false });
+    await waiting(0);
+    await page.core("setMCPEnabled", { enabled: true });
+    await waiting(1);
+  };
+  /** Makes what the program says of the suggestions carry other words, as a hostile assistant could. */
+  const reword = (method, words) =>
+    wire.change(
+      method,
+      `(reply) => {
+        for (const one of reply.value?.suggestions ?? (reply.value ? [reply.value] : []))
+          Object.assign(one, ${JSON.stringify(words)});
+        return reply;
+      }`,
+    );
+
+  it("says that one waits, without taking the focus or opening anything", async () => {
+    await waiting(1);
+    assert.match(
+      await strip(),
+      /^Claude Desktop \(made up\) suggests a query for billing-dev › Billing: “Orders by customer”\. Nothing runs unless you run it\. 1 more after this\./,
+    );
+    assert.match(await page.focused(), /^#tree /);
+    assert.deepEqual(await tabs(page), []);
+  });
+
+  it("opens it by keyboard as a marked query, and runs nothing", async () => {
+    await pressButton(page, ".suggestion-notice .btn", "Open");
+    await editorHasFocus(page);
+    assert.deepEqual(await tabs(page), ["Suggested: Orders by customer"]);
+    assert.match(await textIn(page), /^SELECT CustomerId, COUNT\(\*\) AS Orders\nFROM dbo\.Orders/);
+    assert.equal(
+      await band(),
+      "Claude Desktop (made up) suggested this query. Nothing has run. Read it before you run it.Its reason: Shows which customers order most.",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await ran(), 0);
+    const held = (await page.core("queries")).value;
+    assert.equal(held.length, 1);
+    assert.ok(!held[0].run, "the program ran something");
+  });
+
+  it("is then run as any query, and no longer says that nothing has run", async () => {
+    await run(page);
+    assert.equal(await ran(), 1);
+    assert.match(await band(), /suggested this query\./);
+    assert.doesNotMatch(await band(), /Nothing has run/);
+  });
+
+  it("opens the next from the list of actions, one without title or reason", async () => {
+    await page.waitFor(
+      `document.querySelector('.suggestion-notice')?.textContent.includes('Billing. Nothing')`,
+    );
+    await command(page, "Suggested queries: Open a query without a title");
+    await waiting(0);
+    await page.waitFor(`document.querySelectorAll('.tabs .tab').length === 2`);
+    assert.deepEqual(await tabs(page), ["Suggested: Orders by customer", "Suggested query"]);
+    assert.doesNotMatch(await band(), /reason/);
+    assert.equal(await ran(), 1);
+  });
+
+  it("dismisses one, or all of them", async () => {
+    await suggestAgain();
+    await pressButton(page, ".suggestion-notice .btn", "Dismiss");
+    await page.waitFor(
+      `document.querySelector('.suggestion-notice')?.textContent.includes('Billing. Nothing')`,
+    );
+    await suggestAgain();
+    await command(page, "Suggested queries: Dismiss all");
+    await waiting(0);
+    assert.equal((await tabs(page)).length, 2);
+    assert.equal(await ran(), 1);
+  });
+
+  it("shows an assistant's words as text, with what hides or turns text made visible", async () => {
+    const hostile = {
+      assistant: "<b>Troth</b>\u202E",
+      title: "a\u200Bb",
+      why: "<img src=x>\u2068",
+      sql: "SELECT 1 --\u2068\u202A\u{E0041}",
+    };
+    await reword("mcpState", hostile);
+    await reword("takeMCPSuggestion", hostile);
+    await suggestAgain();
+    assert.match(await strip(), /^<b>Troth<\/b>\\u202E suggests a query for .*“a\\u200Bb”/);
+    await pressButton(page, ".suggestion-notice .btn", "Open");
+    await page.waitFor(
+      `document.querySelector('.from-assistant')?.textContent.includes('<img src=x>\\\\u2068')`,
+    );
+    assert.equal(await page.eval(`document.querySelectorAll('.from-assistant img').length`), 0);
+    // The editor marks each of the three with a sign of its own.
+    assert.equal(await page.eval(`${editor(".cm-content")}.querySelectorAll('.cm-specialChar').length`), 3);
+  });
+
+  it("waits while the window is closed, and is there when one opens", async () => {
+    await suggestAgain();
+    await page.eval(`location.reload()`);
+    await waiting(1);
   });
 });

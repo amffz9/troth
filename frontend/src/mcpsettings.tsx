@@ -43,7 +43,7 @@ function Assistants(props: { view: MCPState; conns: ConnectionView[] }) {
         type="checkbox"
         id="mcp-enabled"
         label="Let AI assistants read database structure"
-        explanation="An assistant that starts troth mcp then sees the names, columns, keys and definitions Troth holds of the databases approved below; never rows or SQL, and it cannot run anything."
+        explanation="An assistant that starts troth mcp then sees the names, columns, keys and definitions Troth holds of the databases approved below; never rows or SQL, and it cannot run anything. It can suggest a query, which waits at the top of this window until you open it; only you can run it."
         checked={view.enabled}
         onChange={(on) => void setMCPEnabled(on)}
       />

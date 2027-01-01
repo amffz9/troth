@@ -32,7 +32,7 @@ func TestInitializeBothRevisions(t *testing.T) {
 				t.Fatalf("initialize: %v", res)
 			}
 			tools := list(obj(r.request("tools/list", map[string]any{})["result"])["tools"])
-			if len(tools) != 7 {
+			if len(tools) != 8 {
 				t.Fatalf("tools: %v", tools)
 			}
 			var names []string
@@ -47,11 +47,11 @@ func TestInitializeBothRevisions(t *testing.T) {
 				if (tc.got == protocolOld) == (hasTitle || hasAnnotations) {
 					t.Fatalf("fields of %s under %s: %v", tl["name"], tc.got, tl)
 				}
-				if tc.got == protocolNew && obj(tl["annotations"])["readOnlyHint"] != true {
-					t.Fatalf("not marked read-only: %v", tl)
+				if tc.got == protocolNew && obj(tl["annotations"])["readOnlyHint"] != (tl["name"] != toolSuggestSQL) {
+					t.Fatalf("marked wrongly as read-only or not: %v", tl)
 				}
 			}
-			want := []string{toolListDatabases, toolListObjects, toolDescribeObject, toolGetDefinition, toolSearch, toolFindRelationships, toolFindUses}
+			want := []string{toolListDatabases, toolListObjects, toolDescribeObject, toolGetDefinition, toolSearch, toolFindRelationships, toolFindUses, toolSuggestSQL}
 			if !reflect.DeepEqual(names, want) {
 				t.Fatalf("names: %v", names)
 			}
@@ -270,9 +270,11 @@ func TestUnapprovedNeverAppears(t *testing.T) {
 	}
 	// An empty handle is an argument left out, and says so: see TestDatabaseByItsName.
 	for _, h := range []string{handle(reporting), "db_000000000000", "p-live/reporting", "Reporting"} {
-		for _, tool := range []string{toolListObjects, toolDescribeObject, toolGetDefinition, toolFindRelationships, toolFindUses} {
+		for _, tool := range []string{toolListObjects, toolDescribeObject, toolGetDefinition, toolFindRelationships, toolFindUses, toolSuggestSQL} {
 			args := map[string]any{"database": h, "name": "Orders"}
 			switch tool {
+			case toolSuggestSQL:
+				args = map[string]any{"database": h, "sql": "SELECT 1"}
 			case toolListObjects:
 				args = map[string]any{"database": h}
 			case toolFindRelationships:
@@ -490,7 +492,7 @@ func TestNotRunning(t *testing.T) {
 	if obj(msg["result"])["protocolVersion"] != protocolNew {
 		t.Fatalf("initialize without Troth: %v", msg)
 	}
-	if tools := list(obj(r.request("tools/list", nil)["result"])["tools"]); len(tools) != 7 {
+	if tools := list(obj(r.request("tools/list", nil)["result"])["tools"]); len(tools) != 8 {
 		t.Fatalf("tools without Troth: %v", tools)
 	}
 	for _, tool := range []string{toolListDatabases, toolSearch, toolListObjects} {
@@ -667,6 +669,7 @@ func TestNothingConnectsOrReads(t *testing.T) {
 			r.call(toolFindUses, args)
 		}
 		r.call(toolFindRelationships, map[string]any{"database": handle(db), "from": map[string]any{"name": "Orders", "schema": "dbo"}, "to": map[string]any{"name": "Customers"}})
+		r.call(toolSuggestSQL, map[string]any{"database": handle(db), "sql": "DELETE FROM dbo.Orders"})
 	}
 	if after := snapshot(t, f); after != before {
 		t.Fatalf("the demo changed:\nbefore %s\nafter  %s", before, after)

@@ -54,7 +54,7 @@ func findRelationships(ctx context.Context, st Structure, sc *scope, args json.R
 		To        tableArg `json:"to"`
 		MaxLength int      `json:"maxLength"`
 	}
-	if err := decodeArgs(args, &in); err != nil {
+	if err := decodeArgs(args, maxArgumentSize, &in); err != nil {
 		return problem(err.Error())
 	}
 	e, refused := database(sc, in.Database)

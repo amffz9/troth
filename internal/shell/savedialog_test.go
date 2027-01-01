@@ -41,6 +41,9 @@ func TestChooseExportFile(t *testing.T) {
 	if choice := choose(`{"format":"json","name":""}`); offered != "result.json" || !choice.Cancelled {
 		t.Errorf("offered %q, chose %+v", offered, choice)
 	}
+	if choose(`{"format":"csv","name":"Suggested: paid?\u202e*"}`); offered != "Suggested paid.csv" {
+		t.Errorf("a name no file can have: offered %q", offered)
+	}
 	if reply := bridge.Invoke(context.Background(), "chooseExportFile", json.RawMessage(`{"format":"exe"}`)); reply.Error == "" {
 		t.Error("a format that does not exist was offered")
 	}

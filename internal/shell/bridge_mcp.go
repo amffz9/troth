@@ -9,7 +9,7 @@ import (
 )
 
 // The window's calls for AI assistants (api.MCP): the switch, the approved
-// databases and the open sessions. Every approval is one of these calls,
+// databases, the open sessions and the queries that assistants suggest. Every approval is one of these calls,
 // made by the user in the window.
 
 type (
@@ -22,6 +22,12 @@ type (
 	}
 	mcpSessionArgs struct {
 		Session api.MCPSessionID `json:"session"`
+	}
+	mcpSuggestionArgs struct {
+		Suggestion api.MCPSuggestionID `json:"suggestion"`
+	}
+	mcpSuggestionsArgs struct {
+		Suggestions []api.MCPSuggestionID `json:"suggestions"`
 	}
 )
 
@@ -63,6 +69,20 @@ func init() {
 			return nil, err
 		}
 		return nil, hub.EndMCPSession(ctx, args.Session)
+	})
+	methods["takeMCPSuggestion"] = takes(func(ctx context.Context, b *Bridge, args mcpSuggestionArgs) (any, error) {
+		hub, err := b.mcpService()
+		if err != nil {
+			return nil, err
+		}
+		return hub.TakeMCPSuggestion(ctx, args.Suggestion)
+	})
+	methods["dismissMCPSuggestions"] = takes(func(ctx context.Context, b *Bridge, args mcpSuggestionsArgs) (any, error) {
+		hub, err := b.mcpService()
+		if err != nil {
+			return nil, err
+		}
+		return hub.DismissMCPSuggestions(ctx, args.Suggestions), nil
 	})
 }
 

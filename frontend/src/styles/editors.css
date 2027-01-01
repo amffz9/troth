@@ -244,7 +244,9 @@
 .editors-confirm p {
   flex-basis: 100%;
 }
-.editor-notice {
+/* A strip above the window: something waits for the user, from an editor or an assistant */
+.editor-notice,
+.suggestion-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -254,7 +256,8 @@
   box-shadow: inset 4px 0 var(--warn);
   color: var(--ink);
 }
-.editor-notice p {
+.editor-notice p,
+.suggestion-notice p {
   flex: 1 1 40ch;
   min-width: 0;
   overflow-wrap: anywhere;

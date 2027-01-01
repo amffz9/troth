@@ -61,7 +61,7 @@ func findUses(ctx context.Context, st Structure, sc *scope, args json.RawMessage
 		Signature *string `json:"signature"`
 		Column    string  `json:"column"`
 	}
-	if err := decodeArgs(args, &in); err != nil {
+	if err := decodeArgs(args, maxArgumentSize, &in); err != nil {
 		return problem(err.Error())
 	}
 	e, refused := database(sc, in.Database)

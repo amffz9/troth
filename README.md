@@ -355,7 +355,7 @@ next update.
 `troth mcp` opens no window and may start before Troth: until Troth runs, each
 tool call answers "Troth is not running." The tools are `list_databases`,
 `list_objects`, `describe_object`, `get_definition`, `search`,
-`find_relationships` and `find_uses`; `internal/mcp` describes them and the
+`find_relationships`, `find_uses` and `suggest_sql`; `internal/mcp` describes them and the
 protocol.
 
 An assistant names a database by the handle `list_databases` gives, or by its
@@ -373,6 +373,14 @@ and triggers whose text names it, with line numbers. The foreign keys are
 exact. The rest is a match by name: comments and text literals do not count,
 and dynamic SQL is not seen. Only definitions Troth holds are searched, and
 the answer says how many it does not hold.
+
+An assistant can also suggest a query for a database you share
+(`suggest_sql`). It waits at the top of Troth's window, with the assistant's
+name and its reason, until you open or dismiss it. Opening it makes an
+ordinary query tab, marked as suggested. Nothing runs unless you run it, and
+the assistant is not told whether you did or what came back. At most 10 wait
+at a time, in memory only; they are dropped when you stop sharing the
+database, turn MCP off or quit Troth.
 
 ## Changing structure
 

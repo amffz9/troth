@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"troth/internal/api"
 	"troth/internal/fakecore"
 	"troth/internal/platform"
 )
@@ -136,5 +137,31 @@ func TestMCPSubcommandArgs(t *testing.T) {
 	}
 	if code := run([]string{"mcp", "extra"}); code != 2 {
 		t.Fatalf("extra argument: %d", code)
+	}
+}
+
+// stateOnly is an api.MCP that only says how things are.
+type stateOnly struct {
+	api.MCP
+	state api.MCPState
+}
+
+func (s stateOnly) MCPState(context.Context) api.MCPState { return s.state }
+
+// A Troth that an editor started does not end while an assistant is connected,
+// nor while a query it suggested waits to be seen.
+func TestTrothIsUsedWhileASuggestionWaits(t *testing.T) {
+	for _, c := range []struct {
+		assistants api.MCP
+		want       bool
+	}{
+		{nil, false},
+		{stateOnly{}, false},
+		{stateOnly{state: api.MCPState{Connected: true}}, true},
+		{stateOnly{state: api.MCPState{Suggestions: []api.MCPSuggestion{{ID: "q1"}}}}, true},
+	} {
+		if got := isUsed(nil, c.assistants); got != c.want {
+			t.Errorf("%+v: used %v, want %v", c.assistants, got, c.want)
+		}
 	}
 }

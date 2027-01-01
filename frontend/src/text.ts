@@ -24,6 +24,18 @@ const RANGES: Array<[number, number]> = [
   [0xe0000, 0xe007f], // tag characters
 ];
 
+/**
+ * The same characters as an expression, for the editor of queries. The first
+ * range is left out: the editor shows control characters by itself, and a tab
+ * is layout there.
+ */
+export const invisibleCharacters = new RegExp(
+  `[${RANGES.slice(1)
+    .map((range) => range.map((cp) => `\\u{${cp.toString(16)}}`).join("-"))
+    .join("")}]`,
+  "u",
+);
+
 function isSpecial(cp: number): boolean {
   for (const [lo, hi] of RANGES) {
     if (cp >= lo && cp <= hi) return true;

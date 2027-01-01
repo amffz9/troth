@@ -25,6 +25,7 @@ import { SearchPalette } from "./searchpalette";
 import { SettingsPage } from "./settingspage";
 import { Splitter } from "./splitter";
 import { StatusLine } from "./statusline";
+import { SuggestionNotice } from "./suggestionnotice";
 import { activeTab, changed, currentTarget, placeId, state, type State, type Tab, useStore } from "./store";
 import { tabDomId, TabRow } from "./tabrow";
 import { hhmmss } from "./text";
@@ -54,6 +55,7 @@ export function App() {
       <div class="strips">
         <LostContact appState={appState} />
         <EditorNotice appState={appState} />
+        <SuggestionNotice appState={appState} />
       </div>
       <div class="main">
         <Explorer appState={appState} />

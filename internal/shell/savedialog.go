@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -57,10 +58,7 @@ func (b *Bridge) chooseExportFile(_ context.Context, args chooseExportFileArgs) 
 	if show == nil {
 		return ExportChoice{NoDialog: true}, nil
 	}
-	name := strings.TrimSpace(filepath.Base(args.Name))
-	if name == "" || name == "." {
-		name = "result"
-	}
+	name := fileName(args.Name)
 	path, err := show(strings.TrimSuffix(name, "."+format.extension)+"."+format.extension, args.Format)
 	if err != nil {
 		return ExportChoice{}, err
@@ -70,6 +68,22 @@ func (b *Bridge) chooseExportFile(_ context.Context, args chooseExportFileArgs) 
 	}
 	_, statErr := os.Stat(path)
 	return ExportChoice{Path: path, Replace: statErr == nil && dialogAsksBeforeReplacing}, nil
+}
+
+// fileName makes the name of a query or a table into one a file can have on
+// every system. A query's name can come from an assistant that suggested it.
+func fileName(given string) string {
+	allowed := strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) || strings.ContainsRune(`<>:"|?*`, r) {
+			return ' '
+		}
+		return r
+	}, filepath.Base(given))
+	name := strings.Join(strings.Fields(allowed), " ")
+	if name == "" || name == "." {
+		return "result"
+	}
+	return name
 }
 
 // showSaveDialog shows the system's dialog over the window, in its process.

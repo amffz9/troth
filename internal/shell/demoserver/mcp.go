@@ -12,8 +12,8 @@ import (
 
 // demoMCP serves the MCP settings of the window from the made-up core: the
 // switch and approvals in memory only, Billing approved, and one made-up
-// assistant that connects whenever MCP is on, until the user ends its
-// session. MCP starts off, as it does in Troth.
+// assistant that connects whenever MCP is on and suggests two queries, until
+// the user ends its session. MCP starts off, as it does in Troth.
 func demoMCP(ctx context.Context, fake *fakecore.Fake) (*mcp.Hub, func()) {
 	hub := mcp.NewHub(mcp.Config{Structure: fake})
 	_, _ = hub.ApproveMCPDatabase(ctx, "p-billing", "p-billing/billing")

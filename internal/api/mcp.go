@@ -16,7 +16,8 @@ import (
 // only their held names, details, definitions and foreign keys: no SQL is
 // run, no row data is given, and nothing is read from a database server
 // because of an assistant. Every approval is a call from the window, made by
-// the user; nothing an assistant sends can approve anything.
+// the user; nothing an assistant sends can approve anything. An assistant can
+// suggest an SQL text, which does nothing until the user opens and runs it.
 //
 // "Connected" means that at least one assistant session is open on the link.
 type MCP interface {
@@ -37,6 +38,12 @@ type MCP interface {
 	// EndMCPSession closes one assistant session. That assistant's `troth mcp`
 	// does not connect again until it is restarted.
 	EndMCPSession(ctx context.Context, id MCPSessionID) error
+	// TakeMCPSuggestion gives the SQL text of a suggestion to the window, which
+	// opens it, and takes it off the list of those that wait. It runs nothing.
+	TakeMCPSuggestion(ctx context.Context, id MCPSuggestionID) (MCPSuggestedSQL, error)
+	// DismissMCPSuggestions forgets the suggestions named. One that is not
+	// there any more is passed over.
+	DismissMCPSuggestions(ctx context.Context, ids []MCPSuggestionID) MCPState
 	// SubscribeMCP calls fn whenever the state may have changed. fn must not
 	// block.
 	SubscribeMCP(fn func(MCPEvent)) (cancel func())
@@ -50,6 +57,8 @@ type MCPState struct {
 	Connected bool          `json:"connected"`
 	Databases []MCPDatabase `json:"databases"`
 	Sessions  []MCPSession  `json:"sessions"`
+	// Suggestions are the SQL texts that wait for the user, the oldest first.
+	Suggestions []MCPSuggestion `json:"suggestions"`
 	// Stopped says what turned MCP off last, while it is off. Nil when it was
 	// not turned off since Troth started.
 	Stopped *MCPStop `json:"stopped"`
@@ -108,8 +117,31 @@ type MCPCall struct {
 	Refused  bool      `json:"refused"`
 }
 
+type MCPSuggestionID string
+
+// MCPSuggestion is an SQL text an assistant suggested for a shared database,
+// without the text. Everything in it that is not an id comes from the
+// assistant: it is data to show, and proof of nothing.
+type MCPSuggestion struct {
+	ID       MCPSuggestionID `json:"id"`
+	Profile  m.ProfileID     `json:"profile"`
+	Database m.DatabaseID    `json:"database"`
+	// Assistant is what the assistant called itself, or empty.
+	Assistant string    `json:"assistant"`
+	Title     string    `json:"title"` // may be empty
+	Why       string    `json:"why"`   // may be empty
+	At        time.Time `json:"at"`
+}
+
+// MCPSuggestedSQL is a suggestion with its text, for the user to read and run.
+type MCPSuggestedSQL struct {
+	MCPSuggestion
+	SQL string `json:"sql"`
+}
+
 type MCPEvent struct {
-	// Reason is "switch", "approvals", "sessions", "calls" or "catalog".
+	// Reason is "switch", "approvals", "sessions", "calls", "suggestions" or
+	// "catalog".
 	Reason string `json:"reason"`
 }
 

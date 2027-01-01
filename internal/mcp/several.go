@@ -60,7 +60,7 @@ func answerObjects[T any](ctx context.Context, st Structure, sc *scope, args jso
 // readObjectCall reads the arguments and finds the database they name.
 func readObjectCall(ctx context.Context, st Structure, sc *scope, args json.RawMessage) (objectCall, *outcome) {
 	var c objectCall
-	if err := decodeArgs(args, &c.in); err != nil {
+	if err := decodeArgs(args, maxArgumentSize, &c.in); err != nil {
 		out := problem(err.Error())
 		return c, &out
 	}

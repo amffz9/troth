@@ -845,11 +845,26 @@ export interface MCPSession {
   lastAt?: string;
   recent: MCPCall[];
 }
+/** A query an assistant suggested, without its text. All but the ids is the assistant's own words. */
+export interface MCPSuggestion {
+  id: string;
+  profile: string;
+  database: string;
+  assistant: string;
+  title: string;
+  why: string;
+  at: string;
+}
+export interface MCPSuggestedSQL extends MCPSuggestion {
+  sql: string;
+}
 export interface MCPState {
   enabled: boolean;
   connected: boolean;
   databases: MCPDatabase[];
   sessions: MCPSession[];
+  /** The queries that wait for the user, the oldest first. */
+  suggestions: MCPSuggestion[];
   stopped: MCPStop | null;
   problem?: string;
 }

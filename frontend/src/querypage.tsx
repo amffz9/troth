@@ -13,6 +13,8 @@ import { QueryOutput } from "./queryoutput";
 import { followParameters, QueryParameters } from "./queryparams";
 import { EDITOR_ID, labelEditor, markErrors, mountEditor, textOf } from "./sqleditor";
 import { changed, dbView, type QueryTab, tabPlace } from "./store";
+import { changesSomething } from "./sqltext";
+import { assistantName } from "./suggestedQueries";
 import { vis } from "./text";
 import { T } from "./ui";
 import { accessWord } from "./words";
@@ -47,6 +49,7 @@ export function QueryPage(props: { tab: QueryTab }) {
     >
       <OutdatedBand view={tab.id} />
       {tab.error !== undefined && <NotKnown tab={tab} />}
+      {tab.suggestedBy && <FromAssistant tab={tab} suggestedBy={tab.suggestedBy} />}
       <div
         class="query-top"
         onFocusIn={() => setExpanded(false)}
@@ -74,6 +77,31 @@ function NotKnown(props: { tab: QueryTab }) {
       <button type="button" class="link" onClick={() => void knownToProgram(tab)}>
         Try again
       </button>
+    </Band>
+  );
+}
+
+/** Says that the text is not the user's own, for as long as the tab is open. */
+function FromAssistant(props: { tab: QueryTab; suggestedBy: NonNullable<QueryTab["suggestedBy"]> }) {
+  const { assistant, why } = props.suggestedBy;
+  return (
+    <Band tone="warn" cls="from-assistant">
+      <b>
+        <bdi>
+          <T text={assistantName(assistant)} />
+        </bdi>{" "}
+        suggested this query.
+      </b>{" "}
+      {!props.tab.ran && "Nothing has run. Read it before you run it."}
+      {!props.tab.ran && changesSomething(textOf(props.tab)) && " It has a statement that changes something."}
+      {why && (
+        <div>
+          Its reason:{" "}
+          <bdi>
+            <T text={why} />
+          </bdi>
+        </div>
+      )}
     </Band>
   );
 }

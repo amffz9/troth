@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -263,5 +264,93 @@ func TestRevokeWaitsForAnswersBeingWritten(t *testing.T) {
 func TestClipKeepsCharactersWhole(t *testing.T) {
 	if got := clip("ab€", 3); got != "ab" || !utf8.ValidString(got) {
 		t.Fatalf("clip: %q", got)
+	}
+}
+
+// A database that is not shared is answered alike whether it is there or not,
+// also by suggest_sql, and nothing waits for it.
+func TestASuggestionHintsAtNothingUnshared(t *testing.T) {
+	r := connected(t, newFake(t))
+	for _, database := range []string{"Reporting", handle(reporting), "live-main / Reporting", "Nowhere", "db_000000000000"} {
+		res := r.call(toolSuggestSQL, map[string]any{"database": database, "sql": "SELECT 1"})
+		if !res.IsError || res.Text != refusalNotShared {
+			t.Errorf("%s: %s", database, res.Text)
+		}
+	}
+	if waiting := r.waiting(); len(waiting) != 0 {
+		t.Fatalf("waiting: %+v", waiting)
+	}
+}
+
+// A suggestion is text for the user alone: it makes Troth neither connect nor
+// read, and is written nowhere.
+func TestASuggestionTouchesNoServerAndNoFile(t *testing.T) {
+	f := newFake(t)
+	c := &counting{Fake: f}
+	r := newRig(t, c, f)
+	r.initialize(protocolNew)
+	r.enable()
+	r.approve(billing)
+	before := snapshot(t, f)
+	r.suggest(billing, "DROP TABLE dbo.Orders -- SecretWord")
+	if _, err := r.hub.TakeMCPSuggestion(r.ctx, r.waiting()[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if after := snapshot(t, f); after != before || c.reads.Load() != 0 {
+		t.Fatalf("%d reading calls; before %s\nafter %s", c.reads.Load(), before, after)
+	}
+	if queries := f.Queries(r.ctx); len(queries) != 0 {
+		t.Fatalf("queries: %+v", queries)
+	}
+	entries, err := os.ReadDir(r.hub.dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != permissionsFile {
+		t.Fatalf("files: %v, %v", entries, err)
+	}
+}
+
+// What one assistant suggests, no other is told: not by any tool, and not by
+// the refusal once the list is full.
+func TestSuggestionsAreNotToldToOtherAssistants(t *testing.T) {
+	first := connected(t, newFake(t))
+	for range mostSuggestions {
+		res := first.call(toolSuggestSQL, map[string]any{"database": handle(billing),
+			"sql": "SELECT 'SecretWord'", "title": "SecretWord", "why": "SecretWord"})
+		if res.IsError {
+			t.Fatal(res.Text)
+		}
+	}
+	program, assistant := net.Pipe()
+	t.Cleanup(func() { assistant.Close() })
+	go HandleConn(program, first.hub, "test")
+	lines := newLineReader(assistant, maxAnswerLine)
+	if _, err := clientHandshake(assistant, lines, ClientHello{Troth: linkMagic, Versions: linkVersions, Client: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	out := &lineWriter{w: assistant}
+	for i, tool := range Tools {
+		args, _ := json.Marshal(map[string]any{"database": handle(billing), "sql": "SELECT 1"})
+		switch tool.Name {
+		case toolListDatabases:
+			args = []byte(`{}`)
+		case toolSearch:
+			args = []byte(`{"query":"Secret"}`)
+		case toolListObjects:
+			args, _ = json.Marshal(map[string]any{"database": handle(billing), "name": "Secret"})
+		}
+		if err := out.write(linkRequest{ID: uint64(i + 1), Tool: tool.Name, Arguments: args}); err != nil {
+			t.Fatal(err)
+		}
+		answer, err := lines.next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, secret := range []string{"SecretWord", "test-assistant"} {
+			if strings.Contains(string(answer), secret) {
+				t.Errorf("%s told another assistant %q: %s", tool.Name, secret, answer)
+			}
+		}
+		if tool.Name == toolSuggestSQL && !strings.Contains(string(answer), refusalSuggestionsFull) {
+			t.Errorf("the full list: %s", answer)
+		}
 	}
 }

@@ -34,8 +34,8 @@ const (
 	LinkSuffix = "-mcp"
 
 	maxHelloLine  = 4096
-	maxLinkLine   = 64 << 10           // a call, from the proxy
-	maxAnswerLine = maxResultBytes * 8 // an answer: its JSON twice, once escaped as text
+	maxLinkLine   = 6*maxSuggestionSize + maxHelloLine // a call, from the proxy: its arguments, whose <, > and & are written as six bytes
+	maxAnswerLine = maxResultBytes * 8                 // an answer: its JSON twice, once escaped as text
 	helloTimeout  = 3 * time.Second
 )
 

@@ -192,14 +192,19 @@ func run(args []string) int {
 }
 
 // isUsed reports whether an editor with an approved folder, or an assistant,
-// is connected now. A Troth that an editor started ends when nobody is. Either
+// is connected now, or a query that an assistant suggested waits to be seen:
+// it would be lost with the program. A Troth that an editor started ends when nobody is. Either
 // may be nil, when its link is off.
 func isUsed(editors api.Editors, assistants api.MCP) bool {
 	ctx := context.Background()
 	if editors != nil && slices.ContainsFunc(editors.EditorGrants(ctx), func(grant api.EditorGrant) bool { return len(grant.Connected) > 0 }) {
 		return true
 	}
-	return assistants != nil && assistants.MCPState(ctx).Connected
+	if assistants == nil {
+		return false
+	}
+	state := assistants.MCPState(ctx)
+	return state.Connected || len(state.Suggestions) > 0
 }
 
 // openLog writes warnings and errors to troth.log in the private log folder.

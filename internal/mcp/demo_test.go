@@ -47,8 +47,8 @@ func TestDemoAssistant(t *testing.T) {
 	if _, err := hub.SetMCPEnabled(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, hub, "session with two calls", func(n, calls int, client string) bool {
-		return n == 1 && calls == 2 && client == "Claude Desktop (made up)"
+	waitState(t, hub, "session with its calls", func(n, calls int, client string) bool {
+		return n == 1 && calls == 4 && client == "Claude Desktop (made up)"
 	})
 
 	if _, err := hub.SetMCPEnabled(ctx, false); err != nil {
@@ -58,7 +58,10 @@ func TestDemoAssistant(t *testing.T) {
 	if _, err := hub.SetMCPEnabled(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, hub, "the session again", func(n, calls int, _ string) bool { return n == 1 && calls == 2 })
+	waitState(t, hub, "the session again", func(n, calls int, _ string) bool { return n == 1 && calls == 4 })
+	if waiting := hub.MCPState(ctx).Suggestions; len(waiting) != 2 || waiting[0].Title != "Orders by customer" {
+		t.Fatalf("suggestions: %+v", waiting)
+	}
 
 	id := hub.MCPState(ctx).Sessions[0].ID
 	if err := hub.EndMCPSession(ctx, id); err != nil {

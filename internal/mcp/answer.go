@@ -36,6 +36,9 @@ type outcome struct {
 	touched []*entry // the databases whose held state must not change before it is sent
 	label   string   // the database, for the window's call list
 	refused bool
+	// suggestion is what the hub keeps for the person once the call has passed
+	// its last check; only suggest_sql has one.
+	suggestion *suggestion
 }
 
 func refusal(message string) outcome { return outcome{result: errorResult(message), refused: true} }
@@ -92,17 +95,20 @@ func answer(ctx context.Context, st Structure, sc *scope, tool string, args json
 		return findRelationships(ctx, st, sc, args)
 	case toolFindUses:
 		return findUses(ctx, st, sc, args)
+	case toolSuggestSQL:
+		return suggestSQL(sc, args)
 	}
 	return problem("Unknown tool.")
 }
 
-// decodeArgs reads the arguments strictly: unknown fields are refused.
-func decodeArgs(args json.RawMessage, v any) error {
+// decodeArgs reads the arguments strictly: unknown fields, and arguments of
+// more than most bytes, are refused.
+func decodeArgs(args json.RawMessage, most int, v any) error {
 	args = bytes.TrimSpace(args)
 	if len(args) == 0 || string(args) == "null" {
 		args = []byte("{}")
 	}
-	if len(args) > maxArgumentSize {
+	if len(args) > most {
 		return fmt.Errorf("the arguments are too large")
 	}
 	d := json.NewDecoder(bytes.NewReader(args))
@@ -322,7 +328,7 @@ type databaseOut struct {
 
 func listDatabases(sc *scope, args json.RawMessage) outcome {
 	var in struct{}
-	if err := decodeArgs(args, &in); err != nil {
+	if err := decodeArgs(args, maxArgumentSize, &in); err != nil {
 		return problem(err.Error())
 	}
 	list := []databaseOut{}
@@ -416,7 +422,7 @@ func listObjects(ctx context.Context, st Structure, sc *scope, args json.RawMess
 		Offset   int    `json:"offset"`
 		Limit    int    `json:"limit"`
 	}
-	if err := decodeArgs(args, &in); err != nil {
+	if err := decodeArgs(args, maxArgumentSize, &in); err != nil {
 		return problem(err.Error())
 	}
 	e, refused := database(sc, in.Database)
@@ -1007,7 +1013,7 @@ func search(st Structure, sc *scope, args json.RawMessage) outcome {
 		Query string `json:"query"`
 		Limit int    `json:"limit"`
 	}
-	if err := decodeArgs(args, &in); err != nil {
+	if err := decodeArgs(args, maxArgumentSize, &in); err != nil {
 		return problem(err.Error())
 	}
 	query := strings.TrimSpace(in.Query)

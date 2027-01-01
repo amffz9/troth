@@ -35,6 +35,7 @@ import { editorTheme } from "./editortheme";
 import { errorMarks, type ErrorMark, showErrors, sqlColours } from "./sqlmarks";
 import { suggest, type SuggestionOption, suggestionParts } from "./suggestions";
 import { changed, type QueryTab, state } from "./store";
+import { invisibleCharacters } from "./text";
 
 /** The element that the editor is in. Focusing it focuses the text. */
 export const EDITOR_ID = "sql-editor";
@@ -182,7 +183,7 @@ const extensions: Extension = [
   lineNumbers(),
   drawSelection(),
   history(),
-  highlightSpecialChars(), // a name cannot hide or turn the text around it
+  highlightSpecialChars({ addSpecialChars: invisibleCharacters }), // a name cannot hide or turn the text around it
   bracketMatching(),
   indentUnit.of(FOUR_SPACES),
   EditorState.tabSize.of(4),

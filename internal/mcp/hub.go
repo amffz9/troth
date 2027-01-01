@@ -55,9 +55,12 @@ type Hub struct {
 	stopped     *api.MCPStop
 	sessions    map[api.MCPSessionID]*session
 	nextSession int
-	subs        map[int]func(api.MCPEvent)
-	nextSub     int
-	closed      bool
+	// suggestions wait for the person, the oldest first; see suggest.go.
+	suggestions    []suggestion
+	lastSuggestion int
+	subs           map[int]func(api.MCPEvent)
+	nextSub        int
+	closed         bool
 
 	cancelCore func()
 	signal     chan struct{}
@@ -180,7 +183,9 @@ func (h *Hub) MCPState(ctx context.Context) api.MCPState {
 	state.Connected = len(state.Sessions) > 0
 	sort.Slice(state.Sessions, func(i, j int) bool { return state.Sessions[i].Since.Before(state.Sessions[j].Since) })
 
-	held := indexHeld(h.structure.MCPDatabases())
+	helds := h.structure.MCPDatabases()
+	state.Suggestions = h.waitingSuggestions(helds)
+	held := indexHeld(helds)
 	for _, a := range approvals {
 		db := api.MCPDatabase{Profile: a.Profile, Database: a.Database, Connection: a.Connection, Name: a.Name, Approved: a.Approved}
 		now, ok := held[ref{a.Profile, a.Database}]
@@ -516,6 +521,11 @@ func (h *Hub) call(s *session, req linkRequest) {
 		out = refusal(refusalOff)
 	case len(out.touched) > 0:
 		if why := stillTheSame(out.touched, newScope(approvals, h.structure.MCPDatabases())); why != "" {
+			out = refusal(why)
+		}
+	}
+	if out.suggestion != nil { // a refusal has none
+		if why := h.keepSuggestion(s, *out.suggestion); why != "" {
 			out = refusal(why)
 		}
 	}

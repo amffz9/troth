@@ -138,6 +138,8 @@ export interface QueryTab {
   scroll?: StateEffect<unknown>;
   /** How much of the page the text takes, in percent. */
   split: number;
+  /** Set when an assistant suggested the text: what it called itself, and why, in its own words. */
+  suggestedBy?: { assistant: string; why: string };
   /** What the program calls it, once it knows of it. */
   query?: string;
   held?: QueryView;

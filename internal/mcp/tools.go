@@ -2,8 +2,9 @@ package mcp
 
 import "encoding/json"
 
-// The tools. All of them only read what Troth holds; none runs anything or
-// changes anything, and none reaches a database server.
+// The tools. All but suggest_sql only read what Troth holds; that one leaves a
+// text for the person to look at (suggest.go). None runs anything or changes a
+// database, and none reaches a database server.
 
 const (
 	toolListDatabases     = "list_databases"
@@ -13,6 +14,7 @@ const (
 	toolSearch            = "search"
 	toolFindRelationships = "find_relationships"
 	toolFindUses          = "find_uses"
+	toolSuggestSQL        = "suggest_sql"
 )
 
 // Size caps. Each cut is marked "truncated" in the answer.
@@ -31,7 +33,18 @@ const (
 	maxPaths        = 10
 	maxResultBytes  = 2 << 20 // a whole answer
 	maxArgumentSize = 16 << 10
+	// maxSuggestionSize is the same for suggest_sql: its longest text, each
+	// byte of which JSON can write as six, and room for the rest.
+	maxSuggestionSize = 6*maxSuggestedSQL + maxArgumentSize
 )
+
+// maxArguments is how large the arguments of a tool may be, in bytes.
+func maxArguments(tool string) int {
+	if tool == toolSuggestSQL {
+		return maxSuggestionSize
+	}
+	return maxArgumentSize
+}
 
 // classes are the kinds of object a call can ask for. classEnum is the same
 // list as a JSON schema writes it.
@@ -56,6 +69,10 @@ type toolAnnotation struct {
 }
 
 var readOnly = &toolAnnotation{ReadOnlyHint: true, IdempotentHint: true}
+
+// leavesSomething is for a tool that puts something before the person each
+// time it is called, and touches no database.
+var leavesSomething = &toolAnnotation{}
 
 // The descriptions are what an assistant reads before it calls a tool: what
 // the tool gives, what to put in, and what it does not do. Keep them short.
@@ -142,6 +159,18 @@ var Tools = []Tool{
 			`"column":{"type":"string","description":"Only uses of this column: keys that point at it, and definitions that name both the object and the column."}` +
 			`},"required":["database","name"],"additionalProperties":false}`),
 		Annotations: readOnly,
+	},
+	{
+		Name: toolSuggestSQL, Title: "Suggest SQL to the user",
+		Description: "Offers the user an SQL text for one shared database, instead of printing it for them to copy. Troth shows " +
+			"them that it waits; it runs only if they open it and run it themselves. Troth does not check the text, and you are " +
+			"not told whether it was run, or its result. At most 10 suggestions wait at a time.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` + databaseProp + `,` +
+			`"sql":{"type":"string","minLength":1,"description":"The SQL, in the database's own dialect. At most 64 KB."},` +
+			`"title":{"type":"string","description":"A few words that name it, such as \"Unpaid orders by customer\". Cut to 60 characters."},` +
+			`"why":{"type":"string","description":"One sentence for the user: what it answers or changes. Cut to 200 characters."}` +
+			`},"required":["database","sql"],"additionalProperties":false}`),
+		Annotations: leavesSomething,
 	},
 }
 

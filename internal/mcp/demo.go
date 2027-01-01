@@ -9,8 +9,8 @@ import (
 
 // DemoAssistant plays one assistant for the demo server, so that the window's
 // MCP settings have a session to show without a real assistant: it connects
-// over an in-process pipe as `troth mcp` would, makes two calls, and then
-// waits. Like `troth mcp` it tries again every retry while MCP is off, and
+// over an in-process pipe as `troth mcp` would, makes two calls, suggests two
+// queries, and then waits. Like `troth mcp` it tries again every retry while MCP is off, and
 // never again once the user ended its session. It returns when ctx ends.
 func DemoAssistant(ctx context.Context, hub *Hub, retry time.Duration) {
 	for ctx.Err() == nil {
@@ -42,6 +42,10 @@ func demoSession(ctx context.Context, hub *Hub) (endedByUser bool) {
 	calls := []linkRequest{
 		{ID: 1, Tool: toolListDatabases, Arguments: json.RawMessage(`{}`)},
 		{ID: 2, Tool: toolSearch, Arguments: json.RawMessage(`{"query":"Orders"}`)},
+		{ID: 3, Tool: toolSuggestSQL, Arguments: json.RawMessage(`{"database":"Billing","title":"Orders by customer",` +
+			`"why":"Shows which customers order most.",` +
+			`"sql":"SELECT CustomerId, COUNT(*) AS Orders\nFROM dbo.Orders\nGROUP BY CustomerId\nORDER BY Orders DESC;\n"}`)},
+		{ID: 4, Tool: toolSuggestSQL, Arguments: json.RawMessage(`{"database":"Billing","sql":"SELECT COUNT(*) FROM dbo.Customers;\n"}`)},
 	}
 	for {
 		// One call after the other: the program answers calls that come

@@ -1,5 +1,5 @@
 // AI assistants (MCP): the switch, the approved databases and the open
-// sessions. The program decides everything (internal/mcp); the window asks it
+// sessions. What assistants suggest is in suggestedQueries.ts. The program decides everything (internal/mcp); the window asks it
 // and shows the answer. Every approval is one of these calls, made by the
 // user here; nothing an assistant sends can approve anything.
 import { invoke, invokeHeld } from "./bridge";
@@ -25,7 +25,7 @@ export async function refetchMCP() {
 }
 
 /** Takes the state a change answered with, and says why it was refused, if it was. */
-async function change(what: string, method: string, args: Record<string, unknown>): Promise<boolean> {
+export async function change(what: string, method: string, args: Record<string, unknown>): Promise<boolean> {
   const reply = await waitFor(what, undefined, invoke<MCPState>(method, args));
   if (reply.value) {
     ++fetches;

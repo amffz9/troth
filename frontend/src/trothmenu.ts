@@ -14,6 +14,7 @@ import { reopenQuery } from "./reopen";
 import { setSetting, themes } from "./settings";
 import { textOf } from "./sqleditor";
 import { changed, state } from "./store";
+import { suggestedQueriesItem } from "./suggestedQueries";
 import { reopenItem } from "./tabmenu";
 import { openReleasePage } from "./updates";
 import { findSetting, openAbout, openSettings } from "./windowactions";
@@ -42,6 +43,7 @@ export function trothMenu(): Menu {
         },
         reopenItem(),
         closedQueriesItem(),
+        suggestedQueriesItem(),
         {
           label: "What to look at",
           icon: "warn" as const,
