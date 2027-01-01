@@ -330,8 +330,11 @@ and the approvals are kept in `mcp-permissions.json` in the settings folder;
 Troth remembers it: if another database is accepted under the same name, it
 must be approved again. Turning MCP off ends every session.
 
-Point the assistant at `troth mcp` (add `--demo` to reach `troth --demo`). For
-example, in a client that reads an `mcpServers` file:
+Point the assistant at `troth mcp` (add `--demo` to reach `troth --demo`).
+**Set up an assistant**, at the end of that section in Settings, copies the
+command for Claude Code or the entry for an `mcpServers` file, with the path of
+your `troth.exe` filled in. By hand, in a client that reads an `mcpServers`
+file:
 
 ```json
 {

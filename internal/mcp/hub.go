@@ -40,6 +40,9 @@ type Config struct {
 	// Empty keeps the switch and approvals in memory only.
 	Dir string
 	Now func() time.Time
+	// Command is the program and arguments that start `troth mcp` for this
+	// Troth, which the settings offer to copy.
+	Command []string
 }
 
 // Hub is the desktop side: it implements api.MCP for the window, admits
@@ -48,6 +51,7 @@ type Hub struct {
 	structure Structure
 	dir       string
 	now       func() time.Time
+	command   []string
 
 	mu          sync.Mutex
 	perm        permissions
@@ -75,7 +79,7 @@ func NewHub(cfg Config) *Hub {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	h := &Hub{structure: cfg.Structure, dir: cfg.Dir, now: cfg.Now, sessions: map[api.MCPSessionID]*session{},
+	h := &Hub{structure: cfg.Structure, dir: cfg.Dir, now: cfg.Now, command: cfg.Command, sessions: map[api.MCPSessionID]*session{},
 		subs: map[int]func(api.MCPEvent){}, signal: make(chan struct{}, 1), done: make(chan struct{})}
 	perm, err := loadPermissions(cfg.Dir)
 	if err != nil {
@@ -170,7 +174,7 @@ func indexHeld(helds []api.MCPHeld) map[ref]api.MCPHeld {
 
 func (h *Hub) MCPState(ctx context.Context) api.MCPState {
 	h.mu.Lock()
-	state := api.MCPState{Enabled: h.perm.Enabled, Problem: h.problem, Databases: []api.MCPDatabase{}, Sessions: []api.MCPSession{}}
+	state := api.MCPState{Enabled: h.perm.Enabled, Problem: h.problem, Command: h.command, Databases: []api.MCPDatabase{}, Sessions: []api.MCPSession{}}
 	if h.stopped != nil {
 		stop := *h.stopped
 		state.Stopped = &stop

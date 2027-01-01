@@ -62,6 +62,10 @@ type MCPState struct {
 	// Stopped says what turned MCP off last, while it is off. Nil when it was
 	// not turned off since Troth started.
 	Stopped *MCPStop `json:"stopped"`
+	// Command is how an assistant starts this Troth's MCP side: the program
+	// and its arguments. It is for the user to copy into the assistant's
+	// settings, and is never given to an assistant. Empty when not known.
+	Command []string `json:"command,omitempty"`
 	// Problem is set when the permissions file cannot be used. MCP stays off
 	// and nothing can be approved until it is fixed or removed.
 	Problem string `json:"problem,omitempty"`

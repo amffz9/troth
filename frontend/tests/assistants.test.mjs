@@ -60,6 +60,24 @@ describe("AI assistants in the settings", { skip }, () => {
     assert.match((await sessions())[0], /suggest_sql/);
   });
 
+  it("gives what sets an assistant up, ready to copy", async () => {
+    // The clipboard of the computer is not for tests.
+    await page.eval(
+      `navigator.clipboard.writeText = async (text) => void (window.__copied = text); undefined`,
+    );
+    await pressButton(page, ".assistants-setup .btn", "Copy the command for Claude Code");
+    await page.waitFor(`window.__copied?.startsWith('claude')`, 2000, "the command");
+    assert.equal(
+      await page.eval(`window.__copied`),
+      String.raw`claude mcp add troth -- "C:\Tools\Troth demo\troth.exe" mcp --demo`,
+    );
+    await pressButton(page, ".assistants-setup .btn", "Copy the mcpServers entry");
+    await page.waitFor(`window.__copied?.startsWith('{')`, 2000, "the entry");
+    assert.deepEqual(JSON.parse(await page.eval(`window.__copied`)), {
+      mcpServers: { troth: { command: String.raw`C:\Tools\Troth demo\troth.exe`, args: ["mcp", "--demo"] } },
+    });
+  });
+
   it("shares a database from its menu, by the list of actions", async () => {
     await command(page, "Share with AI assistants", "Warehouse, billing-dev");
     await page.waitFor(

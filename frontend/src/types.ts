@@ -866,6 +866,8 @@ export interface MCPState {
   /** The queries that wait for the user, the oldest first. */
   suggestions: MCPSuggestion[];
   stopped: MCPStop | null;
+  /** The program and arguments that start Troth's MCP side, for the user to copy. */
+  command?: string[];
   problem?: string;
 }
 

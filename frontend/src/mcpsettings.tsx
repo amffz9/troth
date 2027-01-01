@@ -5,10 +5,12 @@ import { useState } from "preact/hooks";
 import { DatabasePicker } from "./databasepicker";
 import { Choice, Group } from "./formfields";
 import { approveMCP, endMCPSession, revokeMCP, setMCPEnabled } from "./mcpActions";
+import { claudeCodeCommand, mcpServersEntry } from "./mcpsetup";
+import { say } from "./messages";
 import type { State } from "./store";
 import { hhmm } from "./text";
 import type { ConnectionView, EditorTarget, MCPDatabase, MCPSession, MCPState } from "./types";
-import { Btn, T } from "./ui";
+import { Btn, copyText, T } from "./ui";
 import { counted } from "./words";
 
 export function AssistantSettings(props: { mcp: State["mcp"]; conns: ConnectionView[] }) {
@@ -55,6 +57,32 @@ function Assistants(props: { view: MCPState; conns: ConnectionView[] }) {
       <Approve view={view} conns={props.conns} />
       <h3 class="assistants-head">Connected assistants</h3>
       <Sessions sessions={view.sessions} enabled={view.enabled} />
+      {!!view.command?.length && <Setup command={view.command} />}
+    </>
+  );
+}
+
+/** What to give an assistant so that it starts this Troth, ready to copy. */
+function Setup({ command }: { command: string[] }) {
+  const copy = async (text: string, what: string) =>
+    (await copyText(text))
+      ? say(`Copied ${what}.`, { tone: "ok", about: "mcp-setup" })
+      : say("Could not copy it.", { tone: "warn", about: "mcp-setup" });
+  return (
+    <>
+      <h3 class="assistants-head">Set up an assistant</h3>
+      <p class="field-hint">
+        An assistant starts <T text={command[0]} /> itself. Run the command in a terminal, or put the entry
+        into the assistant's settings file. Keep the program where it is: the assistant looks for it there.
+      </p>
+      <p class="assistants-setup">
+        <Btn onClick={() => void copy(claudeCodeCommand(command), "the command for Claude Code")}>
+          Copy the command for Claude Code
+        </Btn>
+        <Btn onClick={() => void copy(mcpServersEntry(command), "the mcpServers entry")}>
+          Copy the mcpServers entry
+        </Btn>
+      </p>
     </>
   );
 }

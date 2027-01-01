@@ -69,3 +69,9 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.assistants-setup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
