@@ -41,6 +41,10 @@
     <gotoDeclarationHandler implementation="troth.jetbrains.navigation.TrothGotoDeclarationHandler"/>
     <platform.backend.documentation.targetProvider implementation="troth.jetbrains.navigation.TrothDocumentationTargetProvider"/>
     <editorNotificationProvider implementation="troth.jetbrains.navigation.TrothObjectNotificationProvider"/>
+    <intentionAction>
+      <className>troth.jetbrains.intention.WriteStarIntention</className>
+      <category>Troth</category>
+    </intentionAction>
     <statusBarWidgetFactory id="troth.status" implementation="troth.jetbrains.status.TrothStatusWidgetFactory" order="first"/>
     <!-- On the right, where the IDE's own Database window is. -->
     <toolWindow id="Troth" anchor="right" icon="/icons/trothToolWindow.svg" factoryClass="troth.jetbrains.toolwindow.TrothToolWindowFactory"/>
@@ -61,7 +65,7 @@
       <action id="Troth.BindFile" class="troth.jetbrains.actions.BindFileAction" text="Assign Database to This File…"
               description="Give this file a database of its own, chosen and approved in Troth"/>
       <action id="Troth.OpenInTroth" class="troth.jetbrains.actions.OpenInTrothAction" text="Open in Troth" icon="AllIcons.Ide.External_link_arrow"
-              description="Show the object at the caret in Troth's window"/>
+              description="Show the object at the caret, or the folder selected in the Troth window, in Troth"/>
       <action id="Troth.PreviewStatement" class="troth.jetbrains.actions.PreviewStatementAction" text="Preview Statement in Troth"
               description="Show the selected statement, or the one at the caret, in Troth; nothing is run"/>
       <action id="Troth.CompleteHere" class="troth.jetbrains.completion.CompleteHereAction" text="Troth: Complete Here"

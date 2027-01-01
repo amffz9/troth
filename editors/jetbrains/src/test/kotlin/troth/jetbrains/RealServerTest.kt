@@ -19,6 +19,7 @@ import troth.jetbrains.protocol.FileUris
 import troth.jetbrains.protocol.JsonRpc
 import troth.jetbrains.protocol.Position
 import troth.jetbrains.protocol.ResponseError
+import troth.jetbrains.protocol.StarEdit
 import troth.jetbrains.protocol.TrothOptions
 import troth.jetbrains.protocol.TrothSession
 import troth.jetbrains.protocol.TrothStatus
@@ -205,6 +206,8 @@ class RealServerTest {
         assertEquals("not-running", notRunning.state)
         assertEquals("start-troth", notRunning.action)
         assertEquals("not-running", get(s.explainTarget(sqlUri)) { it.obj() }?.str("state"))
+        assertEquals("not-running", get(s.statusOfFolder(folder.uri)) { TrothStatus.fromJson(it)!! }.state)
+        assertEquals(emptyList<Any?>(), get(s.writeStarOut(sqlUri, Position(0, 7))) { it })
         println("E2E not running: status=${notRunning.state} action=${notRunning.action}")
 
         // --- Troth starts: the proxy hands over; it offered everything already. -----
@@ -241,6 +244,7 @@ class RealServerTest {
         val pending = get(s.status(sqlUri)) { TrothStatus.fromJson(it)!! }
         assertEquals("pending", pending.state)
         assertEquals("wait", pending.action)
+        assertEquals("pending", get(s.statusOfFolder(folder.uri)) { TrothStatus.fromJson(it)!! }.state)
         assertEquals(bind.str("request"), pending.request)
         val explained = get(s.explainTarget(sqlUri)) { it.obj() }
         assertEquals("pending", explained.str("state"))
@@ -275,6 +279,10 @@ class RealServerTest {
             println("E2E approval: not possible in this build (${editorsReply.str("error")}); bound state not checked")
         } else {
             approvedHalf(s, url, editorsReply["value"].obj()!!, bind.str("request")!!, sqlUri, phpUri, phpText)
+            val whole = get(s.statusOfFolder(folder.uri)) { TrothStatus.fromJson(it)!! }
+            assertEquals("Troth · Billing", troth.jetbrains.protocol.StatusText.widget(whole))
+            assertEquals("bound", get(s.explainFolder(folder.uri)) { it.obj() }.str("state"))
+            starHalf(s, project)
         }
         disconnectHalf(s, folder, sqlUri)
         goneHalf(s, desktop, changes, sqlUri, proxy)
@@ -316,6 +324,24 @@ class RealServerTest {
         assertEquals("bound", explainedBound.str("state"))
         val preview = get(s.previewStatement(sqlUri, null, Position(0, 3), false)) { it.obj() }
         println("E2E explain: ${troth.jetbrains.protocol.Explain.target(explainedBound).lines().take(2)} preview: ${troth.jetbrains.protocol.Explain.preview(preview).lines().take(2)}")
+    }
+
+    /** A * is written out in a SQL file and in a PHP string; one that counts is not. */
+    private fun starHalf(s: TrothSession, project: File) {
+        fun written(name: String, language: String, text: String): String? {
+            val uri = FileUris.fromPath(File(project, "src/$name").absolutePath.replace('\\', '/'))
+            s.didOpen(uri, language, 7, text)
+            val edit = get(s.writeStarOut(uri, troth.jetbrains.protocol.Positions.positionAt(text, text.indexOf('*')))) { StarEdit.fromJson(it) } ?: return null
+            assertEquals(7, edit.version)
+            val (range, names) = edit.replacements.single()
+            return text.substring(0, troth.jetbrains.protocol.Positions.offsetOf(text, range.start)) + names + text.substring(troth.jetbrains.protocol.Positions.offsetOf(text, range.end))
+        }
+        val sql = written("star.sql", "sql", "SELECT * FROM Orders o")
+        assertTrue("$sql", Regex("SELECT .*\\bId\\b.*\\bTotal\\b.* FROM Orders o", RegexOption.DOT_MATCHES_ALL).matches(sql!!))
+        val php = written("star.php", "php", "<?php\n\$sql = 'SELECT * FROM Orders o';\n")
+        assertTrue("$php", php!!.contains("Total") && php.endsWith(" FROM Orders o';\n"))
+        assertNull(written("count.sql", "sql", "SELECT COUNT(*) FROM Orders o"))
+        println("E2E star: $sql")
     }
 
     private fun disconnectHalf(s: TrothSession, folder: WorkspaceFolder, sqlUri: String) {

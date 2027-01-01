@@ -1,0 +1,1 @@
+SELECT <spot>Id, CustomerId, Total</spot> FROM Orders

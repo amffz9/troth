@@ -123,6 +123,10 @@ abstract class TrothAction : DumbAwareAction() {
     /** The folder selected in the tool window, else the one that holds the file. */
     protected fun folderOf(e: AnActionEvent, service: TrothProjectService): WorkspaceFolder? = e.getData(SELECTED_FOLDER) ?: service.folderFor(fileOf(e))
 
+    /** The folder selected in the tool window, if this Troth can say and show something of a folder as a whole. */
+    protected fun knownFolderOf(e: AnActionEvent, project: Project): WorkspaceFolder? =
+        e.getData(SELECTED_FOLDER)?.takeIf { TrothProjectService.get(project).statusOfFolder(it) != null }
+
     protected fun editorOf(e: AnActionEvent): Editor? = e.getData(CommonDataKeys.EDITOR)
 
     override fun update(e: AnActionEvent) {
@@ -135,9 +139,9 @@ abstract class TrothAction : DumbAwareAction() {
 }
 
 class ExplainTargetAction : TrothAction() {
-    override fun enabled(e: AnActionEvent, project: Project) = !TrothProjectService.get(project).isDisconnected && fileToExplain(e, project) != null
+    override fun enabled(e: AnActionEvent, project: Project) = !TrothProjectService.get(project).isDisconnected && (knownFolderOf(e, project) != null || fileToExplain(e, project) != null)
 
-    /** Troth explains a file, so for a folder of the tool window it is a file open in it. */
+    /** Troth explains a folder as a whole; one that knows only files explains a file open in it. */
     private fun fileToExplain(e: AnActionEvent, project: Project): VirtualFile? {
         val folder = e.getData(SELECTED_FOLDER) ?: return fileOf(e)?.takeIf { TrothFiles.isTrothFile(it) }
         return TrothProjectService.get(project).openFileIn(folder)
@@ -145,11 +149,12 @@ class ExplainTargetAction : TrothAction() {
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val file = fileToExplain(e, project) ?: return
-        val service = TrothProjectService.get(project)
         val session = TrothNotify.sessionOrSay(project) ?: return
-        val uri = service.ensureOpen(file) ?: return
-        TrothNotify.answer(project, session.explainTarget(uri).future) { r ->
+        val request = knownFolderOf(e, project)?.let { session.explainFolder(it.uri) } ?: run {
+            val file = fileToExplain(e, project) ?: return
+            session.explainTarget(TrothProjectService.get(project).ensureOpen(file) ?: return)
+        }
+        TrothNotify.answer(project, request.future) { r ->
             TrothNotify.text(project, "Troth: Explain Target", Explain.target(r))
         }
     }
@@ -203,14 +208,17 @@ class BindFileAction : TrothAction() {
     }
 }
 
+/** Shows the object at the caret in Troth; called from the tool window, the selected folder in Troth's settings. */
 class OpenInTrothAction : TrothAction() {
     override fun enabled(e: AnActionEvent, project: Project): Boolean {
+        if (knownFolderOf(e, project) != null) return true
         val f = fileOf(e)
         return !TrothProjectService.get(project).isDisconnected && (f is TrothObjectFile || (f != null && TrothFiles.isTrothFile(f)))
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
+        knownFolderOf(e, project)?.let { return openFolder(project, it) }
         val file = fileOf(e) ?: return
         if (file is TrothObjectFile) return TrothNotify.openObject(project, file.trothUri)
         val editor = editorOf(e) ?: OpenFiles.of(project).selectedTextEditor ?: return
@@ -218,6 +226,11 @@ class OpenInTrothAction : TrothAction() {
         val session = TrothNotify.sessionOrSay(project) ?: return
         val uri = TrothProjectService.get(project).ensureOpen(ctx.file) ?: return
         TrothNotify.answer(project, session.openInTroth(uri, TrothFiles.position(ctx.document, ctx.offset)).future) { r -> TrothNotify.delivered(project, r) }
+    }
+
+    private fun openFolder(project: Project, folder: WorkspaceFolder) {
+        val session = TrothNotify.sessionOrSay(project) ?: return
+        TrothNotify.answer(project, session.openFolderInTroth(folder.uri).future) { r -> TrothNotify.delivered(project, r) }
     }
 }
 

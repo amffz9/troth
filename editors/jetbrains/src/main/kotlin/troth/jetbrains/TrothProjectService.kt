@@ -82,6 +82,7 @@ class TrothProjectService(private val project: Project) : Disposable {
     private val docLock = Any()
     private val open = ConcurrentHashMap<String, OpenDoc>()
     private val statuses = ConcurrentHashMap<String, TrothStatus>()
+    private val folderStatuses = ConcurrentHashMap<String, TrothStatus>()
 
     @Volatile private var session: TrothSession? = null
     @Volatile private var process: Process? = null
@@ -232,7 +233,7 @@ class TrothProjectService(private val project: Project) : Disposable {
                 return
             }
         }
-        if (state == "not-running") statuses.clear()
+        if (state == "not-running") forgetStatuses()
         if (s === session) {
             refreshAll()
             // An approval, a database read again, Troth coming or going: the
@@ -246,7 +247,7 @@ class TrothProjectService(private val project: Project) : Disposable {
 
     private fun onClosed() {
         synchronized(docLock) { session = null }
-        statuses.clear()
+        forgetStatuses()
         publish()
     }
 
@@ -284,7 +285,7 @@ class TrothProjectService(private val project: Project) : Disposable {
         val s = synchronized(docLock) { session.also { session = null } }
         val p = process
         process = null
-        statuses.clear()
+        forgetStatuses()
         try {
             s?.shutdown()
         } finally {
@@ -570,10 +571,13 @@ class TrothProjectService(private val project: Project) : Disposable {
         if (OpenFiles.of(project).isFileOpen(file)) track(file)
     }
 
-    /** Makes sure Troth has the document of [file], and returns its URI. */
     /** The address Troth knows an open file by, or null if Troth does not have it. */
     fun uriIfOpen(file: VirtualFile): String? = TrothFiles.uri(file).takeIf { open.containsKey(it) }
 
+    /** The version of the document at [uri] as last sent to Troth, or null if Troth does not have it. Ask on the UI thread, where it changes. */
+    fun versionOf(uri: String): Int? = open[uri]?.version
+
+    /** Makes sure Troth has the document of [file], and returns its URI. */
     fun ensureOpen(file: VirtualFile): String? {
         if (!TrothFiles.isTrothFile(file)) return null
         val uri = TrothFiles.uri(file)
@@ -634,31 +638,52 @@ class TrothProjectService(private val project: Project) : Disposable {
         return (editors.selectedFiles.asSequence() + editors.openFiles).firstOrNull { TrothFiles.isTrothFile(it) && holds(folder, TrothFiles.uri(it)) }
     }
 
-    fun refreshStatus(file: VirtualFile, attempt: Int = 0) {
-        val s = session ?: return ensureStarted()
+    fun refreshStatus(file: VirtualFile) {
+        if (session == null) return ensureStarted()
         val uri = ensureOpen(file) ?: return
-        s.status(uri).future.whenComplete { result, error ->
+        askStatus({ it.status(uri) }) { status -> if (open.containsKey(uri)) statuses[uri] = status }
+    }
+
+    /** What [folder] has as a whole, as last heard; null when that is not known, as with a Troth that knows only files. */
+    fun statusOfFolder(folder: WorkspaceFolder): TrothStatus? = if (disconnected) null else folderStatuses[folder.uri]
+
+    private fun refreshFolder(folder: WorkspaceFolder) = askStatus({ it.statusOfFolder(folder.uri) }) { status ->
+        if (status.state in SAYING_NOTHING_OF_A_FOLDER) folderStatuses.remove(folder.uri) else folderStatuses[folder.uri] = status
+    }
+
+    /** Sends [request] for a status and gives the answer to [heard]; asks again when the answer came too late or the rules were missing. */
+    private fun askStatus(request: (TrothSession) -> JsonRpc.Request, attempt: Int = 0, heard: (TrothStatus) -> Unit) {
+        val s = session ?: return
+        fun askAgain(afterMillis: Long) {
+            if (attempt < 3) AppExecutorUtil.getAppScheduledExecutorService().schedule({ askStatus(request, attempt + 1, heard) }, afterMillis, TimeUnit.MILLISECONDS)
+        }
+        request(s).future.whenComplete { result, error ->
             val cause = (error as? ExecutionException)?.cause ?: error
             when {
                 error == null -> TrothStatus.fromJson(result)?.let { status ->
-                    statuses[uri] = status
+                    heard(status)
                     if (status.state == "rules-unknown" && attempt == 0) sendRules()
                     publish()
-                    if (status.state == "rules-unknown" && attempt < 3) AppExecutorUtil.getAppScheduledExecutorService().schedule({ refreshStatus(file, attempt + 1) }, 300, TimeUnit.MILLISECONDS)
+                    if (status.state == "rules-unknown") askAgain(300)
                 }
                 // A late answer: ask again.
-                cause is ResponseError && cause.code == ResponseError.CONTENT_MODIFIED && attempt < 3 ->
-                    AppExecutorUtil.getAppScheduledExecutorService().schedule({ refreshStatus(file, attempt + 1) }, 200, TimeUnit.MILLISECONDS)
+                cause is ResponseError && cause.code == ResponseError.CONTENT_MODIFIED -> askAgain(200)
             }
         }
     }
 
-    /** Asks again for the status of every open document. */
+    private fun forgetStatuses() {
+        statuses.clear()
+        folderStatuses.clear()
+    }
+
+    /** Asks again for the status of every open document and every folder. */
     fun refreshOpen() = refreshAll()
 
     private fun refreshAll() {
         statuses.clear()
         for (d in open.values.toList()) refreshStatus(d.file)
+        for (f in folders) refreshFolder(f)
         publish()
     }
 
@@ -719,6 +744,9 @@ class TrothProjectService(private val project: Project) : Disposable {
         fun get(project: Project): TrothProjectService = project.getService(TrothProjectService::class.java)
 
         const val PLUGIN_ID = "troth.editor"
+
+        /** Answers after which a folder's row goes by its open files: an older Troth, a folder Troth does not have yet, or no Troth. */
+        private val SAYING_NOTHING_OF_A_FOLDER = setOf("unsupported", "no-root", "not-running")
 
         /** The <version> the build writes into this plugin's own plugin.xml (public platform calls for it are internal API). */
         private const val COULD_NOT_START = "Troth could not be started."

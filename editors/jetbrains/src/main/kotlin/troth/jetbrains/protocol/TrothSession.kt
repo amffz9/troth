@@ -118,6 +118,8 @@ class TrothSession(
                     "definition" to linkedMapOf("dynamicRegistration" to true),
                     "semanticTokens" to linkedMapOf("dynamicRegistration" to false, "requests" to linkedMapOf("full" to true),
                         "formats" to listOf("relative"), "multilineTokenSupport" to false, "overlappingTokenSupport" to false),
+                    "codeAction" to linkedMapOf("dynamicRegistration" to false,
+                        "codeActionLiteralSupport" to mapOf("codeActionKind" to mapOf("valueSet" to listOf(StarEdit.KIND)))),
                 ),
                 "workspace" to linkedMapOf("workspaceFolders" to true),
             ),
@@ -169,6 +171,13 @@ class TrothSession(
     /** `textDocument/diagnostic`: the names of the document that its database does not have ([Diagnostics]). */
     fun diagnostics(uri: String): JsonRpc.Request = rpc.request("textDocument/diagnostic", mapOf("textDocument" to mapOf("uri" to uri)))
 
+    /** `textDocument/codeAction` at a caret: how to write the `*` there out as column names ([StarEdit]). */
+    fun writeStarOut(uri: String, caret: Position): JsonRpc.Request = rpc.request("textDocument/codeAction", linkedMapOf(
+        "textDocument" to mapOf("uri" to uri),
+        "range" to Range(caret, caret).toJson(),
+        "context" to linkedMapOf("diagnostics" to emptyList<Any>(), "only" to listOf(StarEdit.KIND)),
+    ))
+
     fun hover(uri: String, p: Position): JsonRpc.Request = rpc.request("textDocument/hover", at(uri, p))
 
     fun definition(uri: String, p: Position): JsonRpc.Request = rpc.request("textDocument/definition", at(uri, p))
@@ -181,6 +190,12 @@ class TrothSession(
     fun startProgram(): JsonRpc.Request = rpc.request("troth/startProgram", emptyMap<String, Any?>())
 
     fun status(uri: String): JsonRpc.Request = rpc.request("troth/status", mapOf("textDocument" to mapOf("uri" to uri)))
+
+    /** The status of a folder as a whole. A Troth that knows only files answers `unsupported` or an error. */
+    fun statusOfFolder(rootUri: String): JsonRpc.Request = rpc.request("troth/status", mapOf("rootUri" to rootUri))
+
+    /** As [explainTarget], for a folder as a whole. */
+    fun explainFolder(rootUri: String): JsonRpc.Request = rpc.request("troth/explainTarget", mapOf("rootUri" to rootUri))
 
     fun explainTarget(uri: String): JsonRpc.Request = rpc.request("troth/explainTarget", mapOf("textDocument" to mapOf("uri" to uri)))
 
@@ -212,6 +227,9 @@ class TrothSession(
     fun objectText(trothUri: String): JsonRpc.Request = rpc.request("troth/objectText", mapOf("uri" to trothUri))
 
     fun openObjectInTroth(trothUri: String): JsonRpc.Request = rpc.request("troth/openInTroth", mapOf("uri" to trothUri))
+
+    /** Brings Troth's window forward at Settings, Editors, where the folder's approval is. */
+    fun openFolderInTroth(rootUri: String): JsonRpc.Request = rpc.request("troth/openInTroth", mapOf("rootUri" to rootUri))
 
     fun openInTroth(uri: String, p: Position): JsonRpc.Request = rpc.request("troth/openInTroth", at(uri, p))
 

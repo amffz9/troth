@@ -66,12 +66,18 @@ For shared folder rules, use `.troth/scope.toml`. The plugin sends the rules to 
 
 **Troth** on the right side bar, where the IDE's own Database window is. Also in **View › Tool Windows › Troth** and, by the name *Troth*, in Search Everywhere.
 
-- One row for each folder of the project, with the connection and database it uses, or what is missing in the words of the status bar below. Troth tells the database of a file, so the row shows what the files open in the folder have; with none open it says to open one.
-- **Enter** or a double-click does what helps next: choose a database, connect the folder (also to bring Troth forward for a waiting approval), explain what is wrong, restart or reconnect, or open the settings when Troth is not found.
-- The buttons are the actions below, for the selected folder: **Troth Database**, **Connect Folder…**, **Explain Target** (for a file open in the folder), **Open in Troth** (the object at the editor's caret), **Restart Connection** and **Disconnect Folder**. A right-click has them too, with **Start Troth** and **Reconnect Project**.
+- One row for each folder of the project, with the connection and database it uses, or what is missing in the words of the status bar below. Files open in the folder are named too where they have another database. An older Troth tells only the database of files: the row then shows what the open files have, or says to open one.
+- **Enter** or a double-click does what helps next: choose a database, connect the folder (also to bring Troth forward for a waiting approval), explain what is wrong, review changed rules in Troth, restart or reconnect, or open the settings when Troth is not found.
+- The buttons are the actions below, for the selected folder: **Troth Database**, **Connect Folder…**, **Explain Target**, **Open in Troth** (at Settings, Editors, where the folder's approval is), **Restart Connection** and **Disconnect Folder**. A right-click has them too, with **Start Troth** and **Reconnect Project**.
 - With Troth not running, it says so and has a **Start Troth** link.
 
 Showing the window asks nothing of Troth and starts nothing, also when the IDE opens with it in view.
+
+## Write a * out
+
+Put the caret on the `*` of a `SELECT`, press **Alt+Enter** and choose **Troth: Write \* out as column names**. It works in `.sql` files and in SQL inside strings, for `*` and for `o.*`, in a file that has a database. It is one undo step.
+
+Troth is asked when you choose it. A hint says so when nothing is written: the `*` multiplies or counts, or Troth does not know all the columns as they are now.
 
 ## Status bar
 
@@ -97,7 +103,7 @@ In **Tools › Troth**, in Find Action, in the tool window and in the status bar
 - **Troth Database**: which approved database the selected files and folders use; also in the right-click menu of the Project view and of editor tabs. **Share with Team…** in it turns your own choice into a rule in `.troth/scope.toml`, after showing the difference. Where there is no database, **SQL Dialect** in it says how to read the SQL for colours, keywords and functions; the IDE keeps that choice, not the project.
 - **Explain Target**: which rule chose the database for this file, and why.
 - **Connect Folder…**, **Assign Database to This File…**: ask Troth to approve the folder, or to give this file a database of its own.
-- **Open in Troth**: the object at the caret.
+- **Open in Troth**: the object at the caret, or from the tool window the selected folder.
 - **Preview Statement in Troth**: the selection, or the statement at the caret. Nothing is run.
 - **Troth: Complete Here**: Troth's names only.
 - **Disconnect Folder**: ends the folder's approval in Troth; **Connect Folder…** asks again. With a Troth too old for that, it ends this project's connection instead and **Connect Folder** joins again.

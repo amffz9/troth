@@ -274,9 +274,10 @@ folders of the project with the database each one uses, and from there you
 choose another database, connect or disconnect a folder, start Troth or open
 its window. Opening it starts nothing and connects to nothing.
 
-With the cursor at the `*` of `SELECT *` or `o.*`, the lightbulb (Ctrl+. in
-VS Code) writes it out as column names, also in SQL inside the strings of a
-program. It is offered only where Troth knows every column.
+With the cursor at the `*` of `SELECT *` or `o.*`, the lightbulb writes it out
+as column names, also in SQL inside the strings of a program: Ctrl+. in VS
+Code, and Alt+Enter, "Troth: Write * out as column names", in a JetBrains IDE.
+Nothing is written where Troth does not know every column.
  Removing a folder, there or with "Disconnect this folder"
 in the editor, takes its names away at once. Approvals are kept in
 `editor-grants.json` in the settings folder.

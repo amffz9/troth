@@ -16,7 +16,7 @@ class FolderRowTest {
     private fun bound(database: String, freshness: String = "current") =
         TrothStatus("bound", target = TrothStatus.Target("p", "d", "Local SQL", database, false, emptyList()), freshness = freshness)
 
-    private fun rowWith(vararg openFiles: TrothStatus) = FolderRow.of(folder, running, openFiles.toList())
+    private fun rowWith(vararg openFiles: TrothStatus) = FolderRow.of(folder, running, null, openFiles.toList())
 
     @Test
     fun aRowPerStateOfAnOpenFile() {
@@ -47,12 +47,25 @@ class FolderRowTest {
             TrothStatus.DISCONNECTED to ("disconnected" to RowStep.RECONNECT_PROJECT),
             "restart-needed" to ("restart needed" to RowStep.RESTART_CONNECTION),
         )
-        for ((state, row) in expected) assertEquals(state, row, FolderRow.of(folder, status(state), listOf(bound("Billing"))).let { it.state to it.step })
+        for ((state, row) in expected) assertEquals(state, row, FolderRow.of(folder, status(state), bound("Billing"), listOf(bound("Billing"))).let { it.state to it.step })
     }
 
     @Test
-    fun withoutAnOpenFileTheRowSaysHowToSeeTheDatabase() {
-        val rows = listOf(FolderRow.of(folder, null, emptyList()), rowWith(), rowWith(status("unsupported"), status("no-root")))
+    fun theFoldersOwnDatabaseIsShownWithNoFileOpen() {
+        fun rowOf(own: TrothStatus, vararg openFiles: TrothStatus) = FolderRow.of(folder, running, own, openFiles.toList())
+        val row = rowOf(bound("Billing", "stale"))
+        assertEquals("Local SQL / Billing (stale)" to RowStep.CHOOSE_DATABASE, row.state to row.step)
+        // Files that have the same, or no answer yet, add nothing.
+        assertEquals(row, rowOf(bound("Billing", "stale"), bound("Billing", "stale"), status(TrothStatus.STARTING), status("no-root")))
+        assertEquals("Local SQL / Billing, open files: Local SQL / Reports", rowOf(bound("Billing"), bound("Reports"), bound("Billing")).state)
+        assertEquals("not connected" to RowStep.CONNECT_FOLDER, rowOf(status("unbound")).let { it.state to it.step })
+        // What is put right in Troth's settings is opened there.
+        for (state in listOf("suspended", "unbound-alias")) assertEquals(state, RowStep.OPEN_IN_TROTH, rowOf(status(state)).step)
+    }
+
+    @Test
+    fun withAnOlderTrothAndNoFileOpenTheRowSaysHowToSeeTheDatabase() {
+        val rows = listOf(FolderRow.of(folder, null, null, emptyList()), rowWith(), rowWith(status("unsupported"), status("no-root")))
         for (row in rows) assertEquals(FolderRow.NO_FILE_OPEN to RowStep.CHOOSE_DATABASE, row.state to row.step)
     }
 

@@ -77,7 +77,7 @@ class TrothToolWindowPanel(private val project: Project, parent: Disposable) : S
 
     private fun showStatus() {
         val status = service.projectStatus()
-        showRows(service.workspaceFolders().map { FolderRow.of(it, status, service.statusesIn(it)) })
+        showRows(service.workspaceFolders().map { FolderRow.of(it, status, service.statusOfFolder(it), service.statusesIn(it)) })
         showView(if (status?.state == "not-running") notRunningView else folderView)
     }
 
@@ -137,6 +137,7 @@ class TrothToolWindowPanel(private val project: Project, parent: Disposable) : S
             RowStep.CHOOSE_DATABASE -> chooseDatabase()
             RowStep.CONNECT_FOLDER -> runAction("Troth.BindFolder", folderList)
             RowStep.EXPLAIN_TARGET -> runAction("Troth.ExplainTarget", folderList)
+            RowStep.OPEN_IN_TROTH -> runAction("Troth.OpenInTroth", folderList)
             RowStep.RESTART_CONNECTION -> runAction("Troth.Restart", folderList)
             RowStep.RECONNECT_PROJECT -> runAction("Troth.ConnectFolder", folderList)
             RowStep.OPEN_SETTINGS -> ShowSettingsUtil.getInstance().showSettingsDialog(project, TrothConfigurable::class.java)

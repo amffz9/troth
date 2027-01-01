@@ -2,6 +2,7 @@ package troth.jetbrains.toolwindow
 
 import com.intellij.ide.DataManager
 import com.intellij.ide.impl.HeadlessDataManager
+import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUiKind
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -88,7 +89,19 @@ class TrothToolWindowTest : TrothPlatformTestBase() {
         assertFalse("the link was started", startedLog.exists())
     }
 
-    fun testTheRowFollowsTheStatusOfTheOpenFile() {
+    fun testTheRowShowsTheFoldersDatabaseAndFollowsAChoice() {
+        val panel = openWindow()
+        waitFor("the folder's database") { rowOf(panel).state == "Local SQL / Billing" }
+        for (button in listOf("Troth.ExplainTarget", "Troth.OpenInTroth")) assertTrue(button, toolbarEvent(button, panel).presentation.isEnabled)
+
+        val choose = ActionManager.getInstance().getAction("Troth.ChooseDatabase") as ActionGroup
+        val database = choose.getChildren(toolbarEvent("Troth.ChooseDatabase", panel)).single { it.templatePresentation.text?.startsWith("old_archive") == true }
+        database.actionPerformed(AnActionEvent.createEvent(database, DataManager.getInstance().getDataContext(panel.folderList), null, "test", ActionUiKind.NONE, null))
+        waitFor("the chosen database") { rowOf(panel).state == "Local SQL / old_archive" }
+    }
+
+    fun testWithAnOlderTrothTheRowFollowsTheOpenFile() {
+        startStub(listOf("old"))
         waitFor("the link") { service.linkStatus.state == "running" }
         addFolderOnDisk()
         val panel = openWindow()
@@ -123,7 +136,7 @@ class TrothToolWindowTest : TrothPlatformTestBase() {
         val button = toolbarEvent("Troth.DisconnectFolder", panel).presentation
         assertTrue("greyed out, not gone", button.isVisible && !button.isEnabled)
         panel.takeStep()
-        waitFor("the new connection") { service.isReady && rowOf(panel).state == FolderRow.NO_FILE_OPEN }
+        waitFor("the new connection") { service.isReady && rowOf(panel).state == "Local SQL / Billing" }
     }
 
     fun testWithTrothNotRunningItOffersToStartIt() {

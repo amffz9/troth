@@ -27,21 +27,28 @@ import troth.jetbrains.protocol.str
  * cursor, as Troth does.
  */
 private val docs = HashMap<String, String>()
+private val versions = HashMap<String, Int>()
 private lateinit var log: PrintStream
 private var completionDelay = 0L
 private var linkState = "running"
+private var isOld = false
 
 const val STUB_COLUMN = "TrothStubColumn"
 
 /** A name the stub warns of, wherever it stands. */
 const val STUB_WRONG = "TrothStubWrong"
+
+/** What the stub writes for a *. */
+const val STUB_COLUMNS = "Id, Total"
 const val STUB_DOLLAR = "Total\$"
 val STUB_TOKEN_TYPES = listOf("string", "keyword")
 const val STUB_OBJECT = "troth://object/p1/d1/dbo/Orders"
 
 fun main(args: Array<String>) {
     log = PrintStream(File(args.getOrElse(0) { "stub.log" }).outputStream(), true, "UTF-8")
-    // "delay=<ms>": answer completion late, to show that late answers are dropped.
+    // "old": a Troth that knows neither the status of a folder nor how to write a * out.
+    isOld = "old" in args
+    // "delay=<ms>": answer completion and code actions late, to show that late answers are dropped.
     args.drop(1).firstOrNull { it.startsWith("delay=") }?.let { completionDelay = it.removePrefix("delay=").toLong() }
     // "state=<state>": what the link says of Troth, such as not-running.
     args.drop(1).firstOrNull { it.startsWith("state=") }?.let { linkState = it.removePrefix("state=") }
@@ -73,6 +80,7 @@ private fun notification(method: String, params: Any?, done: CountDownLatch) {
             val d = p.child("textDocument")
             val text = d.str("text") ?: ""
             docs[d.str("uri") ?: ""] = text
+            versions[d.str("uri") ?: ""] = d.int("version") ?: 0
             record("$method lang=${d.str("languageId")} version=${d.int("version")} length=${text.length} crs=${text.count { it == '\r' }}")
         }
         "textDocument/didChange" -> {
@@ -87,6 +95,7 @@ private fun notification(method: String, params: Any?, done: CountDownLatch) {
                 record("$method version=${d.int("version")} range=${r?.let { "${it.start.line}:${it.start.character}-${it.end.line}:${it.end.character}" }} inserted=${t.length}")
             }
             docs[uri] = text
+            versions[uri] = d.int("version") ?: 0
         }
         "textDocument/didClose" -> {
             docs.remove(p.child("textDocument").str("uri"))
@@ -138,7 +147,8 @@ private fun request0(method: String, params: Any?, at: Pair<String, Position>?):
         } else null
         "textDocument/definition" -> if (wordAt(at) in setOf(STUB_COLUMN, "Orders")) listOf(mapOf("uri" to STUB_OBJECT, "range" to Range(Position(0, 0), Position(0, 0)).toJson())) else null
         "troth/objectText" -> mapOf("uri" to params.obj().str("uri"), "languageId" to "plaintext", "text" to "Stub.dbo.Orders (table)\n  $STUB_COLUMN  int\n  PlacedAt  datetime2\n")
-        "troth/status" -> status()
+        "textDocument/codeAction" -> starWrittenOut(params)
+        "troth/status" -> params.obj().str("rootUri")?.let(::statusOfFolder) ?: status()
         "troth/explainTarget" -> status() + mapOf("candidates" to listOf(mapOf("source" to "folder", "won" to true, "reason" to "the folder default")), "rules" to null)
         "troth/requestBinding" -> mapOf("state" to "pending", "reason" to "Approve this folder in Troth.", "request" to "r1", "root" to "f:/stub")
         "troth/choices" -> choices(params)
@@ -175,6 +185,26 @@ private fun keywordTokens(text: String): List<Int> {
         last = at
     }
     return data
+}
+
+/** The stub writes out the first * of a text that names Orders, as if it had two columns. */
+private fun starWrittenOut(params: Any?): List<Any?> {
+    if (isOld) throw ResponseError(ResponseError.METHOD_NOT_FOUND, "this stub is old")
+    if (completionDelay > 0) Thread.sleep(completionDelay)
+    val uri = params.obj().child("textDocument").str("uri") ?: ""
+    val text = docs[uri] ?: return emptyList()
+    val star = text.indexOf('*')
+    if (star < 0 || !text.contains("Orders")) return emptyList()
+    val range = Range(Positions.positionAt(text, star), Positions.positionAt(text, star + 1))
+    val change = mapOf("textDocument" to mapOf("uri" to uri, "version" to versions[uri]), "edits" to listOf(mapOf("range" to range.toJson(), "newText" to STUB_COLUMNS)))
+    return listOf(mapOf("title" to "Write * out as column names", "kind" to "refactor.rewrite", "edit" to mapOf("documentChanges" to listOf(change))))
+}
+
+/** A folder has the database chosen for it, and Billing before that. */
+private fun statusOfFolder(uri: String): Map<String, Any?> {
+    if (isOld) return mapOf("state" to "unsupported", "reason" to "stub")
+    val database = if (chosen[uri] == "c2") "old_archive" else "Billing"
+    return status() + mapOf("target" to mapOf("profile" to "p1", "database" to "d1", "connection" to "Local SQL", "databaseName" to database, "readOnly" to true, "also" to emptyList<String>()))
 }
 
 private fun status() = mapOf(

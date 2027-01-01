@@ -6,7 +6,7 @@ object Explain {
         val m = v.obj() ?: return "Troth sent no explanation."
         val status = TrothStatus.fromJson(m)
         val out = StringBuilder()
-        val where = listOfNotNull(m.str("file"), m.str("rootLabel")?.let { "in $it" }).joinToString(" ")
+        val where = listOfNotNull(m.str("file")?.takeIf { it.isNotBlank() }, m.str("rootLabel")?.let { "in $it" }).joinToString(" ")
         if (where.isNotBlank()) out.append(where).append('\n')
         out.append(StatusText.widget(status)).append(" — ").append(StatusText.advice(status)).append('\n')
         status?.reason?.takeIf { it.isNotBlank() && status.state != "bound" }?.let { out.append("Reason: ").append(it).append('\n') }
@@ -22,7 +22,7 @@ object Explain {
         status?.notes?.forEach { out.append("  ").append(it).append('\n') }
         val candidates = m["candidates"].list().mapNotNull { it.obj() }
         if (candidates.isNotEmpty()) {
-            out.append("\nWhat matched this file:\n")
+            out.append("\nWhat matched:\n")
             for (c in candidates) {
                 out.append(if (c.bool("won")) "  → " else "    ")
                 val what = when {
