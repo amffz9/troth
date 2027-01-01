@@ -76,7 +76,11 @@ opened only by the adapter of its own engine.
 
 By default, Troth checks every database it may use and reads its names in
 the background, three databases at a time. The details of an object are read
-when you open it.
+when you open it. **Read all details**, in a database's menu, reads the
+columns, defaults, checks, indexes, keys and source of every object of that
+database, so you do not have to open each one. The status line shows how far
+it is and lets you stop; what was read until then stays, and running it again
+reads only what is missing or out of date.
 
 A connection has three settings that do not depend on each other:
 
@@ -247,8 +251,9 @@ to release them immediately.
 
 ## Editors
 
-The VS Code extension in `editors/vscode` (and other plugins that speak
-`internal/editor/README.md`) gets names for SQL files and SQL in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go
+The VS Code extension in `editors/vscode` and the JetBrains plugin in
+`editors/jetbrains` (and other plugins that speak
+`internal/editor/README.md`) get names for SQL files and SQL in the strings of PHP, Java, Kotlin, C#, JavaScript, TypeScript, Python and Go
 from the database a folder is bound to. Nothing is run for an editor, and
 nothing an editor sends approves anything. When an editor asks to use a
 folder, or a database for some files and folders of it, a strip above the page says so wherever
@@ -261,7 +266,18 @@ gets names again. Press a database there to choose another: type a part of its
 name and press Enter. It takes effect at once, and **Undo** takes it back.
 Databases that are often used together can be saved as a group and ticked at once.
 In the editor, right-clicking a file or folder offers the databases that are
-approved for it, with no trip to Troth. Removing a folder, there or with "Disconnect this folder"
+approved for it, with no trip to Troth.
+
+Each editor has Troth in its side bar: the Troth icon in VS Code's activity
+bar, and the Troth button on the right side of a JetBrains IDE. It lists the
+folders of the project with the database each one uses, and from there you
+choose another database, connect or disconnect a folder, start Troth or open
+its window. Opening it starts nothing and connects to nothing.
+
+With the cursor at the `*` of `SELECT *` or `o.*`, the lightbulb (Ctrl+. in
+VS Code) writes it out as column names, also in SQL inside the strings of a
+program. It is offered only where Troth knows every column.
+ Removing a folder, there or with "Disconnect this folder"
 in the editor, takes its names away at once. Approvals are kept in
 `editor-grants.json` in the settings folder.
 
@@ -298,7 +314,8 @@ indexes, foreign keys, triggers and the definitions Troth holds, each with how
 fresh it is. It cannot run SQL, sees no rows, query texts, passwords, hosts,
 logins or file paths, and nothing it asks makes Troth connect or read. If it
 asks about an object whose detail Troth has not read, it is told to ask you to
-open it in Troth.
+open it in Troth, or to use **Read all details** on the database's menu, which
+reads everything of that database in one go.
 
 Turn it on under **AI assistants (MCP)** in Settings (Ctrl+, or "AI
 assistants (MCP)…" in Ctrl+Shift+P). There you approve databases one by one,
@@ -337,15 +354,25 @@ next update.
 
 `troth mcp` opens no window and may start before Troth: until Troth runs, each
 tool call answers "Troth is not running." The tools are `list_databases`,
-`list_objects`, `describe_object`, `get_definition`, `search` and
-`find_relationships`; `internal/mcp` describes them and the protocol.
+`list_objects`, `describe_object`, `get_definition`, `search`,
+`find_relationships` and `find_uses`; `internal/mcp` describes them and the
+protocol.
 
 An assistant names a database by the handle `list_databases` gives, or by its
 name while only one shared database has it. Objects can be named as SQL
 writes them: `Orders`, `dbo.Orders`, `[dbo].[Orders]` or `Billing.dbo.Orders`.
 A name that is not found comes back with the close names of that database.
 `search` takes several parts of a name, in any order, parted by spaces, `%` or
-`*`; Search objects (Ctrl+K) in the window does too.
+`*`; Search objects (Ctrl+K) in the window does too. `describe_object` and
+`get_definition` take up to eight names in one call; a wrong name gets its own
+error, and the others are still answered.
+
+`find_uses` says what a change to an object, or to one of its columns, could
+break: the foreign keys that point at it, and the views, procedures, functions
+and triggers whose text names it, with line numbers. The foreign keys are
+exact. The rest is a match by name: comments and text literals do not count,
+and dynamic SQL is not seen. Only definitions Troth holds are searched, and
+the answer says how many it does not hold.
 
 ## Changing structure
 
