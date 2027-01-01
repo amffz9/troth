@@ -125,6 +125,54 @@ describe("Menus of the explorer", { skip }, () => {
   });
 });
 
+describe("Read all details", { skip }, () => {
+  let page;
+  eachFresh((started) => ({ page } = started));
+
+  const progress = () => page.text(".details-load");
+  const isReading = `document.querySelector('.details-load')?.textContent.match(/: \\d+ of \\d+/)`;
+  const isOver = `!document.querySelector('.details-load')`;
+  const lastMessage = `[...document.querySelectorAll('.message p')].at(-1)?.textContent`;
+
+  it("reads every object of a database, and says at the end what came of it", async () => {
+    await expandBilling(page);
+    await selectRow(page, "Billing");
+    await page.press("F10", ["Shift"]);
+    await menuIsOpen(page);
+    await walkTo(page, "Read all details");
+    await page.press("Enter");
+    await page.waitFor(isReading, 3000, "how far it is");
+    assert.match(await progress(), /Reading details of Billing: \d+ of \d+/);
+    await page.waitFor(isOver, 20000, "the end");
+    await page.waitFor(`${lastMessage}?.startsWith('Details of ')`, 2000, "the end sentence");
+    assert.match(
+      await page.eval(lastMessage),
+      /^Details of billing-dev › Billing: \d+ read, \d+ already held, \d+ could not be read\.$/,
+    );
+    // Expect: an object that was never opened is held now.
+    const { objects } = (await page.core("names", { profile: "p-billing", database: "p-billing/billing" }))
+      .value;
+    assert.equal(objects.find(({ object }) => object.name === "OrderLines").state, "read");
+  });
+
+  it("can be stopped in the status line and from the menu, and says how much is left", async () => {
+    const stopped = /^Stopped\. Details of .*Reporting: \d+ read, \d+ already held, .*\d+ not reached\.$/;
+    await command(page, "Read all details", "Reporting");
+    await page.waitFor(isReading, 3000, "how far it is");
+    await pressButton(page, ".details-load button", "Stop");
+    await page.waitFor(`${lastMessage}?.startsWith('Stopped')`, 3000, "the end sentence");
+    assert.match(await page.eval(lastMessage), stopped);
+    await page.waitFor(isOver, 2000, "the progress is gone");
+
+    await command(page, "Read all details", "Reporting");
+    await page.waitFor(isReading, 3000, "how far it is");
+    await command(page, "Stop reading details", "Reporting");
+    await page.waitFor(isOver, 3000, "stopped again");
+    await page.waitFor(`${lastMessage}?.startsWith('Stopped')`, 3000, "the end sentence");
+    assert.match(await page.eval(lastMessage), stopped);
+  });
+});
+
 describe("Menus of a page", { skip }, () => {
   let page;
   eachFresh((started) => ({ page } = started));

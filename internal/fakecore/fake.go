@@ -79,6 +79,8 @@ type fakeDatabase struct {
 	notRead    []m.UnreadKind
 	generate   func(f *Fake, d *fakeDatabase) // fills names on first LoadNames
 	nextObjID  int
+
+	detailsLoad *detailsLoad // the LoadDetails in progress, if any
 }
 
 type fakeObject struct {
@@ -184,12 +186,16 @@ func (f *Fake) emit(event api.Event) {
 
 // sleep waits n simulated read steps, so the window shows loading states.
 func (f *Fake) sleep(ctx context.Context, n int) {
-	if f.Delay <= 0 {
+	sleepFor(ctx, time.Duration(n)*f.Delay)
+}
+
+func sleepFor(ctx context.Context, wait time.Duration) {
+	if wait <= 0 {
 		return
 	}
 	select {
 	case <-ctx.Done():
-	case <-time.After(time.Duration(n) * f.Delay):
+	case <-time.After(wait):
 	}
 }
 

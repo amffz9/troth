@@ -1,4 +1,5 @@
 // What can be done with a database.
+import { readAllDetails, stopReadingDetails } from "./allDetails";
 import { disconnect, refreshServer } from "./connectionActions";
 import { acceptStep, openOverview } from "./databaseActions";
 import { openVerify } from "./lookupActions";
@@ -59,6 +60,9 @@ function reading(connection: ConnectionView, database: DatabaseView): MenuItem[]
       off,
       run: () => void loadNames(id, database.id),
     },
+    database.detailsLoad
+      ? { label: "Stop reading details", icon: "stop", run: () => void stopReadingDetails(id, database.id) }
+      : { label: "Read all details", icon: "refresh", off, run: () => void readAllDetails(id, database.id) },
     { label: "Verify", icon: "check" as const, off, run: () => void openVerify(id, database.id) },
   ];
 }

@@ -14,6 +14,7 @@
 //   - rules.go: decisions, marks and counts.
 //   - connections.go, accept.go, names.go, objects.go, search.go,
 //     details.go: the api.Core methods, one subject per file.
+//   - loaddetails.go: reading every detail of a database at once.
 //   - queries.go, answers.go: query tabs, on sessions without a server, and
 //     the rows they get.
 //   - dataset.go: the made-up connections and what each one shows.

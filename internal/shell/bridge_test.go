@@ -73,6 +73,8 @@ var dispatchCases = map[string]dispatchCase{
 	"setDatabaseSettings": {args: `{"profile":"p","database":"d","settings":{"access":"writable","tag":"dev"}}`, call: "SetDatabaseSettings(p, d, {writable dev})", fails: true},
 	"names":               {args: `{"profile":"p","database":"d"}`, call: "Names(p, d)", reply: `"name":"Names"`, fails: true},
 	"loadNames":           {args: `{"profile":"p","database":"d"}`, call: "LoadNames(p, d)", reply: `"name":"LoadNames"`, fails: true},
+	"loadDetails":         {args: `{"profile":"p","database":"d"}`, call: "LoadDetails(p, d)", reply: `"reason":"LoadDetails"`, fails: true},
+	"stopLoadingDetails":  {args: `{"profile":"p","database":"d"}`, call: "StopLoadingDetails(p, d)", fails: true},
 	"focusGained":         {args: `null`, call: "FocusGained()"},
 	"openObject":          {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "OpenObject(p, 7)", reply: `"referencedByWording":"OpenObject"`, fails: true},
 	"object":              {args: `{"profile":"p","key":{"db":"d","class":"table","id":"7"}}`, call: "Object(p, 7)", reply: `"referencedByWording":"Object"`, fails: true},

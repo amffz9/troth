@@ -22,9 +22,11 @@
 // # Memory
 //
 // Detail and source units are read when an object is opened, and bounded
-// (Limits.MaxHeldUnits). The name list of each database, with the
-// outline of every object, is deliberately not bounded: the tree displays it,
-// and search, completion and every object view need it (see evictLocked in unit.go).
+// (Limits.MaxHeldUnits). A database whose details were all read on request
+// (loaddetails.go) is outside that limit and keeps them. The name list of each
+// database, with the outline of every object, is deliberately not bounded: the
+// tree displays it, and search, completion and every object view need it (see
+// evictLocked in unit.go).
 //
 // # Reading order
 //
@@ -42,6 +44,7 @@
 //     changes.
 //   - names.go, objects.go, generate.go, views.go, search.go, details.go,
 //     completeness.go: what the window asks for and what it is shown.
+//   - loaddetails.go: reading every detail and source of a database at once.
 //   - verify.go and verify_checks.go: the six checks of section 7;
 //     manyobjects.go: reading many objects in one call for them.
 //   - clone.go: deep copies, so no caller shares the core's state.

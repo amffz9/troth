@@ -255,6 +255,12 @@ var methods = map[string]method{
 	"loadNames": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
 		return b.core.LoadNames(ctx, args.Profile, args.Database)
 	}),
+	"loadDetails": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
+		return b.core.LoadDetails(ctx, args.Profile, args.Database)
+	}),
+	"stopLoadingDetails": takes(func(ctx context.Context, b *Bridge, args databaseArgs) (any, error) {
+		return nil, b.core.StopLoadingDetails(ctx, args.Profile, args.Database)
+	}),
 	"focusGained": takes(func(ctx context.Context, b *Bridge, _ noArgs) (any, error) {
 		b.core.FocusGained(ctx)
 		return nil, nil

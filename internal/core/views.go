@@ -67,6 +67,9 @@ func (c *Core) databaseViewLocked(profile *profileState, database *databaseState
 	if database.comparison.identity == api.Changed {
 		view.Difference = profile.differenceLocked(database)
 	}
+	if database.detailsLoad != nil {
+		view.DetailsLoad = database.detailsLoad.progress()
+	}
 	if database.observed != nil && view.EngineState == "" {
 		view.EngineState = database.observed.State
 	}

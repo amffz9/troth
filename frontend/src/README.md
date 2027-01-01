@@ -68,6 +68,8 @@ Actions, one subject each:
 - `databaseActions.ts`: accepting a database that became another one.
 - `environments.ts`: choosing an environment, and asking before it gets looser.
 - `nameActions.ts` and `objectActions.ts`: reading names, objects and sources.
+- `allDetails.ts`: reading every detail of a database, and stopping that. How far
+  it is comes with the database and stands in the status line.
 - `lookupActions.ts`: Verify, details and search.
 - `editorActions.ts`: the folders editors asked to use and the approved ones,
   and showing what an editor asks the window to show (`troth/openInTroth`).

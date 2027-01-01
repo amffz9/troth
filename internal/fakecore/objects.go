@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"troth/internal/api"
 	m "troth/internal/model"
@@ -73,18 +74,31 @@ func (f *Fake) OpenObject(ctx context.Context, id m.ProfileID, key m.ObjectKey) 
 		obj.open = true
 		obj.foundGone(db)
 	default:
-		obj.state, obj.attempt, obj.err = api.UnitRead, 0, ""
-		obj.shown = true
-		at := f.now()
-		obj.readAt = at
-		if obj.detail == nil {
-			obj.detail = genericDetail(db, obj)
-		}
-		obj.mark = objMark(db, obj, at)
-		obj.outcome = ""
+		obj.takeDetail(db, f.now())
 	}
 	f.emit(api.Event{Profile: id, Database: key.DB, Key: &key})
 	return f.objectView(conn, db, obj), nil
+}
+
+// takeDetail makes the object's made-up detail the one just read.
+func (o *fakeObject) takeDetail(db *fakeDatabase, at time.Time) {
+	o.state, o.attempt, o.err = api.UnitRead, 0, ""
+	o.shown = true
+	o.readAt = at
+	if o.detail == nil {
+		o.detail = genericDetail(db, o)
+	}
+	o.mark = objMark(db, o, at)
+	o.outcome = ""
+}
+
+// takeSource makes the definition the server stores the one just read.
+func (o *fakeObject) takeSource(at time.Time) {
+	mark := api.Mark{Kind: api.MarkRead, At: &at}
+	if o.def.State == m.DefHidden {
+		mark = api.Mark{Kind: api.MarkPartial, At: &at, Reasons: []string{"The server withholds this definition from this login."}}
+	}
+	o.source = &api.Unit{State: api.UnitRead, Mark: mark}
 }
 
 func (o *fakeObject) isGone() bool {
@@ -145,7 +159,6 @@ func (f *Fake) Source(ctx context.Context, id m.ProfileID, key m.ObjectKey) (api
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	_, read, _ := decide(conn, db)
-	at := f.now()
 	if !read.Allow || db.history {
 		unit := api.Unit{State: api.UnitFailed, Error: read.Reason, Mark: api.Mark{Kind: api.MarkStale, Reasons: []string{read.Reason}}}
 		if db.history {
@@ -154,11 +167,7 @@ func (f *Fake) Source(ctx context.Context, id m.ProfileID, key m.ObjectKey) (api
 		return api.SourceView{Unit: unit, Definition: m.Definition{State: m.DefAbsent}}, nil
 	}
 	if hasStoredSource(object.obj.Key.Class) {
-		mark := api.Mark{Kind: api.MarkRead, At: &at}
-		if object.def.State == m.DefHidden {
-			mark = api.Mark{Kind: api.MarkPartial, At: &at, Reasons: []string{"The server withholds this definition from this login."}}
-		}
-		object.source = &api.Unit{State: api.UnitRead, Mark: mark}
+		object.takeSource(f.now())
 		f.emit(api.Event{Profile: id, Database: key.DB, Key: &key})
 	}
 	if held := heldSource(db, object); held != nil {

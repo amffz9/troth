@@ -109,6 +109,7 @@ func (c *Core) dropUnitsLocked(database *databaseState) {
 	database.names = nil
 	database.details = map[m.ObjectKey]*unitState{}
 	database.sources = map[m.ObjectKey]*unitState{}
+	database.keepsDetails = false
 	database.namesRevision++
 	database.generation++
 }
@@ -122,11 +123,15 @@ func (c *Core) cancelUnitLocked(unit *unitState) {
 	}
 }
 
-// heldUnitsLocked counts the detail and source units in memory.
-func (c *Core) heldUnitsLocked() int {
+// boundedUnitsLocked counts the detail and source units that the memory limit
+// is about: all but those of a database whose details are kept.
+func (c *Core) boundedUnitsLocked() int {
 	held := 0
 	for _, profile := range c.profiles {
 		for _, database := range profile.databases {
+			if database.keepsDetails {
+				continue
+			}
 			held += len(database.details) + len(database.sources)
 		}
 	}
@@ -138,12 +143,14 @@ func (unit *unitState) loading() bool { return len(unit.flights) > 0 }
 
 // evictLocked drops the least recently used detail and source units beyond
 // the limit (section 4.4, review 35). Displayed objects and units with reads
-// in flight are never dropped. Names units are deliberately not bounded:
-// there is one per database, the tree displays it, and search,
-// every object view and every source view need it, so dropping it would empty
-// the tree; its size follows the number of objects in the database.
+// in flight are never dropped. Nor is anything of a database whose details the
+// user had read all together (LoadDetails): it would undo what they asked for,
+// and it is bounded by the number of objects there. Names units are
+// deliberately not bounded: there is one per database, the tree displays it,
+// and search, every object view and every source view need it, so dropping it
+// would empty the tree; its size follows the number of objects in the database.
 func (c *Core) evictLocked() {
-	held := c.heldUnitsLocked()
+	held := c.boundedUnitsLocked()
 	if held <= c.limits.MaxHeldUnits {
 		return
 	}
@@ -154,6 +161,9 @@ func (c *Core) evictLocked() {
 	var candidates []candidate
 	for _, profile := range c.profiles {
 		for _, database := range profile.databases {
+			if database.keepsDetails {
+				continue
+			}
 			for _, units := range []map[m.ObjectKey]*unitState{database.details, database.sources} {
 				for key, unit := range units {
 					evictable := !database.displayed[key] && len(unit.flights) == 0

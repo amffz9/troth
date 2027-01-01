@@ -110,6 +110,14 @@ func (r *recorder) Source(_ context.Context, id m.ProfileID, key m.ObjectKey) (a
 	return api.SourceView{Definition: m.Definition{Text: "Source"}}, r.note("Source", id, key.ID)
 }
 
+func (r *recorder) LoadDetails(_ context.Context, id m.ProfileID, db m.DatabaseID) (api.DetailsLoaded, error) {
+	return api.DetailsLoaded{Reason: "LoadDetails"}, r.note("LoadDetails", id, db)
+}
+
+func (r *recorder) StopLoadingDetails(_ context.Context, id m.ProfileID, db m.DatabaseID) error {
+	return r.note("StopLoadingDetails", id, db)
+}
+
 func (r *recorder) Search(_ context.Context, query string, limit int) api.SearchView {
 	_ = r.note("Search", query, limit)
 	return api.SearchView{Coverage: "Search"}

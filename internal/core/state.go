@@ -62,6 +62,8 @@ type databaseState struct {
 	details             map[m.ObjectKey]*unitState
 	sources             map[m.ObjectKey]*unitState
 	displayed           map[m.ObjectKey]bool
+	detailsLoad         *detailsLoad // the LoadDetails in progress, if any (loaddetails.go)
+	keepsDetails        bool         // the user had all details read, so none is evicted (evictLocked)
 
 	// validity advances whenever identity, certificate trust, principal or
 	// visibility is found invalid. Reads and Verify findings captured under an

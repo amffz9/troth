@@ -121,6 +121,19 @@ export interface DatabaseView {
   search: Decision;
   /** Set while another database than before answers and can be accepted. */
   difference: DatabaseDifference | null;
+  /** Set while "Read all details" runs here. listed is 0 until the name list is there. */
+  detailsLoad: { done: number; listed: number } | null;
+}
+
+/** What came of "Read all details", in objects. Those in none of the counts were not reached. */
+export interface DetailsLoaded {
+  listed: number;
+  read: number;
+  alreadyHeld: number;
+  failed: number;
+  stopped: boolean;
+  /** A sentence: why the database could not be read any further. */
+  reason?: string;
 }
 
 /** Both certificates of a change that waits for the user, by their hex SHA-256. */

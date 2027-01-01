@@ -118,6 +118,27 @@ type DatabaseView struct {
 	// Difference is set while the database is Changed and the one that answers
 	// now can be accepted. AcceptDatabases settles it.
 	Difference *DatabaseDifference `json:"difference"`
+	// DetailsLoad is set while LoadDetails runs for this database.
+	DetailsLoad *DetailsProgress `json:"detailsLoad"`
+}
+
+// DetailsProgress is how far LoadDetails has come.
+type DetailsProgress struct {
+	Done   int `json:"done"`   // read now, held already, or failed
+	Listed int `json:"listed"` // 0 until the name list is there
+}
+
+// DetailsLoaded is what came of LoadDetails, in objects. Those that are in none
+// of the three counts were not reached.
+type DetailsLoaded struct {
+	Listed      int  `json:"listed"`
+	Read        int  `json:"read"`
+	AlreadyHeld int  `json:"alreadyHeld"`
+	Failed      int  `json:"failed"`
+	Stopped     bool `json:"stopped"` // somebody ended it before its time
+	// Reason is a sentence that says why the database could not be read any
+	// further. It is empty after a stop, and when every object had its turn.
+	Reason string `json:"reason,omitempty"`
 }
 
 // DatabaseDifference compares the database remembered under a name with the
@@ -302,6 +323,16 @@ type Core interface {
 	Object(ctx context.Context, id m.ProfileID, key m.ObjectKey) (ObjectView, error)     // held view, no I/O
 	CloseObject(ctx context.Context, id m.ProfileID, key m.ObjectKey)
 	Source(ctx context.Context, id m.ProfileID, key m.ObjectKey) (SourceView, error)
+
+	// LoadDetails reads the detail and the source of every listed object that
+	// is not held and current, and the names first if those are not. It can
+	// take minutes: DatabaseView.DetailsLoad says how far it is. An object that
+	// cannot be read is counted, and the others go on. What it read is not
+	// dropped to save memory.
+	LoadDetails(ctx context.Context, id m.ProfileID, db m.DatabaseID) (DetailsLoaded, error)
+	// StopLoadingDetails ends a LoadDetails in progress, which then returns what
+	// it came to. Without one it does nothing.
+	StopLoadingDetails(ctx context.Context, id m.ProfileID, db m.DatabaseID) error
 
 	Search(ctx context.Context, query string, limit int) SearchView
 	Details(ctx context.Context, id m.ProfileID, db m.DatabaseID, key *m.ObjectKey) (DetailsView, error)
