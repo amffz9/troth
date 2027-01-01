@@ -1,5 +1,6 @@
 // The menus of a query: of its text, and of a result.
 import type { Menu, MenuItem } from "./menu";
+import { expandStar } from "./expandstar";
 import { copyItem } from "./menuitems";
 import { placeName } from "./places";
 import { say } from "./messages";
@@ -124,7 +125,16 @@ export function queryMenu(tab: QueryTab, editorOnly = false): Menu {
         { label: "Select all", keys: "Ctrl+A", run: () => selectAllText(tab) },
         { label: "Find in this text…", icon: "search" as const, keys: "Ctrl+F", run: findInEditor },
       ],
-      [moveItem(tab), fullNamesItem(tab.profile)],
+      [
+        {
+          label: "Write * out as column names",
+          keys: "Alt+Enter",
+          off: textOf(tab).includes("*") ? undefined : "The text has no *",
+          run: () => void expandStar(tab),
+        },
+        moveItem(tab),
+        fullNamesItem(tab.profile),
+      ],
       ...(editorOnly ? [] : shownResultGroups(tab)),
     ],
   };

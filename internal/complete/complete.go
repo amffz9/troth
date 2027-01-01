@@ -204,6 +204,8 @@ func (a *answer) fill() {
 			a.keywords(a.words.inside[clause], rankKeyword)
 			a.builtIns()
 		}
+	case columnList:
+		a.starList()
 	case typeName:
 		for _, name := range a.words.types {
 			a.offer(rankFirst, name, api.Suggestion{Kind: api.SuggestType, Label: name, Insert: name})

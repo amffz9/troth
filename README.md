@@ -168,7 +168,8 @@ an edit or an open transaction.
 - **Suggestions** come from the structure Troth has read; nothing is sent for
   them. `Database.schema.Table` works across the databases of a connection, and
   an alias counts with or without `AS`. Where Troth is not certain it offers less
-  and says why; Ctrl+I shows the reasons.
+  and says why; Ctrl+I shows the reasons. Alt+Enter writes a `*` out as the
+  names of its columns, each with its table where the query has several.
 - **Rows:** a run returns the first 500 rows of each result and says whether more
   exist. "Run again" repeats the query with a higher limit, up to 100,000 rows.
   With the grid focused, Ctrl+F opens find, filter and sort for rows already
@@ -427,6 +428,7 @@ In a query:
 | Ctrl+Alt+Enter | Run the statement at the cursor |
 | Ctrl+F in results | Find, filter or sort the rows |
 | Ctrl+Space | Suggest |
+| Alt+Enter | Write the `*` at the cursor, or the nearest one on its line, out as column names |
 | Tab or Enter | Take the marked suggestion |
 | Escape, then Tab | Leave the text. Tab alone indents. |
 | Ctrl+Shift+Enter / Ctrl+Shift+Backspace | Commit / roll back |

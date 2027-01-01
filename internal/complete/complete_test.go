@@ -411,3 +411,46 @@ func TestBuiltInFunctions(t *testing.T) {
 		t.Errorf("keywords without a database: %+v", got.Items)
 	}
 }
+
+// Right after a * that stands for columns, the names it stands for are
+// offered in its place, as an editor's "expand column list" does.
+func TestStarIsWrittenOut(t *testing.T) {
+	only(t, map[string]string{
+		"SELECT *| FROM dbo.Orders":                 "Id, CustomerId, Placed",
+		"select *| from dbo.Orders o":               "Id, CustomerId, Placed",
+		"SELECT o.*| FROM dbo.Orders o":             "o.Id, o.CustomerId, o.Placed",
+		"SELECT DISTINCT *| FROM dbo.Orders":        "Id, CustomerId, Placed",
+		"SELECT TOP 5 *| FROM dbo.Orders":           "Id, CustomerId, Placed",
+		"SELECT TOP (5) PERCENT *| FROM dbo.Orders": "Id, CustomerId, Placed",
+		"SELECT o.Id, *| FROM dbo.Orders o":         "Id, CustomerId, Placed",
+		"SELECT *| FROM dbo.[Order Lines]":          "Id, OrderId, Text",
+		// Every table of the query, in the order of FROM, each column with its table.
+		"SELECT *| FROM dbo.Orders o JOIN dbo.Customers c ON c.Id = o.CustomerId":   "o.Id, o.CustomerId, o.Placed, c.Id, c.Name, c.Email",
+		"SELECT c.*| FROM dbo.Orders o JOIN dbo.Customers c ON c.Id = o.CustomerId": "c.Id, c.Name, c.Email",
+		// An inner query has its own tables.
+		"SELECT Id FROM dbo.Orders WHERE CustomerId IN (SELECT *| FROM Sales.Targets)": "Year, Amount",
+		// Columns that are not known are not made up.
+		"SELECT *| FROM dbo.Blind":      "",
+		"SELECT x.*| FROM dbo.Orders o": "",
+		"SELECT *|":                     "",
+	})
+	// The whole of table.* is replaced, and nothing else.
+	whole := at("SELECT o.Id,  o.*| FROM dbo.Orders o", shop())
+	if whole.From != 14 || whole.To != 17 || whole.Expected != "the columns that * stands for" {
+		t.Errorf("replaces %d to %d (%s), want 14 to 17", whole.From, whole.To, whole.Expected)
+	}
+	// A * that multiplies or counts is left as it is: columns are offered after it, not instead of it.
+	for _, text := range []string{
+		"SELECT Id *| FROM dbo.Orders", "SELECT DISTINCT Id *| FROM dbo.Orders", "SELECT TOP 5 Id *| FROM dbo.Orders",
+		"SELECT COUNT(*|) FROM dbo.Orders", "SELECT (Id) *| FROM dbo.Orders", "SELECT 2 *| FROM dbo.Orders",
+		"SELECT Id FROM dbo.Orders WHERE Id = 2 *|",
+	} {
+		completion := at(text, shop())
+		if completion.From != completion.To || slices.Contains(inserts(completion), "Id, CustomerId, Placed") {
+			t.Errorf("%s\n  the * was taken for columns: %d to %d, %q", text, completion.From, completion.To, inserts(completion))
+		}
+	}
+	if notes := at("SELECT *| FROM dbo.Blind", shop()).Notes; len(notes) == 0 || !strings.Contains(strings.Join(notes, " "), "cannot be written out") {
+		t.Errorf("an unknown table says why not: %q", notes)
+	}
+}

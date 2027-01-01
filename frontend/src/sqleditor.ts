@@ -115,6 +115,20 @@ export function replaceSelection(tab: QueryTab, before: EditorState, text: strin
   return true;
 }
 
+/** Writes text in place of a part and puts the cursor after it, unless the text has changed since before. */
+export function replaceInText(tab: QueryTab, before: EditorState, from: number, to: number, text: string) {
+  const view = viewOfTab(tab);
+  if (!view || view.state.doc !== before.doc) return false;
+  view.dispatch({
+    changes: { from, to, insert: text },
+    selection: { anchor: from + text.length },
+    userEvent: "input",
+    scrollIntoView: true,
+  });
+  view.focus();
+  return true;
+}
+
 /** Puts the text of a tab into an element. Returns what takes it out again. */
 export function mountEditor(tab: QueryTab, host: HTMLElement): () => void {
   const root = host.attachShadow({ mode: "open" });

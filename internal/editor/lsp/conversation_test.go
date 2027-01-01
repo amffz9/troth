@@ -84,6 +84,14 @@ func TestSQLFileConversation(t *testing.T) {
 	if len(srv.EditorRequests(ctx)) != 0 {
 		t.Fatal("the request stayed after approval")
 	}
+
+	// Right after a * the editor is offered its columns, to be written in its place.
+	star := shopRoot + "/star.sql"
+	afterStar := c.openAt(star, "sql", "SELECT o.*<|> FROM dbo.Orders AS o", 1, UTF16)
+	columns := itemNamed(t, c.complete(star, afterStar), "o.*").TextEdit
+	if columns == nil || columns.Range != (Range{Start: Position{0, 7}, End: Position{0, 10}}) || columns.NewText != "o.Id, o.PlacedAt, o.CustomerId" {
+		t.Fatalf("the edit for o.*: %+v", columns)
+	}
 }
 
 // The regression case of design/editor-plugins.md, run against the demo

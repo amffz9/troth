@@ -82,6 +82,32 @@ describe("Suggestions", { skip }, () => {
     await page.waitFor(`!document.getElementById('details')`);
   });
 
+  it("writes a * out as the names of its columns", async () => {
+    const written = /^SELECT Id(, \w+)+ FROM dbo\.Orders$/;
+    const noStar = `!${editor(".cm-content")}.textContent.includes('*')`;
+    // With Alt+Enter, from anywhere on the line of the *.
+    await write(page, "SELECT * FROM dbo.Orders");
+    await page.press("Enter", ["Alt"]);
+    await page.waitFor(noStar, 3000, "the * is written out");
+    assert.match(await textIn(page), written);
+    // As the one suggestion right after the *, when the list is asked for.
+    await write(page, "SELECT * FROM dbo.Orders");
+    await page.press("Home");
+    for (let i = 0; i < "SELECT *".length; i++) await page.press("ArrowRight");
+    await page.press(" ", ["Ctrl"]);
+    await waitForSuggestion(page, "*");
+    assert.deepEqual(await suggestions(page), ["**"]);
+    await new Promise((resolve) => setTimeout(resolve, 150)); // it takes no key at once after it opens
+    await page.press("Tab");
+    await page.waitFor(noStar, 3000, "the suggestion is taken");
+    assert.match(await textIn(page), written);
+    // A * that multiplies stays, and Troth says so.
+    await write(page, "SELECT Id * 2 FROM dbo.Orders");
+    await page.press("Enter", ["Alt"]);
+    await page.waitFor(`document.querySelector('.messages')?.textContent.includes('No * was written out')`);
+    assert.equal(await textIn(page), "SELECT Id * 2 FROM dbo.Orders");
+  });
+
   it("gives way to Enter once a name is complete", async () => {
     await write(page, "SELECT * FROM dbo.Customers");
     await new Promise((resolve) => setTimeout(resolve, 400));

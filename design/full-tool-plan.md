@@ -40,4 +40,7 @@ With rows allowed for database A only, each of these is refused or changes nothi
 
 ## Open
 
-- Which control of the window "expands to a full query", and where it should move.
+- Nothing now. "Expand to a full query" meant writing `*` out as column names:
+  Alt+Enter does it, as in JetBrains, and so does the query's menu. In the
+  editors the column list is the suggestion right after a `*`; an action on the
+  lightbulb (Alt+Enter there too) belongs to step 7.

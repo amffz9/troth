@@ -2,6 +2,7 @@
 // bar that runs it (querybar.tsx).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Band, OutdatedBand } from "./bands";
+import { expandStar } from "./expandstar";
 import { nameOfKey } from "./keys";
 import { openMenuFor } from "./menu";
 import { placeName } from "./places";
@@ -17,6 +18,7 @@ import { T } from "./ui";
 import { accessWord } from "./words";
 
 const shortcuts: Record<string, (tab: QueryTab) => void> = {
+  "Alt+Enter": (tab) => void expandStar(tab),
   "Ctrl+Alt+Enter": (tab) => void runStatement(tab),
   "Ctrl+Enter": (tab) => void runQuery(tab),
   "Ctrl+Shift+Enter": (tab) => void endTransaction(tab, true),

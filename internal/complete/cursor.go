@@ -22,6 +22,7 @@ const (
 	procedureName                    // after EXEC
 	databaseName                     // after USE
 	typeName                         // CAST(x AS
+	columnList                       // right after a * that stands for columns
 	somethingUnknown                 // a place that Troth cannot work out
 )
 
@@ -38,6 +39,7 @@ var expectedWords = map[expected]string{
 	procedureName:    "the name of a procedure",
 	databaseName:     "the name of a database",
 	typeName:         "a data type",
+	columnList:       "the columns that * stands for",
 	somethingUnknown: "a place Troth cannot work out",
 }
 
@@ -83,7 +85,86 @@ func find(d *sqltext.Dialect, text string, at int) place {
 	}
 	here.reading = sqltext.Read(statement)
 	here.settle()
+	here.takeStar(at)
 	return here
+}
+
+// takeStar turns the place right after a * that stands for columns into the
+// place of that *, together with the table before its dot: what is offered
+// there is written in its stead.
+func (p *place) takeStar(at int) {
+	tokens := p.reading.Tokens
+	star := -1
+	for i, token := range tokens {
+		if token.IsOp("*") && token.End == at {
+			star = i
+		}
+	}
+	if star < 0 || p.from != at || p.reading.States[star].Clause != sqltext.ClauseSelect {
+		return
+	}
+	first := star // the first token of table.*
+	for first >= 2 && tokens[first-1].IsOp(".") && tokens[first-2].IsName() {
+		first -= 2
+	}
+	if !beginsListItem(tokens[:first]) {
+		return
+	}
+	p.expects = columnList
+	p.path = pathBefore(tokens[:star])
+	p.from, p.to = tokens[first].Start, tokens[star].End
+}
+
+// beginsListItem reports whether what follows these tokens begins an item of
+// a SELECT list, where a * means all columns and not "times": right after
+// SELECT or a comma, with nothing between but DISTINCT, ALL and TOP.
+func beginsListItem(before []sqltext.Token) bool {
+	depth := 0
+	for i := len(before) - 1; i >= 0; i-- {
+		token := before[i]
+		switch {
+		case token.IsOp(")"):
+			depth++
+		case token.IsOp("("):
+			if depth--; depth < 0 {
+				return false // in brackets, as in COUNT(*)
+			}
+		case depth == 0 && token.IsOp(","):
+			return i == len(before)-1
+		case depth == 0 && token.Is("SELECT"):
+			return len(afterTop(before[i+1:])) == 0
+		}
+	}
+	return false
+}
+
+// afterTop returns what follows DISTINCT or ALL and TOP with its number at the
+// start of a SELECT list.
+func afterTop(list []sqltext.Token) []sqltext.Token {
+	if len(list) > 0 && list[0].Is("DISTINCT", "ALL") {
+		list = list[1:]
+	}
+	if len(list) == 0 || !list[0].Is("TOP") {
+		return list
+	}
+	list = list[1:]
+	switch {
+	case len(list) > 0 && list[0].Kind == sqltext.Number:
+		list = list[1:]
+	case len(list) > 0 && list[0].IsOp("("):
+		closing := 1
+		for closing < len(list) && !list[closing].IsOp(")") {
+			closing++
+		}
+		list = list[min(closing+1, len(list)):]
+	}
+	if len(list) > 0 && list[0].Is("PERCENT") {
+		list = list[1:]
+	}
+	if len(list) > 1 && list[0].Is("WITH") && list[1].Is("TIES") {
+		list = list[2:]
+	}
+	return list
 }
 
 // statementAt returns the statement that a name at from belongs to. There is

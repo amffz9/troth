@@ -40,9 +40,12 @@ func (a *answer) columns() {
 }
 
 // namedTables returns the tables in scope that can be named in an expression.
-func (a *answer) namedTables() []seen {
+func (a *answer) namedTables() []seen { return named(a.scope.all()) }
+
+// named are the tables that a query can call by a name.
+func named(tables []seen) []seen {
 	var named []seen
-	for _, table := range a.scope.all() {
+	for _, table := range tables {
 		if table.called != "" && !strings.HasPrefix(table.called, "@") {
 			named = append(named, table)
 		}
@@ -160,13 +163,24 @@ func columnFacts(table seen, column column) []string {
 
 // wholeList offers all columns of a table by name, in place of *.
 func (a *answer) wholeList(table seen, qualify bool) {
-	if a.place.state.Clause != sqltext.ClauseSelect || len(table.columns) == 0 || !table.isKnown() {
+	names, ok := a.listOf(table, qualify)
+	if a.place.state.Clause != sqltext.ClauseSelect || !ok {
 		return
 	}
-	var names []string
+	label := table.called + ".*"
+	a.offer(rankAside, label, api.Suggestion{Kind: api.SuggestColumns, Label: label, Insert: strings.Join(names, ", "),
+		Type: fmt.Sprintf("%d columns by name", len(names)), Source: a.describe(table)})
+}
+
+// listOf returns the names of all columns of a table as a SELECT list writes
+// them. ok is false unless every one of them is known.
+func (a *answer) listOf(table seen, qualify bool) (names []string, ok bool) {
+	if len(table.columns) == 0 || !table.isKnown() {
+		return nil, false
+	}
 	for _, column := range table.columns {
 		if column.name == "" {
-			return
+			return nil, false
 		}
 		name := a.quote(column.name)
 		if qualify {
@@ -174,9 +188,50 @@ func (a *answer) wholeList(table seen, qualify bool) {
 		}
 		names = append(names, name)
 	}
-	label := table.called + ".*"
-	a.offer(rankAside, label, api.Suggestion{Kind: api.SuggestColumns, Label: label, Insert: strings.Join(names, ", "),
-		Type: fmt.Sprintf("%d columns by name", len(names)), Source: a.describe(table)})
+	return names, true
+}
+
+// starList offers what the * before the cursor stands for, to be written in
+// its place: the columns of the table before its dot, or those of every table
+// of this query, in the order of FROM. A * never stands for the tables of a
+// query around it.
+func (a *answer) starList() {
+	tables := named(a.scope.here)
+	label := "*"
+	if len(a.place.path) > 0 {
+		label = strings.Join(a.place.path, ".") + ".*"
+		var meant []seen
+		for _, table := range a.namedTables() {
+			if table.isNamedBy(a.place.path) {
+				meant = append(meant, table)
+			}
+		}
+		if tables = meant; len(tables) == 0 {
+			a.note("Nothing in this query is called " + strings.Join(a.place.path, ".") + ".")
+			return
+		}
+	}
+	if len(tables) == 0 {
+		a.note("No table yet. A * can be written out once FROM names one.")
+		return
+	}
+	qualify := len(tables) > 1 || len(a.place.path) > 0
+	var all []string
+	for _, table := range tables {
+		a.tellProblem(table)
+		names, ok := a.listOf(table, qualify)
+		if !ok {
+			a.note("Not every column of " + table.called + " is known, so this * cannot be written out.")
+			return
+		}
+		all = append(all, names...)
+	}
+	source := callings(tables)
+	if len(tables) == 1 {
+		source = a.describe(tables[0])
+	}
+	a.offer(rankExact, label, api.Suggestion{Kind: api.SuggestColumns, Label: label, Insert: strings.Join(all, ", "),
+		Type: fmt.Sprintf("%d columns by name", len(all)), Source: source})
 }
 
 // members offers the columns of the one table that stands before the dot.
